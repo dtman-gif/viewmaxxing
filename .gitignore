@@ -1,0 +1,14 @@
+﻿# --- continuity backup .gitignore ---
+node_modules/
+.env
+.env.local
+.env.*.local
+*.local.env
+.dev.vars
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+dist/
+build/
+.cache/
