@@ -32,3 +32,11 @@ including a movie fallback, a current Solo Leveling season-two episode, and a
 current Rick and Morty episode. This does not prove every future upstream title
 or provider will remain healthy after deployment; repeat the smoke test after a
 real release.
+
+## Website publish checkpoint (2026-08-03)
+
+- The intended website/catalog/player changes are committed on `main` as `6c67c2b` and pushed to the private `dtman-gif/viewmaxxing` backup repository. Generator scripts and runtime data remain local and uncommitted.
+- `npm run build` passed (`tsc` plus Vite production build). The verified bundle was deployed manually to the Cloudflare Pages project `viewmaxxing`.
+- The stable [viewmaxxing.pages.dev](https://viewmaxxing.pages.dev) alias now serves the new `index-CYJM3rc9.js` bundle. The deployment-specific URL is [62f17cb0.viewmaxxing.pages.dev](https://62f17cb0.viewmaxxing.pages.dev).
+- `viewmaxxing.maxxtopia.com` currently has no DNS record, so it is not a working alias. The Pages URL is the live website address until DNS is intentionally configured.
+- Static deployment verification confirms the new catalog, VidFast-first/VidLink-fallback routing, and single-window UI markers. A real browser playback smoke test remains the final check for each upstream provider.
