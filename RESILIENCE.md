@@ -96,3 +96,17 @@ real release.
 - Repair: associated `viewmaxxing.maxxtopia.com` with the Pages project and created the proxied CNAME `viewmaxxing.maxxtopia.com` -> `viewmaxxing.pages.dev`, matching the working suite aliases.
 - Live verification: Pages domain status `active`; verification and HTTP validation `active`; HTTPS returned 200 and served the expected `index-CYJM3rc9.js` bundle with the current catalog, playback, and single-window markers.
 - Recovery: if the alias ever returns a 522 while `pages.dev` works, confirm the Pages custom-domain association first, then confirm the CNAME target before changing proxy state. Do not treat a DNS record alone as sufficient.
+
+## Website live release checkpoint (2026-08-03)
+
+- The episode-title enrichment and playback-flow changes are committed as
+  `39c251c` and pushed to `main`.
+- The production bundle was deployed to the Cloudflare Pages project
+  `viewmaxxing` at `https://9b76f85b.viewmaxxing.pages.dev`.
+- HTTP checks returned 200 for the deployment URL, `https://viewmaxxing.pages.dev`,
+  and `https://viewmaxxing.maxxtopia.com`.
+- A live browser smoke test opened Solo Leveling, showed Season 1 (12 Eps) and
+  Season 2 (13 Eps) with named episodes, and opened a Season 2 English-Dub
+  route at `https://vidnest.fun/anime/176496/1/dub`. The tested flow stayed in
+  one browser tab. This confirms the shipped path, not the permanent health of
+  every third-party provider or future title.
