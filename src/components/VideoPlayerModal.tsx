@@ -72,6 +72,17 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     const nextIndex = (currentIndex + 1) % availableServers.length;
     setActiveServer(availableServers[nextIndex]);
   };
+  // Anti-Ad & Anti-Popup Guard: Block window.open and new tab ad redirects
+  useEffect(() => {
+    const originalOpen = window.open;
+    window.open = function() {
+      console.warn('Blocked popup ad window');
+      return null;
+    };
+    return () => {
+      window.open = originalOpen;
+    };
+  }, []);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/90 backdrop-blur-md animate-fade-in">
@@ -161,6 +172,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             allowFullScreen
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             referrerPolicy="no-referrer"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock"
           />
 
           {/* Fullscreen Overlay Controls (Barely visible, translucent, hover to brighten) */}
