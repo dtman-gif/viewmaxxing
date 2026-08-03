@@ -55,6 +55,8 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
             <button
               key={ep.id}
               onClick={() => onSelectEpisode(selectedSeasonNum, ep.episodeNumber, ep)}
+              aria-label={`Play ${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber}: ${ep.title || `Episode ${ep.episodeNumber}`}`}
+              title={ep.title || `Episode ${ep.episodeNumber}`}
               className={`group flex items-center justify-between p-3 rounded-xl border text-left transition-all duration-200 ${
                 isActive
                   ? 'bg-magenta/20 border-magenta text-white shadow-sm shadow-magenta/20'

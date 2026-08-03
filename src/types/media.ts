@@ -34,6 +34,8 @@ export interface MediaItem {
   seasonsCount?: number;
   episodesCount?: number;
   seasons?: Season[];
+  /** AniList IDs keyed by season for anime providers with explicit audio tracks. */
+  anilistSeasonIds?: Record<number, string>;
   featured?: boolean;
 }
 
@@ -44,8 +46,10 @@ export interface StreamServer {
   /**
    * Optional sandbox policy for providers that explicitly support iframe
    * sandboxing. Providers that reject sandboxed frames leave this undefined.
-   */
+  */
   sandbox?: string;
+  /** Provider audio mode, when the source has an explicit language route. */
+  audio?: 'dub' | 'sub' | 'auto';
   getEmbedUrl: (item: MediaItem, season?: number, episode?: number) => string;
 }
 
@@ -56,5 +60,6 @@ export interface WatchProgress {
   kind: MediaKind;
   seasonNumber?: number;
   episodeNumber?: number;
+  episodeTitle?: string;
   timestamp: number;
 }

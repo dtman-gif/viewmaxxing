@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MediaItem, Episode } from '../types/media';
 import { SeasonEpisodePicker } from './SeasonEpisodePicker';
+import { applyEpisodeTitleMap, fetchEpisodeTitleMap } from '../services/episodeMetadataService';
 
 interface MediaDetailsModalProps {
   item: MediaItem;
@@ -15,10 +16,32 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
 }) => {
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [selectedEpisode, setSelectedEpisode] = useState<number>(1);
+  const [displaySeasons, setDisplaySeasons] = useState(item.seasons || []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const baseSeasons = item.seasons || [];
+    setDisplaySeasons(baseSeasons);
+    setSelectedSeason(baseSeasons[0]?.seasonNumber || 1);
+    setSelectedEpisode(1);
+
+    if (item.kind === 'Movie' || baseSeasons.length === 0) return () => { cancelled = true; };
+
+    fetchEpisodeTitleMap(item).then(titleMap => {
+      if (!cancelled) setDisplaySeasons(applyEpisodeTitleMap(baseSeasons, titleMap));
+    });
+
+    return () => { cancelled = true; };
+  }, [item]);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto">
-      <div className="relative w-full max-w-4xl glass-panel rounded-2xl border border-magenta/30 shadow-2xl overflow-hidden my-8">
+    <div className="fixed inset-0 z-40 flex items-start justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${item.title} details`}
+        className="relative w-full max-w-4xl glass-panel rounded-2xl border border-magenta/30 shadow-2xl overflow-hidden my-4 sm:my-8"
+      >
         {/* Backdrop Header */}
         <div className="relative h-72 md:h-96 w-full overflow-hidden">
           <img
@@ -33,7 +56,8 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           {/* Close Button */}
           <button
             onClick={onClose}
-            className="absolute top-4 right-4 p-2 rounded-full bg-black/60 text-white hover:bg-magenta transition-colors"
+            aria-label="Close details"
+            className="absolute top-4 right-4 z-10 p-2 rounded-full bg-black/60 text-white hover:bg-magenta transition-colors"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -98,13 +122,13 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           </div>
 
           {/* TV Shows / Anime Season & Episode Selector */}
-          {item.kind !== 'Movie' && item.seasons && (
+          {item.kind !== 'Movie' && displaySeasons.length > 0 && (
             <div className="pt-4 border-t border-border/80">
               <h3 className="font-display font-bold text-lg text-white mb-3">
                 Episodes & Seasons
               </h3>
               <SeasonEpisodePicker
-                seasons={item.seasons}
+                seasons={displaySeasons}
                 activeSeason={selectedSeason}
                 activeEpisode={selectedEpisode}
                 onSelectEpisode={(sNum, eNum, ep) => {

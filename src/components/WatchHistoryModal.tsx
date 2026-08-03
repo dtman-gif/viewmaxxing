@@ -51,7 +51,7 @@ export const WatchHistoryModal: React.FC<WatchHistoryModalProps> = ({
                   <p className="text-xs text-gray-400 font-mono mt-0.5">
                     {h.kind === 'Movie'
                       ? 'Movie'
-                      : `Season ${h.seasonNumber || 1} · Episode ${h.episodeNumber || 1}`}
+                      : `Season ${h.seasonNumber || 1} · Episode ${h.episodeNumber || 1} · ${h.episodeTitle || `Episode ${h.episodeNumber || 1}`}`}
                   </p>
                 </div>
                 <button className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-magenta/20 text-magenta border border-magenta/30 group-hover:bg-magenta group-hover:text-white transition-colors">

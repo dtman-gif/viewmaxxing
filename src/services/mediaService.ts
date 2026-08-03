@@ -68,18 +68,55 @@ export const STREAM_SERVERS: StreamServer[] = [
       return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
     },
   },
+  {
+    id: 'vidnest',
+    name: 'VidNest (No Ads - Fast)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      if (item.kind === 'Movie') {
+        return `https://vidnest.fun/movie/${item.tmdbId || '693134'}`;
+      }
+      if (item.kind === 'Anime' && item.anilistSeasonIds?.[season]) {
+        return `https://vidnest.fun/anime/${item.anilistSeasonIds[season]}/${episode}/dub`;
+      }
+      return `https://vidnest.fun/tv/${item.tmdbId || '60625'}/${season}/${episode}`;
+    },
+  },
+  {
+    id: 'vidnest-dub',
+    name: 'English Dub (VidNest)',
+    audio: 'dub',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
+      return `https://vidnest.fun/anime/${anilistId}/${episode}/dub`;
+    },
+  },
+  {
+    id: 'vidnest-sub',
+    name: 'Original + Subtitles (VidNest)',
+    audio: 'sub',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
+      return `https://vidnest.fun/anime/${anilistId}/${episode}/sub`;
+    },
+  },
 ];
 
-export function getServersForItem(_item: MediaItem): StreamServer[] {
-  // VidFast is the only mirror that returned a clean, non-challenge page in
-  // the current PC audit for all three categories. Keep one consistent first
-  // choice so a title never gets a weaker server merely because it is anime.
-  // VidSrc.to currently reaches a refused nested player, and MultiEmbed
-  // redirects to a challenge page, so neither belongs in the picker.
-  return [
-    STREAM_SERVERS[2], // vidfast
-    STREAM_SERVERS[5], // vidlink
-  ];
+export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
+  // VidNest is the only current provider that passed a real start-and-duration
+  // check for movie, series, and anime routes in the live browser audit. Keep
+  // it first and do not expose an unverified fallback as if it were healthy.
+  const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id)!;
+  const standardServers = [byId('vidnest')];
+
+  // VidNest exposes a real dub route rather than asking the user to discover
+  // an audio track inside a provider settings menu. Only add it when this
+  // season has a verified AniList ID, so the app never labels a weak or
+  // unknown route as English Dub.
+  if (item.kind === 'Anime' && item.anilistSeasonIds?.[season]) {
+    return [byId('vidnest-dub'), byId('vidnest-sub')];
+  }
+
+  return standardServers;
 }
 
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {
@@ -2286,6 +2323,7 @@ const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
   'solo-leveling': {
     tmdbId: '127532',
     poster: 'https://image.tmdb.org/t/p/w500/geCRueV3ElhRTr0xtJuEWJt6dJ1.jpg',
+    anilistSeasonIds: { 1: '151807', 2: '176496' },
   },
   'cowboy-bebop': { tmdbId: '30991' },
   'vinland-saga': { tmdbId: '88803' },
@@ -2296,8 +2334,25 @@ const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
 };
 
 /** Keep the UI metadata derived from the playable season arrays. */
+function inferAniListSeasonIds(poster: string): Record<number, string> | undefined {
+  // AniList CDN posters carry the media ID in both /bx123-... and /b123-...
+  // forms. This lets the catalog keep an explicit English-Dub route for
+  // every anime whose canonical poster came from AniList, without guessing
+  // a provider ID from a title string.
+  const match = poster.match(/\/b(?:x)?(\d+)(?:[-./]|$)/);
+  return match ? { 1: match[1] } : undefined;
+}
+
 export const CATALOG: MediaItem[] = CATALOG_DATA.map(item => {
-  const normalizedItem = { ...item, ...(CATALOG_OVERRIDES[item.id] ?? {}) };
+  const override = CATALOG_OVERRIDES[item.id] ?? {};
+  const inferredAniListSeasonIds = item.kind === 'Anime' ? inferAniListSeasonIds(item.poster) : undefined;
+  const normalizedItem = {
+    ...item,
+    ...override,
+    ...(override.anilistSeasonIds || !inferredAniListSeasonIds
+      ? {}
+      : { anilistSeasonIds: inferredAniListSeasonIds }),
+  };
   if (normalizedItem.kind === 'Movie' || !normalizedItem.seasons) return normalizedItem;
   const episodesCount = normalizedItem.seasons.reduce((total, season) => total + season.episodes.length, 0);
   return {

@@ -100,11 +100,14 @@ export default function App() {
     episodeNumber: number = 1,
     episode?: Episode
   ) => {
+    const resolvedEpisode = episode || item.seasons
+      ?.find(season => season.seasonNumber === seasonNumber)
+      ?.episodes.find(candidate => candidate.episodeNumber === episodeNumber);
     setPlayingState({
       item,
       seasonNumber,
       episodeNumber,
-      episode,
+      episode: resolvedEpisode,
     });
 
     // Save to Watch History
@@ -118,6 +121,7 @@ export default function App() {
           kind: item.kind,
           seasonNumber,
           episodeNumber,
+          episodeTitle: resolvedEpisode?.title || `Episode ${episodeNumber}`,
           timestamp: Date.now(),
         },
         ...filtered,

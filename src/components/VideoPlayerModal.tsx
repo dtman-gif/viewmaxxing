@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { MediaItem, Episode, StreamServer } from '../types/media';
 import { getServersForItem } from '../services/mediaService';
 
@@ -21,15 +21,33 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   onNextEpisode,
   onPrevEpisode,
 }) => {
-  const availableServers = getServersForItem(item);
+  const availableServers = useMemo(
+    () => getServersForItem(item, seasonNumber),
+    [item.id, item.kind, seasonNumber],
+  );
+  const displayedEpisode = useMemo(
+    () => episode || item.seasons
+      ?.find(season => season.seasonNumber === seasonNumber)
+      ?.episodes.find(candidate => candidate.episodeNumber === episodeNumber),
+    [episode, item.seasons, seasonNumber, episodeNumber],
+  );
+  const episodeTitle = displayedEpisode?.title?.trim() || `Episode ${episodeNumber}`;
   const [activeServer, setActiveServer] = useState<StreamServer>(availableServers[0]);
   const [isTheater, setIsTheater] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [hasTimeout, setHasTimeout] = useState<boolean>(false);
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const embedUrl = activeServer.getEmbedUrl(item, seasonNumber, episodeNumber);
+
+  // Keep the preferred route in sync when the user changes title or season.
+  // This is what makes a mapped anime season start on its English-Dub route
+  // instead of carrying the previous episode's mirror across.
+  useEffect(() => {
+    setActiveServer(availableServers[0]);
+  }, [availableServers]);
 
   // Loading indicator helper
   useEffect(() => {
@@ -42,7 +60,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     }, 15000);
 
     return () => clearTimeout(timer);
-  }, [activeServer.id, item.id, seasonNumber, episodeNumber]);
+  }, [activeServer.id, item.id, seasonNumber, episodeNumber, reloadNonce]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -72,6 +90,12 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     const nextIndex = (currentIndex + 1) % availableServers.length;
     setActiveServer(availableServers[nextIndex]);
   };
+
+  const handleReconnect = () => {
+    setIsLoading(true);
+    setHasTimeout(false);
+    setReloadNonce(value => value + 1);
+  };
   // Anti-Ad & Anti-Popup Guard: Block window.open and new tab ad redirects
   useEffect(() => {
     const originalOpen = window.open;
@@ -85,10 +109,10 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/90 backdrop-blur-md animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/90 animate-fade-in">
       <div
         ref={containerRef}
-        className={`w-full flex flex-col glass-panel rounded-2xl border border-magenta/30 shadow-2xl overflow-hidden transition-all duration-300 ${
+        className={`w-full flex flex-col bg-panel rounded-2xl border border-magenta/30 shadow-2xl overflow-hidden transition-all duration-300 ${
           isFullscreen
             ? 'w-screen h-screen rounded-none border-none p-0 bg-black'
             : isTheater
@@ -108,7 +132,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 <p className="text-xs text-gray-400 font-mono">
                   {item.kind === 'Movie'
                     ? `Movie (${item.year})`
-                    : `Season ${seasonNumber} · Episode ${episodeNumber}${episode?.title ? ` · ${episode.title}` : ''}`}
+                    : `Season ${seasonNumber} · Episode ${episodeNumber} · ${episodeTitle}`}
                 </p>
               </div>
             </div>
@@ -117,6 +141,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             <div className="flex items-center space-x-2">
               <button
                 onClick={handleToggleFullscreen}
+                aria-label="Enter full screen"
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-magenta/20 border border-magenta/40 text-magenta hover:bg-magenta hover:text-white transition"
                 title="Full Screen Mode"
               >
@@ -124,12 +149,14 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               </button>
               <button
                 onClick={() => setIsTheater(!isTheater)}
+                aria-label={isTheater ? 'Use normal view' : 'Use theater mode'}
                 className="hidden sm:block px-3 py-1.5 rounded-lg text-xs font-semibold bg-panel border border-border text-gray-300 hover:text-white hover:border-magenta transition"
               >
                 {isTheater ? 'Normal View' : 'Theater Mode'}
               </button>
               <button
                 onClick={onClose}
+                aria-label="Close Player"
                 className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition"
                 title="Close Player"
               >
@@ -153,25 +180,40 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               {hasTimeout && (
                 <div className="mt-2 flex flex-col items-center space-y-2 animate-fade-in">
                   <p className="text-xs text-yellow-400">Stream taking longer than usual?</p>
+                  {availableServers.length > 1 && (
                   <button
                     onClick={handleNextServer}
                     className="px-4 py-2 rounded-xl text-xs font-bold bg-magenta text-white shadow-lg shadow-magenta/40 hover:brightness-110 transition"
                   >
                     Switch to Next Server ▶
                   </button>
+                  )}
+                  {availableServers.length === 1 && (
+                    <button
+                      onClick={handleReconnect}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-magenta text-white shadow-lg shadow-magenta/40 hover:brightness-110 transition"
+                    >
+                      Reconnect
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           )}
 
           <iframe
+            key={`${activeServer.id}:${embedUrl}:${reloadNonce}`}
             src={embedUrl}
             title={`${item.title} Player`}
             onLoad={() => setIsLoading(false)}
+            loading="eager"
             className="w-full h-full border-0"
             allowFullScreen
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-            referrerPolicy="no-referrer"
+            // Providers need the embedding origin when requesting their
+            // signed media segments. Stripping it can allow the player shell
+            // to load while the actual video stalls after its first buffer.
+            referrerPolicy="strict-origin-when-cross-origin"
             sandbox={activeServer.sandbox}
           />
 
@@ -217,13 +259,16 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
           <div className="flex flex-wrap items-center justify-between px-4 sm:px-6 py-3 border-t border-border bg-panel/90 gap-3">
             {/* Server Mirror Tabs */}
             <div className="flex items-center space-x-2 overflow-x-auto">
-              <span className="text-xs font-semibold text-gray-400 mr-1">Server:</span>
+              <span className="text-xs font-semibold text-gray-400 mr-1">
+                {item.kind === 'Anime' ? 'Audio / server:' : 'Server:'}
+              </span>
               {availableServers.map(server => {
                 const isSelected = server.id === activeServer.id;
                 return (
                   <button
                     key={server.id}
                     onClick={() => setActiveServer(server)}
+                    aria-label={`Select ${server.name}`}
                     className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
                       isSelected
                         ? 'bg-magenta text-white font-semibold shadow-md shadow-magenta/30'
@@ -235,6 +280,14 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 );
               })}
             </div>
+
+            <button
+              onClick={handleReconnect}
+              aria-label="Reconnect current stream"
+              className="px-3 py-1 rounded-lg text-xs font-medium bg-panel/60 text-gray-400 hover:text-white hover:bg-white/10 transition-all"
+            >
+              Reconnect
+            </button>
 
             {/* Episode Prev / Next Navigation (for TV/Anime) */}
             {item.kind !== 'Movie' && (
