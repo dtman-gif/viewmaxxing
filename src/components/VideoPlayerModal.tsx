@@ -31,19 +31,15 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
   const embedUrl = activeServer.getEmbedUrl(item, seasonNumber, episodeNumber);
 
-  // Reset loading and timeout states whenever server, item, or episode changes
+  // Loading indicator helper
   useEffect(() => {
     setIsLoading(true);
     setHasTimeout(false);
 
+    // 15-second gentle load buffer warning (does NOT force auto-skip while buffering)
     const timer = setTimeout(() => {
       setHasTimeout(true);
-      // Auto failover timer: switch to next server automatically after 6s of non-response
-      const autoSwitchTimer = setTimeout(() => {
-        handleNextServer();
-      }, 5000);
-      return () => clearTimeout(autoSwitchTimer);
-    }, 6000); // 6-second timeout safety guard
+    }, 15000);
 
     return () => clearTimeout(timer);
   }, [activeServer.id, item.id, seasonNumber, episodeNumber]);
