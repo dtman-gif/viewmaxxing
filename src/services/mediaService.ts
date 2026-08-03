@@ -69,6 +69,40 @@ export const STREAM_SERVERS: StreamServer[] = [
   },
 ];
 
+export function getServersForItem(item: MediaItem): StreamServer[] {
+  if (item.kind === 'Anime') {
+    // Anime priority: VidSrc.to (Dedicated Anime/HD) -> VidSrc.me (Sub/Dub) -> 2Embed -> VidFast -> MultiEmbed -> VidLink
+    return [
+      STREAM_SERVERS[0], // vidsrc-to
+      STREAM_SERVERS[1], // vidsrc-me
+      STREAM_SERVERS[3], // 2embed
+      STREAM_SERVERS[2], // vidfast
+      STREAM_SERVERS[4], // multiembed
+      STREAM_SERVERS[5], // vidlink
+    ];
+  } else if (item.kind === 'Movie') {
+    // Movie priority: VidFast (HD Movies) -> VidLink -> VidSrc.to -> 2Embed -> VidSrc.me -> MultiEmbed
+    return [
+      STREAM_SERVERS[2], // vidfast
+      STREAM_SERVERS[5], // vidlink
+      STREAM_SERVERS[0], // vidsrc-to
+      STREAM_SERVERS[3], // 2embed
+      STREAM_SERVERS[1], // vidsrc-me
+      STREAM_SERVERS[4], // multiembed
+    ];
+  } else {
+    // Series / TV priority: VidFast (HD Series) -> VidLink -> VidSrc.to -> 2Embed -> MultiEmbed -> VidSrc.me
+    return [
+      STREAM_SERVERS[2], // vidfast
+      STREAM_SERVERS[5], // vidlink
+      STREAM_SERVERS[0], // vidsrc-to
+      STREAM_SERVERS[3], // 2embed
+      STREAM_SERVERS[4], // multiembed
+      STREAM_SERVERS[1], // vidsrc-me
+    ];
+  }
+}
+
 export function generateSeasons(showTitle: string, seasonConfigs: { season: number; epCount: number }[]): Season[] {
   return seasonConfigs.map(({ season, epCount }) => {
     const episodes: Episode[] = Array.from({ length: epCount }, (_, i) => {
@@ -161,7 +195,7 @@ export const CATALOG: MediaItem[] = [
     kind: 'Movie',
     year: 2008,
     rating: 9,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/529/1324476.jpg',
+    poster: 'https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/xOMo8ScSu2236evRzudxN3m1d63.jpg',
     synopsis: 'Watch The Dark Knight in Full HD on viewmaxxing.',
     genres: ['Action', 'Adventure', 'Movie'],

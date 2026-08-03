@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { MediaItem, Episode, StreamServer } from '../types/media';
-import { STREAM_SERVERS } from '../services/mediaService';
+import { getServersForItem } from '../services/mediaService';
 
 interface VideoPlayerModalProps {
   item: MediaItem;
@@ -21,7 +21,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   onNextEpisode,
   onPrevEpisode,
 }) => {
-  const [activeServer, setActiveServer] = useState<StreamServer>(STREAM_SERVERS[0]);
+  const availableServers = getServersForItem(item);
+  const [activeServer, setActiveServer] = useState<StreamServer>(availableServers[0]);
   const [isTheater, setIsTheater] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -71,9 +72,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   };
 
   const handleNextServer = () => {
-    const currentIndex = STREAM_SERVERS.findIndex(s => s.id === activeServer.id);
-    const nextIndex = (currentIndex + 1) % STREAM_SERVERS.length;
-    setActiveServer(STREAM_SERVERS[nextIndex]);
+    const currentIndex = availableServers.findIndex(s => s.id === activeServer.id);
+    const nextIndex = (currentIndex + 1) % availableServers.length;
+    setActiveServer(availableServers[nextIndex]);
   };
 
   return (
@@ -209,7 +210,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             {/* Server Mirror Tabs */}
             <div className="flex items-center space-x-2 overflow-x-auto">
               <span className="text-xs font-semibold text-gray-400 mr-1">Server:</span>
-              {STREAM_SERVERS.map(server => {
+              {availableServers.map(server => {
                 const isSelected = server.id === activeServer.id;
                 return (
                   <button
