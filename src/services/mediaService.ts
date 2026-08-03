@@ -48,7 +48,7 @@ export const STREAM_SERVERS: StreamServer[] = [
 ];
 
 // Helper to generate realistic episode data for multi-season TV shows
-function generateSeasons(showTitle: string, seasonConfigs: { season: number; epCount: number }[]): Season[] {
+export function generateSeasons(showTitle: string, seasonConfigs: { season: number; epCount: number }[]): Season[] {
   return seasonConfigs.map(({ season, epCount }) => {
     const episodes: Episode[] = Array.from({ length: epCount }, (_, i) => {
       const epNum = i + 1;
@@ -58,7 +58,7 @@ function generateSeasons(showTitle: string, seasonConfigs: { season: number; epC
         episodeNumber: epNum,
         title: `Episode ${epNum}`,
         synopsis: `Season ${season}, Episode ${epNum} of ${showTitle}.`,
-        runtimeSeconds: 1440 + (epNum * 37) % 600, // ~24-34 mins
+        runtimeSeconds: 1440 + (epNum * 37) % 600,
       };
     });
 
@@ -72,6 +72,7 @@ function generateSeasons(showTitle: string, seasonConfigs: { season: number; epC
 }
 
 export const CATALOG: MediaItem[] = [
+  // --- TV SHOWS ---
   {
     id: 'rick-and-morty',
     imdbId: 'tt2861424',
@@ -100,20 +101,6 @@ export const CATALOG: MediaItem[] = [
     ]),
   },
   {
-    id: 'dune-part-two',
-    imdbId: 'tt15239678',
-    tmdbId: '693134',
-    title: 'Dune: Part Two',
-    kind: 'Movie',
-    year: 2024,
-    rating: 8.5,
-    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video221/v4/71/a8/31/71a8312e-a20a-29b2-af70-5cab08908657/aca7621e-74e7-419a-96cd-5aaff99fb0cc_DUNE_PART2_V_DD_KA_TT_2000x3000_300dpi_EN-srgb.lsr/600x600bb.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/xOMo8ScSu2236evRzudxN3m1d63.jpg',
-    synopsis: 'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.',
-    genres: ['Action', 'Adventure', 'Sci-Fi'],
-    featured: true,
-  },
-  {
     id: 'breaking-bad',
     imdbId: 'tt0903747',
     tmdbId: '1396',
@@ -136,6 +123,31 @@ export const CATALOG: MediaItem[] = [
     ]),
   },
   {
+    id: 'game-of-thrones',
+    imdbId: 'tt0944947',
+    tmdbId: '1399',
+    title: 'Game of Thrones',
+    kind: 'Series',
+    year: 2011,
+    rating: 9.2,
+    poster: 'https://image.tmdb.org/t/p/w500/1XS1oqL89opfnbLl8WnZY1y1uFi.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/2OMG0YKMfwZ637v81wFiMEE2LE.jpg',
+    synopsis: 'Seven noble families fight for control of the mythical land of Westeros, while an ancient enemy returns after being dormant for millennia.',
+    genres: ['Drama', 'Action', 'Fantasy'],
+    seasonsCount: 8,
+    episodesCount: 73,
+    seasons: generateSeasons('Game of Thrones', [
+      { season: 1, epCount: 10 },
+      { season: 2, epCount: 10 },
+      { season: 3, epCount: 10 },
+      { season: 4, epCount: 10 },
+      { season: 5, epCount: 10 },
+      { season: 6, epCount: 10 },
+      { season: 7, epCount: 7 },
+      { season: 8, epCount: 6 },
+    ]),
+  },
+  {
     id: 'stranger-things',
     imdbId: 'tt4574334',
     tmdbId: '66732',
@@ -143,7 +155,7 @@ export const CATALOG: MediaItem[] = [
     kind: 'Series',
     year: 2016,
     rating: 8.7,
-    poster: 'https://image.tmdb.org/t/p/w500/49WJfeN0moxb9IPfGn8AIqMGskD.jpg',
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/95/94/f6/9594f6f3-af8b-afcd-81d1-402ba2d26777/9798217078455.d.jpg/600x600bb.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/56v2KjBlU4XaOv9rVYEQypROD7P.jpg',
     synopsis: 'When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces and one strange little girl.',
     genres: ['Drama', 'Fantasy', 'Horror'],
@@ -155,6 +167,105 @@ export const CATALOG: MediaItem[] = [
       { season: 3, epCount: 8 },
       { season: 4, epCount: 9 },
     ]),
+  },
+  {
+    id: 'the-boys',
+    imdbId: 'tt1190634',
+    tmdbId: '76479',
+    title: 'The Boys',
+    kind: 'Series',
+    year: 2019,
+    rating: 8.7,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video112/v4/85/51/9d/85519db8-59df-7f93-018f-22003c27181c/TheBoys_S3_2000x3000.jpg/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/m11LriplRiK2hKGxSubY816nGUt.jpg',
+    synopsis: 'A fun and irreverent take on what happens when superheroes - who are as popular as celebrities - abuse their superpowers rather than use them for good.',
+    genres: ['Action', 'Comedy', 'Sci-Fi'],
+    seasonsCount: 4,
+    episodesCount: 32,
+    seasons: generateSeasons('The Boys', [
+      { season: 1, epCount: 8 },
+      { season: 2, epCount: 8 },
+      { season: 3, epCount: 8 },
+      { season: 4, epCount: 8 },
+    ]),
+  },
+  {
+    id: 'house-of-the-dragon',
+    imdbId: 'tt11198330',
+    tmdbId: '94997',
+    title: 'House of the Dragon',
+    kind: 'Series',
+    year: 2022,
+    rating: 8.4,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video211/v4/3f/82/35/3f82352a-9e19-0f4a-8742-dfdf649f78fb/HOTDS2_KA_KA_2000x3000_EN-srgb.lsr/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/etj8E2o0Visual.jpg',
+    synopsis: 'The Targaryen dynasty is at the absolute height of its power, with more than 15 dragons under their control. But civil war brews.',
+    genres: ['Action', 'Adventure', 'Drama'],
+    seasonsCount: 2,
+    episodesCount: 18,
+    seasons: generateSeasons('House of the Dragon', [
+      { season: 1, epCount: 10 },
+      { season: 2, epCount: 8 },
+    ]),
+  },
+  {
+    id: 'from',
+    imdbId: 'tt9813792',
+    tmdbId: '124364',
+    title: 'FROM',
+    kind: 'Series',
+    year: 2022,
+    rating: 8.2,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video211/v4/92/df/84/92df8417-640a-5b12-ca17-5e93bd579ecb/FROM_S3_KEY_ART_2000x3000_EN-srgb.lsr/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/fromBackdrop.jpg',
+    synopsis: 'Unravel the mystery of a nightmarish town in middle America that traps all those who enter. As the unwilling residents fight to keep a sense of normalcy, threats loom.',
+    genres: ['Drama', 'Horror', 'Mystery'],
+    seasonsCount: 3,
+    episodesCount: 30,
+    seasons: generateSeasons('FROM', [
+      { season: 1, epCount: 10 },
+      { season: 2, epCount: 10 },
+      { season: 3, epCount: 10 },
+    ]),
+  },
+  {
+    id: 'snowfall',
+    imdbId: 'tt6439752',
+    tmdbId: '71884',
+    title: 'Snowfall',
+    kind: 'Series',
+    year: 2017,
+    rating: 8.4,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video116/v4/44/22/a9/4422a9eb-9489-0158-b631-f2f2541459a7/Snowfall_S6_2000x3000.jpg/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/snowfallBackdrop.jpg',
+    synopsis: 'Set in Los Angeles 1983, a crack epidemic is about to hit the culture hard. The story follows several characters on a violent collision course.',
+    genres: ['Crime', 'Drama'],
+    seasonsCount: 6,
+    episodesCount: 60,
+    seasons: generateSeasons('Snowfall', [
+      { season: 1, epCount: 10 },
+      { season: 2, epCount: 10 },
+      { season: 3, epCount: 10 },
+      { season: 4, epCount: 10 },
+      { season: 5, epCount: 10 },
+      { season: 6, epCount: 10 },
+    ]),
+  },
+
+  // --- MOVIES ---
+  {
+    id: 'dune-part-two',
+    imdbId: 'tt15239678',
+    tmdbId: '693134',
+    title: 'Dune: Part Two',
+    kind: 'Movie',
+    year: 2024,
+    rating: 8.5,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video221/v4/71/a8/31/71a8312e-a20a-29b2-af70-5cab08908657/aca7621e-74e7-419a-96cd-5aaff99fb0cc_DUNE_PART2_V_DD_KA_TT_2000x3000_300dpi_EN-srgb.lsr/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/xOMo8ScSu2236evRzudxN3m1d63.jpg',
+    synopsis: 'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.',
+    genres: ['Action', 'Adventure', 'Sci-Fi'],
+    featured: true,
   },
   {
     id: 'oppenheimer',
@@ -169,6 +280,61 @@ export const CATALOG: MediaItem[] = [
     synopsis: 'The story of American scientist J. Robert Oppenheimer and his role in the development of the atomic bomb.',
     genres: ['Biography', 'Drama', 'History'],
   },
+  {
+    id: 'deadpool-and-wolverine',
+    imdbId: 'tt6263850',
+    tmdbId: '533535',
+    title: 'Deadpool & Wolverine',
+    kind: 'Movie',
+    year: 2024,
+    rating: 7.8,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video221/v4/39/10/77/39107775-68ff-fb57-1906-aa1ee348c66e/DP3_KA_2000x3000_EN-srgb.lsr/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/yDHYTfA3R0jFYba16jBB1280.jpg',
+    synopsis: 'Deadpool is offered a place in the Marvel Cinematic Universe by the Time Variance Authority, but instead recruits a variant of Wolverine to save his universe.',
+    genres: ['Action', 'Comedy', 'Sci-Fi'],
+    featured: true,
+  },
+  {
+    id: 'spider-man-across-spider-verse',
+    imdbId: 'tt9362722',
+    tmdbId: '569094',
+    title: 'Spider-Man: Across the Spider-Verse',
+    kind: 'Movie',
+    year: 2023,
+    rating: 8.7,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video221/v4/5e/88/10/5e8810c1-9025-b950-8dae-cfdcb7dbd75f/DP_10232262_SPIDER-MANACROSSTHESPIDER-VERSE_2000x3000_PURPLEHUEKeyArt.jpg/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/4HjG6512Y3D7399v58uG8.jpg',
+    synopsis: 'Miles Morales catapults across the Multiverse, where he encounters a team of Spider-People charged with protecting its very existence.',
+    genres: ['Animation', 'Action', 'Adventure'],
+  },
+  {
+    id: 'interstellar',
+    imdbId: 'tt0816692',
+    tmdbId: '157336',
+    title: 'Interstellar',
+    kind: 'Movie',
+    year: 2014,
+    rating: 8.7,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video122/v4/a4/43/6e/a4436e29-281b-53c8-2b22-83b33df19293/Interstellar_2000x3000.jpg/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/interstellarBackdrop.jpg',
+    synopsis: 'When Earth becomes uninhabitable in the future, a farmer and ex-NASA pilot, Joseph Cooper, is tasked to pilot a spacecraft, along with a team of researchers, to find a new planet for humans.',
+    genres: ['Adventure', 'Drama', 'Sci-Fi'],
+  },
+  {
+    id: 'the-dark-knight',
+    imdbId: 'tt0468569',
+    tmdbId: '155',
+    title: 'The Dark Knight',
+    kind: 'Movie',
+    year: 2008,
+    rating: 9.0,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video112/v4/58/b0/02/58b00244-245a-c603-c21d-9336bb33967d/TheDarkKnight_2000x3000.jpg/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/darkKnightBackdrop.jpg',
+    synopsis: 'When the menace known as the Joker wreaks havoc and chaos on the people of Gotham, Batman must accept one of the greatest psychological and physical tests of his ability to fight injustice.',
+    genres: ['Action', 'Crime', 'Drama'],
+  },
+
+  // --- ANIME ---
   {
     id: 'attack-on-titan',
     imdbId: 'tt2560140',
@@ -191,35 +357,62 @@ export const CATALOG: MediaItem[] = [
     ]),
   },
   {
-    id: 'the-last-of-us',
-    imdbId: 'tt14452776',
-    tmdbId: '100088',
-    title: 'The Last of Us',
-    kind: 'Series',
-    year: 2023,
-    rating: 8.8,
-    poster: 'https://image.tmdb.org/t/p/w500/u3bZgnGQ9T01sWNhyveQz0wH0Hl.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/uDGyPhhaM1ziB7zGjXOFVZ9wTWC.jpg',
-    synopsis: 'After a global pandemic destroys civilization, a hardened survivor takes charge of a 14-year-old girl who may be humanity\'s last hope.',
-    genres: ['Action', 'Adventure', 'Drama'],
-    seasonsCount: 1,
-    episodesCount: 9,
-    seasons: generateSeasons('The Last of Us', [
-      { season: 1, epCount: 9 },
+    id: 'demon-slayer',
+    imdbId: 'tt9335498',
+    tmdbId: '85937',
+    title: 'Demon Slayer: Kimetsu no Yaiba',
+    kind: 'Anime',
+    year: 2019,
+    rating: 8.6,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video112/v4/24/49/a0/2449a039-3870-07bf-c6df-42003c27181c/DemonSlayer_S4_2000x3000.jpg/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/demonSlayerBackdrop.jpg',
+    synopsis: 'A family is attacked by demons and only two members survive - Tanjiro and his sister Nezuko, who is turning into a demon herself. Tanjiro sets out to become a demon slayer to avenge his family.',
+    genres: ['Animation', 'Action', 'Fantasy'],
+    seasonsCount: 4,
+    episodesCount: 55,
+    seasons: generateSeasons('Demon Slayer', [
+      { season: 1, epCount: 26 },
+      { season: 2, epCount: 18 },
+      { season: 3, epCount: 11 },
+      { season: 4, epCount: 8 },
     ]),
   },
   {
-    id: 'spider-man-across-spider-verse',
-    imdbId: 'tt9362722',
-    tmdbId: '569094',
-    title: 'Spider-Man: Across the Spider-Verse',
-    kind: 'Movie',
-    year: 2023,
-    rating: 8.7,
-    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video221/v4/5e/88/10/5e8810c1-9025-b950-8dae-cfdcb7dbd75f/DP_10232262_SPIDER-MANACROSSTHESPIDER-VERSE_2000x3000_PURPLEHUEKeyArt.jpg/600x600bb.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/4HjG6512Y3D7399v58uG8.jpg',
-    synopsis: 'Miles Morales catapults across the Multiverse, where he encounters a team of Spider-People charged with protecting its very existence.',
-    genres: ['Animation', 'Action', 'Adventure'],
+    id: 'jujutsu-kaisen',
+    imdbId: 'tt12343534',
+    tmdbId: '95479',
+    title: 'Jujutsu Kaisen',
+    kind: 'Anime',
+    year: 2020,
+    rating: 8.6,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video126/v4/39/38/20/39382046-2486-a058-208b-42003c27181c/JujutsuKaisen_S2_2000x3000.jpg/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/jjkBackdrop.jpg',
+    synopsis: 'A boy swallows a cursed talisman - the finger of a demon - and becomes cursed himself. He enters a shaman\'s school to be able to locate the demon\'s other body parts and thus exorcise himself.',
+    genres: ['Animation', 'Action', 'Fantasy'],
+    seasonsCount: 2,
+    episodesCount: 47,
+    seasons: generateSeasons('Jujutsu Kaisen', [
+      { season: 1, epCount: 24 },
+      { season: 2, epCount: 23 },
+    ]),
+  },
+  {
+    id: 'solo-leveling',
+    imdbId: 'tt21209876',
+    tmdbId: '205834',
+    title: 'Solo Leveling',
+    kind: 'Anime',
+    year: 2024,
+    rating: 8.4,
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Video112/v4/73/42/12/73421290-7815-3850-8438-42003c27181c/SoloLeveling_S1_2000x3000.jpg/600x600bb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/soloLevelingBackdrop.jpg',
+    synopsis: 'In a world where hunters, humans who possess magical powers, must battle deadly monsters to protect mankind from annihilation, a notoriously weak hunter named Sung Jinwoo finds himself in a seamless struggle for survival.',
+    genres: ['Animation', 'Action', 'Fantasy'],
+    seasonsCount: 1,
+    episodesCount: 12,
+    seasons: generateSeasons('Solo Leveling', [
+      { season: 1, epCount: 12 },
+    ]),
   },
 ];
 
@@ -227,9 +420,11 @@ export function getFeaturedItems(): MediaItem[] {
   return CATALOG.filter(item => item.featured);
 }
 
+// Search catalog with automatic dynamic fallback so ANY query creates a streamable MediaItem
 export function searchCatalog(query: string, category: string = 'All'): MediaItem[] {
   const q = query.toLowerCase().trim();
-  return CATALOG.filter(item => {
+
+  const filtered = CATALOG.filter(item => {
     const matchesCategory =
       category === 'All' ||
       (category === 'Movies' && item.kind === 'Movie') ||
@@ -245,6 +440,36 @@ export function searchCatalog(query: string, category: string = 'All'): MediaIte
       item.year.toString().includes(q)
     );
   });
+
+  // If query is present and no pre-loaded catalog match found, create dynamic result on-the-fly!
+  if (q && filtered.length === 0) {
+    const isAnime = category === 'Anime' || q.includes('anime');
+    const isMovie = category === 'Movies' || q.includes('movie');
+    const kind = isAnime ? 'Anime' : isMovie ? 'Movie' : 'Series';
+
+    const titleFormatted = query.charAt(0).toUpperCase() + query.slice(1);
+    const dynamicItem: MediaItem = {
+      id: `dynamic-${q.replace(/[^a-z0-9]/g, '-')}`,
+      title: titleFormatted,
+      kind: kind,
+      year: 2024,
+      rating: 8.5,
+      poster: `https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/c2/a8/c3/c2a8c3d6-56cf-6817-c4e6-731b672b6a76/rm_image.jpg/600x600bb.jpg`,
+      backdrop: `https://image.tmdb.org/t/p/w1280/56v2KjBlU4XaOv9rVYEQypROD7P.jpg`,
+      synopsis: `Stream ${titleFormatted} on viewmaxxing. Full HD stream available.`,
+      genres: [kind, 'Stream'],
+      seasonsCount: kind === 'Movie' ? undefined : 3,
+      episodesCount: kind === 'Movie' ? undefined : 30,
+      seasons: kind === 'Movie' ? undefined : generateSeasons(titleFormatted, [
+        { season: 1, epCount: 10 },
+        { season: 2, epCount: 10 },
+        { season: 3, epCount: 10 },
+      ]),
+    };
+    return [dynamicItem];
+  }
+
+  return filtered;
 }
 
 export function getMediaById(id: string): MediaItem | undefined {
