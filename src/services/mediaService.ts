@@ -2,19 +2,8 @@ import { MediaItem, StreamServer, Season, Episode } from '../types/media';
 
 export const STREAM_SERVERS: StreamServer[] = [
   {
-    id: 'vidlink',
-    name: 'VidLink Pro (Fast HD)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '37854'; // Fallback TMDB id
-      if (item.kind === 'Movie') {
-        return `https://vidlink.pro/movie/${tmdb}`;
-      }
-      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
     id: 'vidfast',
-    name: 'VidFast (No Ads)',
+    name: 'VidFast (No Ads · Fast)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const tmdb = item.tmdbId || '37854';
       if (item.kind === 'Movie') {
@@ -43,6 +32,17 @@ export const STREAM_SERVERS: StreamServer[] = [
         return `https://multiembed.mov/?video_id=${imdb}&tmdb=0`;
       }
       return `https://multiembed.mov/?video_id=${imdb}&tmdb=0&s=${season}&e=${episode}`;
+    },
+  },
+  {
+    id: 'vidlink',
+    name: 'VidLink Pro',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '37854';
+      if (item.kind === 'Movie') {
+        return `https://vidlink.pro/movie/${tmdb}`;
+      }
+      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
     },
   },
 ];
