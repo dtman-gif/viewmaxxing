@@ -14,17 +14,12 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
   const handleImageError = () => {
     if (!fallbackAttempted) {
       setFallbackAttempted(true);
-      // Stage 1: Try TVMaze / TMDB direct poster fallback
-      const searchTitle = encodeURIComponent(item.title);
-      if (item.kind === 'Series') {
-        setImageSrc(`https://api.tvmaze.com/singlesearch/shows?q=${searchTitle}`);
-      } else if (item.tmdbId) {
+      if (item.tmdbId && !imageSrc.includes('image.tmdb.org')) {
         setImageSrc(`https://image.tmdb.org/t/p/w500/${item.tmdbId}.jpg`);
       } else {
         setHasError(true);
       }
     } else {
-      // Stage 2: Render vibrant gradient fallback card
       setHasError(true);
     }
   };
@@ -42,6 +37,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
               src={imageSrc}
               alt={item.title}
               onError={handleImageError}
+              referrerPolicy="no-referrer"
               className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
               loading="lazy"
             />

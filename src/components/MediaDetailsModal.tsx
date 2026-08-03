@@ -24,6 +24,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           <img
             src={item.backdrop || item.poster}
             alt={item.title}
+            referrerPolicy="no-referrer"
             className="w-full h-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-panel via-panel/60 to-transparent" />
@@ -45,7 +46,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           <div className="flex flex-col md:flex-row gap-6 items-start">
             {/* Poster Card */}
             <div className="w-36 md:w-44 aspect-[2/3] rounded-xl overflow-hidden border border-border shadow-xl shrink-0">
-              <img src={item.poster} alt={item.title} className="w-full h-full object-cover" />
+              <img src={item.poster} alt={item.title} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
             </div>
 
             {/* Info */}
