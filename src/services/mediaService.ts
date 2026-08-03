@@ -1624,6 +1624,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'demon-slayer',
     tmdbId: '85937',
+    imdbId: 'tt9335498',
     title: 'Demon Slayer: Kimetsu no Yaiba',
     kind: 'Anime',
     year: 2019,
