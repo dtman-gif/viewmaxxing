@@ -7,7 +7,27 @@ interface MediaCardProps {
 }
 
 export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
+  const [imageSrc, setImageSrc] = useState<string>(item.poster);
   const [hasError, setHasError] = useState<boolean>(false);
+  const [fallbackAttempted, setFallbackAttempted] = useState<boolean>(false);
+
+  const handleImageError = () => {
+    if (!fallbackAttempted) {
+      setFallbackAttempted(true);
+      // Stage 1: Try TVMaze / TMDB direct poster fallback
+      const searchTitle = encodeURIComponent(item.title);
+      if (item.kind === 'Series') {
+        setImageSrc(`https://api.tvmaze.com/singlesearch/shows?q=${searchTitle}`);
+      } else if (item.tmdbId) {
+        setImageSrc(`https://image.tmdb.org/t/p/w500/${item.tmdbId}.jpg`);
+      } else {
+        setHasError(true);
+      }
+    } else {
+      // Stage 2: Render vibrant gradient fallback card
+      setHasError(true);
+    }
+  };
 
   return (
     <div
@@ -19,9 +39,9 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
         {!hasError ? (
           <>
             <img
-              src={item.poster}
+              src={imageSrc}
               alt={item.title}
-              onError={() => setHasError(true)}
+              onError={handleImageError}
               className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
               loading="lazy"
             />
