@@ -24,9 +24,23 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [activeServer, setActiveServer] = useState<StreamServer>(STREAM_SERVERS[0]);
   const [isTheater, setIsTheater] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [hasTimeout, setHasTimeout] = useState<boolean>(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const embedUrl = activeServer.getEmbedUrl(item, seasonNumber, episodeNumber);
+
+  // Reset loading and timeout states whenever server, item, or episode changes
+  useEffect(() => {
+    setIsLoading(true);
+    setHasTimeout(false);
+
+    const timer = setTimeout(() => {
+      setHasTimeout(true);
+    }, 6000); // 6-second timeout safety guard
+
+    return () => clearTimeout(timer);
+  }, [activeServer.id, item.id, seasonNumber, episodeNumber]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -49,6 +63,12 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
         console.warn('Exit fullscreen failed:', err);
       });
     }
+  };
+
+  const handleNextServer = () => {
+    const currentIndex = STREAM_SERVERS.findIndex(s => s.id === activeServer.id);
+    const nextIndex = (currentIndex + 1) % STREAM_SERVERS.length;
+    setActiveServer(STREAM_SERVERS[nextIndex]);
   };
 
   return (
@@ -110,9 +130,31 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
         {/* Video Iframe Container */}
         <div className="relative flex-1 bg-black overflow-hidden group">
+          {/* Iframe Loading Banner Overlay */}
+          {isLoading && (
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/90 space-y-3 p-4 text-center">
+              <div className="w-10 h-10 border-4 border-magenta border-t-transparent rounded-full animate-spin" />
+              <p className="text-sm font-display text-gray-200">
+                Connecting to <span className="text-magenta font-semibold">{activeServer.name}</span>...
+              </p>
+              {hasTimeout && (
+                <div className="mt-2 flex flex-col items-center space-y-2 animate-fade-in">
+                  <p className="text-xs text-yellow-400">Stream taking longer than usual?</p>
+                  <button
+                    onClick={handleNextServer}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-magenta text-white shadow-lg shadow-magenta/40 hover:brightness-110 transition"
+                  >
+                    Switch to Next Server ▶
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <iframe
             src={embedUrl}
             title={`${item.title} Player`}
+            onLoad={() => setIsLoading(false)}
             className="w-full h-full border-0"
             allowFullScreen
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"

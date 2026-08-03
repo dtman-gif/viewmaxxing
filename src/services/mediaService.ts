@@ -822,7 +822,7 @@ export const CATALOG: MediaItem[] = [
     kind: 'Series',
     year: 2017,
     rating: 8.4,
-    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/20/23/08/2023089c-23a0-47cb-dcff-1a0d47b8921d/9780062350947.jpg/600x600bb.jpg',
+    poster: 'https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/55/b9/c1/55b9c183-36d9-ec04-6542-d92b4af5b3c0/dj.frlpydie.jpg/600x600bb.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/uAa1yYAMOfA9x55vf9erPzMyiiW.jpg',
     synopsis: 'Watch Snowfall in Full HD on viewmaxxing.',
     genres: ['Drama', 'Series'],
