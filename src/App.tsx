@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { MediaCard } from './components/MediaCard';
+import { FilterBar } from './components/FilterBar';
 import { MediaDetailsModal } from './components/MediaDetailsModal';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { WatchHistoryModal } from './components/WatchHistoryModal';
@@ -12,6 +13,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>('home');
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sortBy, setSortBy] = useState<string>('popular');
+  const [selectedGenre, setSelectedGenre] = useState<string>('All');
 
   // Selected media for Details Modal
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
@@ -48,6 +51,7 @@ export default function App() {
   // Handle Tab / Category Sync
   const handleCategoryChange = (cat: string) => {
     setActiveCategory(cat);
+    setSelectedGenre('All');
     if (cat === 'Movies') setActiveTab('movies');
     else if (cat === 'TV Shows') setActiveTab('tv');
     else if (cat === 'Anime') setActiveTab('anime');
@@ -56,6 +60,7 @@ export default function App() {
 
   const handleTabChange = (tab: string) => {
     setActiveTab(tab);
+    setSelectedGenre('All');
     if (tab === 'movies') setActiveCategory('Movies');
     else if (tab === 'tv') setActiveCategory('TV Shows');
     else if (tab === 'anime') setActiveCategory('Anime');
@@ -65,8 +70,28 @@ export default function App() {
     } else setActiveCategory('All');
   };
 
-  // Filtered media items
-  const mediaItems = searchCatalog(searchQuery, activeCategory);
+  // Filtered and Sorted media items
+  let mediaItems = searchCatalog(searchQuery, activeCategory);
+
+  if (selectedGenre !== 'All') {
+    const g = selectedGenre.toLowerCase();
+    mediaItems = mediaItems.filter(item =>
+      item.genres.some(genre => genre.toLowerCase().includes(g))
+    );
+  }
+
+  mediaItems = [...mediaItems].sort((a, b) => {
+    if (sortBy === 'newest') {
+      return b.year - a.year;
+    } else if (sortBy === 'oldest') {
+      return a.year - b.year;
+    } else if (sortBy === 'rating') {
+      return (b.rating || 0) - (a.rating || 0);
+    } else if (sortBy === 'title') {
+      return a.title.localeCompare(b.title);
+    }
+    return 0;
+  });
 
   // Play Media Trigger
   const handlePlayMedia = (
@@ -217,10 +242,16 @@ export default function App() {
                   ? 'Popular Shows & Movies'
                   : activeCategory}
               </h3>
-              <span className="text-xs text-gray-400 font-mono">
-                {mediaItems.length} {mediaItems.length === 1 ? 'title' : 'titles'} found
-              </span>
             </div>
+
+            {/* Filter & Sort Bar */}
+            <FilterBar
+              sortBy={sortBy}
+              onSortChange={setSortBy}
+              selectedGenre={selectedGenre}
+              onGenreChange={setSelectedGenre}
+              totalCount={mediaItems.length}
+            />
 
             {mediaItems.length === 0 ? (
               <div className="text-center py-16 glass-panel rounded-2xl border border-border">
