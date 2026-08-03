@@ -38,22 +38,23 @@ export const STREAM_SERVERS: StreamServer[] = [
     id: '2embed',
     name: '2Embed (Anime & Global Mirror)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const imdb = item.imdbId || 'tt21209876';
+      const id = item.imdbId || item.tmdbId || 'tt0816692';
       if (item.kind === 'Movie') {
-        return `https://www.2embed.cc/embed/${imdb}`;
+        return `https://www.2embed.cc/embed/${id}`;
       }
-      return `https://www.2embed.cc/embedtvfull/${imdb}&s=${season}&e=${episode}`;
+      return `https://www.2embed.cc/embedtvfull/${id}&s=${season}&e=${episode}`;
     },
   },
   {
     id: 'multiembed',
     name: 'MultiEmbed Mirror',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const imdb = item.imdbId || 'tt0944947';
+      const id = item.imdbId || item.tmdbId || 'tt0816692';
+      const isImdb = id.startsWith('tt');
       if (item.kind === 'Movie') {
-        return `https://multiembed.mov/?video_id=${imdb}&tmdb=0`;
+        return `https://multiembed.mov/?video_id=${id}&tmdb=${isImdb ? 0 : 1}`;
       }
-      return `https://multiembed.mov/?video_id=${imdb}&tmdb=0&s=${season}&e=${episode}`;
+      return `https://multiembed.mov/?video_id=${id}&tmdb=${isImdb ? 0 : 1}&s=${season}&e=${episode}`;
     },
   },
   {
@@ -131,6 +132,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'dune-part-two',
     tmdbId: '693134',
+    imdbId: 'tt15239678',
     title: 'Dune Part Two',
     kind: 'Movie',
     year: 2024,
@@ -143,6 +145,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'oppenheimer',
     tmdbId: '872585',
+    imdbId: 'tt15398776',
     title: 'Oppenheimer',
     kind: 'Movie',
     year: 2023,
@@ -155,6 +158,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'deadpool-and-wolverine',
     tmdbId: '533535',
+    imdbId: 'tt6263850',
     title: 'Deadpool and Wolverine',
     kind: 'Movie',
     year: 2024,
@@ -167,6 +171,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'spider-man-across-the-spider-verse',
     tmdbId: '569094',
+    imdbId: 'tt9362722',
     title: 'Spider-Man Across the Spider-Verse',
     kind: 'Movie',
     year: 2023,
@@ -179,6 +184,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'interstellar',
     tmdbId: '157336',
+    imdbId: 'tt0816692',
     title: 'Interstellar',
     kind: 'Movie',
     year: 2014,
@@ -191,6 +197,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'the-dark-knight',
     tmdbId: '155',
+    imdbId: 'tt0468569',
     title: 'The Dark Knight',
     kind: 'Movie',
     year: 2008,
@@ -203,6 +210,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'avatar-the-way-of-water',
     tmdbId: '76600',
+    imdbId: 'tt1630029',
     title: 'Avatar The Way of Water',
     kind: 'Movie',
     year: 2022,
@@ -215,6 +223,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'gladiator-ii',
     tmdbId: '558449',
+    imdbId: 'tt9218128',
     title: 'Gladiator II',
     kind: 'Movie',
     year: 2024,
@@ -227,6 +236,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'inception',
     tmdbId: '27205',
+    imdbId: 'tt1375666',
     title: 'Inception',
     kind: 'Movie',
     year: 2010,
@@ -239,6 +249,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'the-odyssey',
     tmdbId: '11699',
+    imdbId: 'tt0118414',
     title: 'The Odyssey',
     kind: 'Movie',
     year: 1997,
@@ -251,6 +262,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'the-backrooms',
     tmdbId: '937249',
+    imdbId: 'tt26443118',
     title: 'The Backrooms',
     kind: 'Movie',
     year: 2024,
@@ -263,6 +275,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'everything-everywhere-all-at-once',
     tmdbId: '545611',
+    imdbId: 'tt6710474',
     title: 'Everything Everywhere All at Once',
     kind: 'Movie',
     year: 2022,
@@ -275,6 +288,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'pulp-fiction',
     tmdbId: '680',
+    imdbId: 'tt0110912',
     title: 'Pulp Fiction',
     kind: 'Movie',
     year: 1994,
@@ -287,6 +301,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'avengers-endgame',
     tmdbId: '299534',
+    imdbId: 'tt4154796',
     title: 'Avengers Endgame',
     kind: 'Movie',
     year: 2019,
@@ -299,6 +314,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'joker',
     tmdbId: '475557',
+    imdbId: 'tt7286456',
     title: 'Joker',
     kind: 'Movie',
     year: 2019,
@@ -311,6 +327,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'the-batman',
     tmdbId: '414906',
+    imdbId: 'tt1877830',
     title: 'The Batman',
     kind: 'Movie',
     year: 2022,
@@ -733,6 +750,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'rick-and-morty',
     tmdbId: '60625',
+    imdbId: 'tt2861424',
     title: 'Rick and Morty',
     kind: 'Series',
     year: 2013,
@@ -750,6 +768,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'breaking-bad',
     tmdbId: '1396',
+    imdbId: 'tt0903747',
     title: 'Breaking Bad',
     kind: 'Series',
     year: 2008,
@@ -835,6 +854,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'from',
     tmdbId: '124364',
+    imdbId: 'tt9813792',
     title: 'FROM',
     kind: 'Series',
     year: 2022,
@@ -852,6 +872,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'snowfall',
     tmdbId: '71884',
+    imdbId: 'tt6439752',
     title: 'Snowfall',
     kind: 'Series',
     year: 2017,
@@ -1585,6 +1606,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'attack-on-titan',
     tmdbId: '1429',
+    imdbId: 'tt2560140',
     title: 'Attack on Titan',
     kind: 'Anime',
     year: 2013,
@@ -1636,6 +1658,7 @@ export const CATALOG: MediaItem[] = [
   {
     id: 'solo-leveling',
     tmdbId: '205834',
+    imdbId: 'tt21209876',
     title: 'Solo Leveling',
     kind: 'Anime',
     year: 2024,
