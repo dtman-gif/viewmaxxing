@@ -38,5 +38,12 @@ real release.
 - The intended website/catalog/player changes are committed on `main` as `6c67c2b` and pushed to the private `dtman-gif/viewmaxxing` backup repository. Generator scripts and runtime data remain local and uncommitted.
 - `npm run build` passed (`tsc` plus Vite production build). The verified bundle was deployed manually to the Cloudflare Pages project `viewmaxxing`.
 - The stable [viewmaxxing.pages.dev](https://viewmaxxing.pages.dev) alias now serves the new `index-CYJM3rc9.js` bundle. The deployment-specific URL is [62f17cb0.viewmaxxing.pages.dev](https://62f17cb0.viewmaxxing.pages.dev).
-- `viewmaxxing.maxxtopia.com` currently has no DNS record, so it is not a working alias. The Pages URL is the live website address until DNS is intentionally configured.
+- `viewmaxxing.maxxtopia.com` is now the live custom alias. Cloudflare Pages reports the domain, certificate verification, and HTTP validation as active.
 - Static deployment verification confirms the new catalog, VidFast-first/VidLink-fallback routing, and single-window UI markers. A real browser playback smoke test remains the final check for each upstream provider.
+
+## Custom-domain repair checkpoint (2026-08-03)
+
+- Root cause: the Cloudflare Pages project had only its default `viewmaxxing.pages.dev` hostname; the `maxxtopia.com` zone had no `viewmaxxing` DNS record and no Pages custom-domain association.
+- Repair: associated `viewmaxxing.maxxtopia.com` with the Pages project and created the proxied CNAME `viewmaxxing.maxxtopia.com` -> `viewmaxxing.pages.dev`, matching the working suite aliases.
+- Live verification: Pages domain status `active`; verification and HTTP validation `active`; HTTPS returned 200 and served the expected `index-CYJM3rc9.js` bundle with the current catalog, playback, and single-window markers.
+- Recovery: if the alias ever returns a 522 while `pages.dev` works, confirm the Pages custom-domain association first, then confirm the CNAME target before changing proxy state. Do not treat a DNS record alone as sufficient.
