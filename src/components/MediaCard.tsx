@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { MediaItem } from '../types/media';
 
 interface MediaCardProps {
@@ -7,6 +7,8 @@ interface MediaCardProps {
 }
 
 export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
+  const [hasError, setHasError] = useState<boolean>(false);
+
   return (
     <div
       onClick={() => onClick(item)}
@@ -14,12 +16,31 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
     >
       {/* Poster Image Container */}
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-panel border border-border group-hover:border-magenta/50 group-hover:shadow-lg group-hover:shadow-magenta/20 transition-all duration-300">
-        <img
-          src={item.poster}
-          alt={item.title}
-          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-          loading="lazy"
-        />
+        {!hasError ? (
+          <img
+            src={item.poster}
+            alt={item.title}
+            onError={() => setHasError(true)}
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            loading="lazy"
+          />
+        ) : (
+          /* Fallback Poster Art when image URL fails or is blocked */
+          <div className="h-full w-full flex flex-col justify-between p-4 bg-gradient-to-b from-panel via-purple-950/40 to-bg border border-magenta/20">
+            <div className="flex items-center justify-between">
+              <span className="w-2 h-2 rounded-full bg-magenta animate-pulse" />
+              <span className="text-[10px] font-mono uppercase tracking-wider text-magenta">
+                {item.kind}
+              </span>
+            </div>
+            <div className="space-y-1">
+              <h4 className="font-display font-bold text-sm text-white line-clamp-2">
+                {item.title}
+              </h4>
+              <p className="text-[10px] text-gray-400 font-mono">{item.year}</p>
+            </div>
+          </div>
+        )}
 
         {/* Gradient Overlay */}
         <div className="absolute inset-0 bg-gradient-to-t from-bg via-transparent to-black/30 opacity-70 group-hover:opacity-90 transition-opacity" />
