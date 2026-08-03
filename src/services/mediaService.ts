@@ -181,7 +181,10 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
 };
 
 export function generateSeasons(showTitle: string, seasonConfigs: { season: number; epCount: number }[]): Season[] {
-  const configs = LATEST_SHOW_SEASONS[showTitle] || seasonConfigs;
+  const lookupKey = Object.keys(LATEST_SHOW_SEASONS).find(k => 
+    showTitle.toLowerCase().includes(k.toLowerCase()) || k.toLowerCase().includes(showTitle.toLowerCase())
+  );
+  const configs = (lookupKey && LATEST_SHOW_SEASONS[lookupKey]) ? LATEST_SHOW_SEASONS[lookupKey] : seasonConfigs;
   return configs.map(({ season, epCount }) => {
     const episodes: Episode[] = Array.from({ length: epCount }, (_, i) => {
       const epNum = i + 1;
