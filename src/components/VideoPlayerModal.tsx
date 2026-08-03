@@ -37,6 +37,11 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
     const timer = setTimeout(() => {
       setHasTimeout(true);
+      // Auto failover timer: switch to next server automatically after 6s of non-response
+      const autoSwitchTimer = setTimeout(() => {
+        handleNextServer();
+      }, 5000);
+      return () => clearTimeout(autoSwitchTimer);
     }, 6000); // 6-second timeout safety guard
 
     return () => clearTimeout(timer);
