@@ -1,39 +1,294 @@
-import { Routes, Route, NavLink } from 'react-router-dom';
-import Dashboard from './pages/Dashboard';
-import Pool from './pages/Pool';
-import Jobs from './pages/Jobs';
-import NewJob from './pages/NewJob';
-import Settings from './pages/Settings';
-
-const navItem = ({ isActive }: { isActive: boolean }) =>
-  `px-4 py-2 rounded-md text-sm font-medium transition ${
-    isActive ? 'bg-vm-accent text-white' : 'text-gray-400 hover:bg-vm-panel hover:text-white'
-  }`;
+import { useState, useEffect } from 'react';
+import { Navbar } from './components/Navbar';
+import { Sidebar } from './components/Sidebar';
+import { MediaCard } from './components/MediaCard';
+import { MediaDetailsModal } from './components/MediaDetailsModal';
+import { VideoPlayerModal } from './components/VideoPlayerModal';
+import { WatchHistoryModal } from './components/WatchHistoryModal';
+import { MediaItem, Episode, WatchProgress } from './types/media';
+import { searchCatalog, getFeaturedItems, getMediaById } from './services/mediaService';
 
 export default function App() {
+  const [activeTab, setActiveTab] = useState<string>('home');
+  const [activeCategory, setActiveCategory] = useState<string>('All');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Selected media for Details Modal
+  const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
+
+  // Playing state for Video Player Modal
+  const [playingState, setPlayingState] = useState<{
+    item: MediaItem;
+    seasonNumber: number;
+    episodeNumber: number;
+    episode?: Episode;
+  } | null>(null);
+
+  // Watch History
+  const [history, setHistory] = useState<WatchProgress[]>(() => {
+    try {
+      const saved = localStorage.getItem('vm_pc_history');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('vm_pc_history', JSON.stringify(history));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [history]);
+
+  const featured = getFeaturedItems()[0];
+
+  // Handle Tab / Category Sync
+  const handleCategoryChange = (cat: string) => {
+    setActiveCategory(cat);
+    if (cat === 'Movies') setActiveTab('movies');
+    else if (cat === 'TV Shows') setActiveTab('tv');
+    else if (cat === 'Anime') setActiveTab('anime');
+    else setActiveTab('home');
+  };
+
+  const handleTabChange = (tab: string) => {
+    setActiveTab(tab);
+    if (tab === 'movies') setActiveCategory('Movies');
+    else if (tab === 'tv') setActiveCategory('TV Shows');
+    else if (tab === 'anime') setActiveCategory('Anime');
+    else if (tab === 'history') {
+      setIsHistoryOpen(true);
+      setActiveTab('home');
+    } else setActiveCategory('All');
+  };
+
+  // Filtered media items
+  const mediaItems = searchCatalog(searchQuery, activeCategory);
+
+  // Play Media Trigger
+  const handlePlayMedia = (
+    item: MediaItem,
+    seasonNumber: number = 1,
+    episodeNumber: number = 1,
+    episode?: Episode
+  ) => {
+    setPlayingState({
+      item,
+      seasonNumber,
+      episodeNumber,
+      episode,
+    });
+
+    // Save to Watch History
+    setHistory(prev => {
+      const filtered = prev.filter(h => h.mediaId !== item.id);
+      return [
+        {
+          mediaId: item.id,
+          title: item.title,
+          poster: item.poster,
+          kind: item.kind,
+          seasonNumber,
+          episodeNumber,
+          timestamp: Date.now(),
+        },
+        ...filtered,
+      ];
+    });
+  };
+
+  // Handle Next Episode
+  const handleNextEpisode = () => {
+    if (!playingState || !playingState.item.seasons) return;
+    const { item, seasonNumber, episodeNumber } = playingState;
+    const seasons = item.seasons;
+    if (!seasons) return;
+
+    const currentSeasonObj = seasons.find(s => s.seasonNumber === seasonNumber);
+    if (!currentSeasonObj) return;
+
+    if (episodeNumber < currentSeasonObj.episodeCount) {
+      const nextEpNum = episodeNumber + 1;
+      const nextEp = currentSeasonObj.episodes.find(e => e.episodeNumber === nextEpNum);
+      handlePlayMedia(item, seasonNumber, nextEpNum, nextEp);
+    } else {
+      // Check if next season exists
+      const nextSeasonObj = seasons.find(s => s.seasonNumber === seasonNumber + 1);
+      if (nextSeasonObj) {
+        const nextEp = nextSeasonObj.episodes[0];
+        handlePlayMedia(item, seasonNumber + 1, 1, nextEp);
+      }
+    }
+  };
+
+  // Handle Prev Episode
+  const handlePrevEpisode = () => {
+    if (!playingState || !playingState.item.seasons) return;
+    const { item, seasonNumber, episodeNumber } = playingState;
+    const seasons = item.seasons;
+    if (!seasons) return;
+
+    if (episodeNumber > 1) {
+      const prevEpNum = episodeNumber - 1;
+      const currentSeasonObj = seasons.find(s => s.seasonNumber === seasonNumber);
+      const prevEp = currentSeasonObj?.episodes.find(e => e.episodeNumber === prevEpNum);
+      handlePlayMedia(item, seasonNumber, prevEpNum, prevEp);
+    }
+  };
+
   return (
-    <div className="flex h-full">
-      <aside className="w-56 border-r border-vm-border bg-vm-panel p-4">
-        <div className="mb-8">
-          <h1 className="text-lg font-bold tracking-tight">viewmaxxing</h1>
-          <p className="text-xs text-gray-500">v0.1 · personal · $0</p>
-        </div>
-        <nav className="space-y-1">
-          <NavLink to="/" end className={navItem}>Dashboard</NavLink>
-          <NavLink to="/jobs" className={navItem}>Jobs</NavLink>
-          <NavLink to="/pool" className={navItem}>Account Pool</NavLink>
-          <NavLink to="/settings" className={navItem}>Settings</NavLink>
-        </nav>
-      </aside>
-      <main className="flex-1 overflow-auto p-8">
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/jobs" element={<Jobs />} />
-          <Route path="/jobs/new" element={<NewJob />} />
-          <Route path="/pool" element={<Pool />} />
-          <Route path="/settings" element={<Settings />} />
-        </Routes>
-      </main>
+    <div className="flex flex-col min-h-screen bg-bg text-gray-100 selection:bg-magenta selection:text-white">
+      {/* Top Navbar */}
+      <Navbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        activeCategory={activeCategory}
+        onCategoryChange={handleCategoryChange}
+        historyCount={history.length}
+        onOpenHistory={() => setIsHistoryOpen(true)}
+      />
+
+      <div className="flex flex-1 overflow-hidden">
+        {/* Left Sidebar */}
+        <Sidebar activeTab={activeTab} onTabChange={handleTabChange} />
+
+        {/* Main Content Area */}
+        <main className="flex-1 overflow-y-auto p-6 space-y-8">
+          {/* Featured Hero Banner (Shown when no search query and on Home) */}
+          {!searchQuery && activeCategory === 'All' && featured && (
+            <div className="relative w-full h-80 md:h-96 rounded-2xl overflow-hidden glass-panel border border-magenta/20 shadow-2xl">
+              <img
+                src={featured.backdrop}
+                alt={featured.title}
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/60 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-r from-bg via-bg/40 to-transparent" />
+
+              <div className="absolute bottom-6 left-6 md:bottom-8 md:left-8 max-w-xl space-y-3">
+                <div className="flex items-center space-x-2">
+                  <span className="px-2.5 py-0.5 rounded-md bg-magenta text-white text-xs font-bold uppercase tracking-wider shadow-md shadow-magenta/40">
+                    Featured
+                  </span>
+                  <span className="text-xs text-gray-300 font-medium">{featured.kind}</span>
+                  <span className="text-xs text-gray-300">•</span>
+                  <span className="text-xs text-yellow-400 font-bold">★ {featured.rating}</span>
+                </div>
+
+                <h2 className="font-display font-extrabold text-3xl md:text-5xl text-white tracking-tight">
+                  {featured.title}
+                </h2>
+
+                <p className="text-xs md:text-sm text-gray-300 line-clamp-2 leading-relaxed">
+                  {featured.synopsis}
+                </p>
+
+                <div className="flex items-center space-x-3 pt-2">
+                  <button
+                    onClick={() => setSelectedMedia(featured)}
+                    className="flex items-center space-x-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-magenta to-purple-600 text-white font-bold text-sm shadow-lg shadow-magenta/30 hover:scale-105 transition-transform"
+                  >
+                    <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                    <span>Watch Now</span>
+                  </button>
+                  <button
+                    onClick={() => setSelectedMedia(featured)}
+                    className="px-5 py-2.5 rounded-xl bg-panel/80 border border-border text-gray-300 text-sm font-semibold hover:text-white hover:border-magenta transition"
+                  >
+                    View Details
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Media Grid Section */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-xl text-white">
+                {searchQuery
+                  ? `Search Results for "${searchQuery}"`
+                  : activeCategory === 'All'
+                  ? 'Popular Shows & Movies'
+                  : activeCategory}
+              </h3>
+              <span className="text-xs text-gray-400 font-mono">
+                {mediaItems.length} {mediaItems.length === 1 ? 'title' : 'titles'} found
+              </span>
+            </div>
+
+            {mediaItems.length === 0 ? (
+              <div className="text-center py-16 glass-panel rounded-2xl border border-border">
+                <p className="text-gray-400 text-sm">No titles matched your search.</p>
+                <button
+                  onClick={() => {
+                    setSearchQuery('');
+                    setActiveCategory('All');
+                  }}
+                  className="mt-3 px-4 py-2 rounded-xl bg-magenta/20 text-magenta border border-magenta/30 text-xs font-semibold hover:bg-magenta hover:text-white transition-colors"
+                >
+                  Clear Filters
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 md:gap-5">
+                {mediaItems.map(item => (
+                  <MediaCard
+                    key={item.id}
+                    item={item}
+                    onClick={selected => setSelectedMedia(selected)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {/* Show/Movie Details Modal */}
+      {selectedMedia && (
+        <MediaDetailsModal
+          item={selectedMedia}
+          onClose={() => setSelectedMedia(null)}
+          onPlay={(sNum = 1, eNum = 1, ep) => {
+            handlePlayMedia(selectedMedia, sNum, eNum, ep);
+          }}
+        />
+      )}
+
+      {/* Embedded Video Player Modal */}
+      {playingState && (
+        <VideoPlayerModal
+          item={playingState.item}
+          seasonNumber={playingState.seasonNumber}
+          episodeNumber={playingState.episodeNumber}
+          episode={playingState.episode}
+          onClose={() => setPlayingState(null)}
+          onNextEpisode={playingState.item.kind !== 'Movie' ? handleNextEpisode : undefined}
+          onPrevEpisode={playingState.item.kind !== 'Movie' ? handlePrevEpisode : undefined}
+        />
+      )}
+
+      {/* Watch History Drawer */}
+      {isHistoryOpen && (
+        <WatchHistoryModal
+          history={history}
+          onClose={() => setIsHistoryOpen(false)}
+          onClear={() => setHistory([])}
+          onResume={h => {
+            const media = getMediaById(h.mediaId);
+            if (media) {
+              setIsHistoryOpen(false);
+              setSelectedMedia(media);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

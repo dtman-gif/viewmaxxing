@@ -1,0 +1,55 @@
+export type MediaKind = 'Movie' | 'Series' | 'Anime';
+
+export interface Episode {
+  id: string;
+  seasonNumber: Int;
+  episodeNumber: Int;
+  title: string;
+  synopsis?: string;
+  thumbnail?: string;
+  runtimeSeconds?: number;
+}
+
+export type Int = number;
+
+export interface Season {
+  seasonNumber: number;
+  title: string;
+  episodeCount: number;
+  episodes: Episode[];
+}
+
+export interface MediaItem {
+  id: string;
+  imdbId?: string;
+  tmdbId?: string;
+  title: string;
+  kind: MediaKind;
+  poster: string;
+  backdrop: string;
+  year: number;
+  synopsis: string;
+  rating?: number;
+  genres: string[];
+  seasonsCount?: number;
+  episodesCount?: number;
+  seasons?: Season[];
+  featured?: boolean;
+}
+
+export interface StreamServer {
+  id: string;
+  name: string;
+  quality?: string;
+  getEmbedUrl: (item: MediaItem, season?: number, episode?: number) => string;
+}
+
+export interface WatchProgress {
+  mediaId: string;
+  title: string;
+  poster: string;
+  kind: MediaKind;
+  seasonNumber?: number;
+  episodeNumber?: number;
+  timestamp: number;
+}
