@@ -2,6 +2,28 @@ import { MediaItem, StreamServer, Season, Episode } from '../types/media';
 
 export const STREAM_SERVERS: StreamServer[] = [
   {
+    id: 'vidsrc-to',
+    name: 'VidSrc.to (Anime & HD Streams)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '205834';
+      if (item.kind === 'Movie') {
+        return `https://vidsrc.to/embed/movie/${tmdb}`;
+      }
+      return `https://vidsrc.to/embed/tv/${tmdb}/${season}/${episode}`;
+    },
+  },
+  {
+    id: 'vidsrc-me',
+    name: 'VidSrc.me (Anime Sub/Dub Mirror)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '205834';
+      if (item.kind === 'Movie') {
+        return `https://vidsrcme.ru/embed/movie?tmdb=${tmdb}`;
+      }
+      return `https://vidsrcme.ru/embed/tv?tmdb=${tmdb}&season=${season}&episode=${episode}`;
+    },
+  },
+  {
     id: 'vidfast',
     name: 'VidFast (No Ads · Fast)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
@@ -13,14 +35,14 @@ export const STREAM_SERVERS: StreamServer[] = [
     },
   },
   {
-    id: 'vidsrc',
-    name: 'VidSrc Direct',
+    id: '2embed',
+    name: '2Embed (Anime & Global Mirror)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const imdb = item.imdbId || 'tt0944947';
+      const imdb = item.imdbId || 'tt21209876';
       if (item.kind === 'Movie') {
-        return `https://vidsrc.mov/embed/movie/${imdb}`;
+        return `https://www.2embed.cc/embed/${imdb}`;
       }
-      return `https://vidsrc.mov/embed/tv/${imdb}/${season}/${episode}`;
+      return `https://www.2embed.cc/embedtvfull/${imdb}&s=${season}&e=${episode}`;
     },
   },
   {
