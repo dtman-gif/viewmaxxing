@@ -12,3 +12,9 @@ Thumbs.db
 dist/
 build/
 .cache/
+
+# runtime/browser data - never commit
+.profiles/
+*.db
+*.sqlite
+accounts.db

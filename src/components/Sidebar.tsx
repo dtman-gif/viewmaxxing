@@ -47,7 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
           <span>Pop-up Protection Active</span>
         </div>
         <p className="text-[11px] text-gray-400 leading-relaxed">
-          Iframe sandboxing enabled for ad-free PC streaming.
+          Single-window playback guard enabled; verified mirrors stay in this app.
         </p>
       </div>
     </aside>

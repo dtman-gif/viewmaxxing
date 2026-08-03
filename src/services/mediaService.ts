@@ -70,75 +70,68 @@ export const STREAM_SERVERS: StreamServer[] = [
   },
 ];
 
-export function getServersForItem(item: MediaItem): StreamServer[] {
-  if (item.kind === 'Anime') {
-    // Anime priority: VidSrc.to (Dedicated Anime/HD) -> VidSrc.me (Sub/Dub) -> 2Embed -> VidFast -> MultiEmbed -> VidLink
-    return [
-      STREAM_SERVERS[0], // vidsrc-to
-      STREAM_SERVERS[1], // vidsrc-me
-      STREAM_SERVERS[3], // 2embed
-      STREAM_SERVERS[2], // vidfast
-      STREAM_SERVERS[4], // multiembed
-      STREAM_SERVERS[5], // vidlink
-    ];
-  } else if (item.kind === 'Movie') {
-    // Movie priority: VidFast (HD Movies) -> VidLink -> VidSrc.to -> 2Embed -> VidSrc.me -> MultiEmbed
-    return [
-      STREAM_SERVERS[2], // vidfast
-      STREAM_SERVERS[5], // vidlink
-      STREAM_SERVERS[0], // vidsrc-to
-      STREAM_SERVERS[3], // 2embed
-      STREAM_SERVERS[1], // vidsrc-me
-      STREAM_SERVERS[4], // multiembed
-    ];
-  } else {
-    // Series / TV priority: VidFast (HD Series) -> VidLink -> VidSrc.to -> 2Embed -> MultiEmbed -> VidSrc.me
-    return [
-      STREAM_SERVERS[2], // vidfast
-      STREAM_SERVERS[5], // vidlink
-      STREAM_SERVERS[0], // vidsrc-to
-      STREAM_SERVERS[3], // 2embed
-      STREAM_SERVERS[4], // multiembed
-      STREAM_SERVERS[1], // vidsrc-me
-    ];
-  }
+export function getServersForItem(_item: MediaItem): StreamServer[] {
+  // VidFast is the only mirror that returned a clean, non-challenge page in
+  // the current PC audit for all three categories. Keep one consistent first
+  // choice so a title never gets a weaker server merely because it is anime.
+  // VidSrc.to currently reaches a refused nested player, and MultiEmbed
+  // redirects to a challenge page, so neither belongs in the picker.
+  return [
+    STREAM_SERVERS[2], // vidfast
+    STREAM_SERVERS[5], // vidlink
+  ];
 }
 
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {
   'Snowfall': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 10 }, { season: 5, epCount: 10 }, { season: 6, epCount: 10 } ],
-  'FROM': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 } ],
-  'Rick and Morty': [ { season: 1, epCount: 11 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 10 }, { season: 5, epCount: 10 }, { season: 6, epCount: 10 }, { season: 7, epCount: 10 } ],
+  'FROM': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 10 } ],
+  'Rick and Morty': [ { season: 1, epCount: 11 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 10 }, { season: 5, epCount: 10 }, { season: 6, epCount: 10 }, { season: 7, epCount: 10 }, { season: 8, epCount: 10 }, { season: 9, epCount: 10 } ],
   'Breaking Bad': [ { season: 1, epCount: 7 }, { season: 2, epCount: 13 }, { season: 3, epCount: 13 }, { season: 4, epCount: 13 }, { season: 5, epCount: 16 } ],
   'Better Call Saul': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 10 }, { season: 5, epCount: 10 }, { season: 6, epCount: 13 } ],
   'Game of Thrones': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 10 }, { season: 5, epCount: 10 }, { season: 6, epCount: 10 }, { season: 7, epCount: 7 }, { season: 8, epCount: 6 } ],
-  'House of the Dragon': [ { season: 1, epCount: 10 }, { season: 2, epCount: 8 } ],
-  'The Boys': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 }, { season: 4, epCount: 8 } ],
-  'Stranger Things': [ { season: 1, epCount: 8 }, { season: 2, epCount: 9 }, { season: 3, epCount: 8 }, { season: 4, epCount: 9 } ],
-  'The Last of Us': [ { season: 1, epCount: 9 } ],
+  'House of the Dragon': [ { season: 1, epCount: 10 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 } ],
+  'The Boys': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 }, { season: 4, epCount: 8 }, { season: 5, epCount: 8 } ],
+  'Stranger Things': [ { season: 1, epCount: 8 }, { season: 2, epCount: 9 }, { season: 3, epCount: 8 }, { season: 4, epCount: 9 }, { season: 5, epCount: 8 } ],
+  'The Last of Us': [ { season: 1, epCount: 9 }, { season: 2, epCount: 7 } ],
   'Succession': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 9 }, { season: 4, epCount: 10 } ],
   'Severance': [ { season: 1, epCount: 9 }, { season: 2, epCount: 10 } ],
   'Dexter': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 }, { season: 3, epCount: 12 }, { season: 4, epCount: 12 }, { season: 5, epCount: 12 }, { season: 6, epCount: 12 }, { season: 7, epCount: 12 }, { season: 8, epCount: 12 } ],
   'The Mandalorian': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 } ],
   'Peaky Blinders': [ { season: 1, epCount: 6 }, { season: 2, epCount: 6 }, { season: 3, epCount: 6 }, { season: 4, epCount: 6 }, { season: 5, epCount: 6 }, { season: 6, epCount: 6 } ],
-  'The Office': [ { season: 1, epCount: 6 }, { season: 2, epCount: 22 }, { season: 3, epCount: 25 }, { season: 4, epCount: 19 }, { season: 5, epCount: 28 }, { season: 6, epCount: 26 }, { season: 7, epCount: 26 }, { season: 8, epCount: 24 }, { season: 9, epCount: 25 } ],
+  'The Office': [ { season: 1, epCount: 6 }, { season: 2, epCount: 22 }, { season: 3, epCount: 23 }, { season: 4, epCount: 14 }, { season: 5, epCount: 26 }, { season: 6, epCount: 24 }, { season: 7, epCount: 24 }, { season: 8, epCount: 24 }, { season: 9, epCount: 23 } ],
   'The Sopranos': [ { season: 1, epCount: 13 }, { season: 2, epCount: 13 }, { season: 3, epCount: 13 }, { season: 4, epCount: 13 }, { season: 5, epCount: 13 }, { season: 6, epCount: 21 } ],
   'The Wire': [ { season: 1, epCount: 13 }, { season: 2, epCount: 12 }, { season: 3, epCount: 12 }, { season: 4, epCount: 13 }, { season: 5, epCount: 10 } ],
   'Shogun': [ { season: 1, epCount: 10 } ],
-  'Reacher': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 } ],
-  'Silo': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 } ],
-  'Fallout': [ { season: 1, epCount: 8 } ],
-  'The Bear': [ { season: 1, epCount: 8 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 } ],
-  'Beef': [ { season: 1, epCount: 10 } ],
+  'Reacher': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 } ],
+  'Silo': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 } ],
+  'Fallout': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 } ],
+  'The Bear': [ { season: 1, epCount: 8 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 10 }, { season: 5, epCount: 8 } ],
+  'Beef': [ { season: 1, epCount: 10 }, { season: 2, epCount: 8 } ],
   'Ted Lasso': [ { season: 1, epCount: 10 }, { season: 2, epCount: 12 }, { season: 3, epCount: 12 } ],
-  'Yellowjackets': [ { season: 1, epCount: 10 }, { season: 2, epCount: 9 } ],
-  'Mayor of Kingstown': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 } ],
-  'Tulsa King': [ { season: 1, epCount: 9 }, { season: 2, epCount: 10 } ],
+  'Yellowjackets': [ { season: 1, epCount: 10 }, { season: 2, epCount: 9 }, { season: 3, epCount: 10 } ],
+  'Mayor of Kingstown': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 10 } ],
+  'Tulsa King': [ { season: 1, epCount: 9 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 } ],
   'Yellowstone': [ { season: 1, epCount: 9 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 10 }, { season: 5, epCount: 14 } ],
-  'Wednesday': [ { season: 1, epCount: 8 } ],
-  'The Witcher': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 } ],
-  'Squid Game': [ { season: 1, epCount: 9 }, { season: 2, epCount: 7 } ],
-  'Black Mirror': [ { season: 1, epCount: 3 }, { season: 2, epCount: 4 }, { season: 3, epCount: 6 }, { season: 4, epCount: 6 }, { season: 5, epCount: 3 }, { season: 6, epCount: 5 } ],
-  'Invincible': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 } ],
+  'Wednesday': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 } ],
+  'The Witcher': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 }, { season: 4, epCount: 8 } ],
+  'Squid Game': [ { season: 1, epCount: 9 }, { season: 2, epCount: 7 }, { season: 3, epCount: 6 } ],
+  'Black Mirror': [ { season: 1, epCount: 3 }, { season: 2, epCount: 4 }, { season: 3, epCount: 6 }, { season: 4, epCount: 6 }, { season: 5, epCount: 3 }, { season: 6, epCount: 5 }, { season: 7, epCount: 6 } ],
+  'Invincible': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 }, { season: 4, epCount: 8 } ],
+  '1923': [ { season: 1, epCount: 8 }, { season: 2, epCount: 7 } ],
+  'Westworld': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 8 }, { season: 4, epCount: 8 } ],
+  'Chernobyl': [ { season: 1, epCount: 5 } ],
+  'True Detective': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 }, { season: 4, epCount: 6 } ],
+  'Sherlock': [ { season: 1, epCount: 3 }, { season: 2, epCount: 3 }, { season: 3, epCount: 3 }, { season: 4, epCount: 3 } ],
+  'Fargo': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 11 }, { season: 5, epCount: 10 } ],
+  'Mindhunter': [ { season: 1, epCount: 10 }, { season: 2, epCount: 9 } ],
+  'The Crown': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 10 }, { season: 5, epCount: 10 }, { season: 6, epCount: 10 } ],
+  'Ozark': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 14 } ],
+  'Vikings': [ { season: 1, epCount: 9 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 20 }, { season: 5, epCount: 20 }, { season: 6, epCount: 20 } ],
+  'Money Heist': [ { season: 1, epCount: 15 }, { season: 2, epCount: 16 }, { season: 3, epCount: 10 } ],
+  'Dark': [ { season: 1, epCount: 10 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 } ],
+  'Cobra Kai': [ { season: 1, epCount: 10 }, { season: 2, epCount: 10 }, { season: 3, epCount: 10 }, { season: 4, epCount: 10 }, { season: 5, epCount: 10 }, { season: 6, epCount: 15 } ],
+  'Supernatural': [ { season: 1, epCount: 22 }, { season: 2, epCount: 22 }, { season: 3, epCount: 16 }, { season: 4, epCount: 22 }, { season: 5, epCount: 22 }, { season: 6, epCount: 22 }, { season: 7, epCount: 23 }, { season: 8, epCount: 23 }, { season: 9, epCount: 23 }, { season: 10, epCount: 23 }, { season: 11, epCount: 23 }, { season: 12, epCount: 23 }, { season: 13, epCount: 23 }, { season: 14, epCount: 20 }, { season: 15, epCount: 20 } ],
+  'Lost': [ { season: 1, epCount: 24 }, { season: 2, epCount: 24 }, { season: 3, epCount: 23 }, { season: 4, epCount: 13 }, { season: 5, epCount: 17 }, { season: 6, epCount: 17 } ],
   'Arcane': [ { season: 1, epCount: 9 }, { season: 2, epCount: 9 } ],
   'Peacemaker': [ { season: 1, epCount: 8 } ],
   'The Penguin': [ { season: 1, epCount: 8 } ],
@@ -149,30 +142,32 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
   'Demon Slayer: Kimetsu no Yaiba': [ { season: 1, epCount: 26 }, { season: 2, epCount: 18 }, { season: 3, epCount: 11 }, { season: 4, epCount: 8 } ],
   'Attack on Titan': [ { season: 1, epCount: 25 }, { season: 2, epCount: 12 }, { season: 3, epCount: 22 }, { season: 4, epCount: 30 } ],
   'Jujutsu Kaisen': [ { season: 1, epCount: 24 }, { season: 2, epCount: 23 } ],
-  'Solo Leveling': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 } ],
+  'Solo Leveling': [ { season: 1, epCount: 12 }, { season: 2, epCount: 13 } ],
   'Naruto': [ { season: 1, epCount: 52 }, { season: 2, epCount: 52 }, { season: 3, epCount: 52 }, { season: 4, epCount: 52 }, { season: 5, epCount: 12 } ],
-  'Naruto Shippuden': [ { season: 1, epCount: 32 }, { season: 2, epCount: 21 }, { season: 3, epCount: 18 }, { season: 4, epCount: 17 }, { season: 5, epCount: 24 }, { season: 6, epCount: 31 } ],
-  'One Piece': [ { season: 1, epCount: 61 }, { season: 2, epCount: 16 }, { season: 3, epCount: 14 }, { season: 4, epCount: 39 }, { season: 5, epCount: 13 }, { season: 6, epCount: 52 }, { season: 7, epCount: 33 }, { season: 8, epCount: 13 }, { season: 9, epCount: 73 }, { season: 10, epCount: 45 }, { season: 11, epCount: 26 }, { season: 12, epCount: 14 }, { season: 13, epCount: 101 }, { season: 14, epCount: 118 }, { season: 15, epCount: 62 }, { season: 16, epCount: 50 }, { season: 17, epCount: 118 }, { season: 18, epCount: 36 }, { season: 19, epCount: 109 }, { season: 20, epCount: 197 } ],
+  'Naruto (Original)': [ { season: 1, epCount: 52 }, { season: 2, epCount: 52 }, { season: 3, epCount: 54 }, { season: 4, epCount: 62 } ],
+  'Naruto: Shippuden': [ { season: 1, epCount: 32 }, { season: 2, epCount: 21 }, { season: 3, epCount: 18 }, { season: 4, epCount: 17 }, { season: 5, epCount: 24 }, { season: 6, epCount: 31 }, { season: 7, epCount: 8 }, { season: 8, epCount: 24 }, { season: 9, epCount: 21 }, { season: 10, epCount: 25 }, { season: 11, epCount: 21 }, { season: 12, epCount: 33 }, { season: 13, epCount: 20 }, { season: 14, epCount: 25 }, { season: 15, epCount: 28 }, { season: 16, epCount: 13 }, { season: 17, epCount: 11 }, { season: 18, epCount: 21 }, { season: 19, epCount: 20 }, { season: 20, epCount: 87 } ],
+  'Boruto: Naruto Next Generations': [ { season: 1, epCount: 293 } ],
+  'One Piece': [ { season: 1, epCount: 61 }, { season: 2, epCount: 16 }, { season: 3, epCount: 14 }, { season: 4, epCount: 39 }, { season: 5, epCount: 13 }, { season: 6, epCount: 52 }, { season: 7, epCount: 33 }, { season: 8, epCount: 35 }, { season: 9, epCount: 73 }, { season: 10, epCount: 45 }, { season: 11, epCount: 26 }, { season: 12, epCount: 14 }, { season: 13, epCount: 101 }, { season: 14, epCount: 58 }, { season: 15, epCount: 62 }, { season: 16, epCount: 50 }, { season: 17, epCount: 56 }, { season: 18, epCount: 55 }, { season: 19, epCount: 74 }, { season: 20, epCount: 14 }, { season: 21, epCount: 197 }, { season: 22, epCount: 67 }, { season: 23, epCount: 26 } ],
   'Dragon Ball Z': [ { season: 1, epCount: 39 }, { season: 2, epCount: 35 }, { season: 3, epCount: 33 }, { season: 4, epCount: 32 }, { season: 5, epCount: 26 }, { season: 6, epCount: 29 }, { season: 7, epCount: 25 }, { season: 8, epCount: 34 }, { season: 9, epCount: 38 } ],
-  'Dragon Ball Super': [ { season: 1, epCount: 14 }, { season: 2, epCount: 13 }, { season: 3, epCount: 19 }, { season: 4, epCount: 30 }, { season: 5, epCount: 55 } ],
+  'Dragon Ball Super': [ { season: 1, epCount: 131 } ],
   'Chainsaw Man': [ { season: 1, epCount: 12 } ],
-  'My Hero Academia': [ { season: 1, epCount: 13 }, { season: 2, epCount: 25 }, { season: 3, epCount: 25 }, { season: 4, epCount: 25 }, { season: 5, epCount: 25 }, { season: 6, epCount: 25 }, { season: 7, epCount: 21 } ],
+  'My Hero Academia': [ { season: 1, epCount: 13 }, { season: 2, epCount: 25 }, { season: 3, epCount: 25 }, { season: 4, epCount: 25 }, { season: 5, epCount: 25 }, { season: 6, epCount: 25 }, { season: 7, epCount: 21 }, { season: 8, epCount: 11 } ],
   'Death Note': [ { season: 1, epCount: 37 } ],
   'Hunter x Hunter': [ { season: 1, epCount: 26 }, { season: 2, epCount: 12 }, { season: 3, epCount: 20 }, { season: 4, epCount: 17 }, { season: 5, epCount: 60 }, { season: 6, epCount: 13 } ],
   'Bleach': [ { season: 1, epCount: 20 }, { season: 2, epCount: 21 }, { season: 3, epCount: 22 }, { season: 4, epCount: 28 }, { season: 5, epCount: 18 }, { season: 6, epCount: 22 }, { season: 7, epCount: 20 }, { season: 8, epCount: 16 }, { season: 9, epCount: 22 }, { season: 10, epCount: 16 }, { season: 11, epCount: 7 }, { season: 12, epCount: 17 }, { season: 13, epCount: 13 }, { season: 14, epCount: 51 }, { season: 15, epCount: 26 }, { season: 16, epCount: 24 } ],
-  'Fullmetal Alchemist Brotherhood': [ { season: 1, epCount: 64 } ],
-  'Tokyo Ghoul': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 }, { season: 3, epCount: 24 } ],
-  'Cyberpunk Edgerunners': [ { season: 1, epCount: 10 } ],
+  'Fullmetal Alchemist: Brotherhood': [ { season: 1, epCount: 64 } ],
+  'Tokyo Ghoul': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 }, { season: 3, epCount: 12 }, { season: 4, epCount: 12 } ],
+  'Cyberpunk: Edgerunners': [ { season: 1, epCount: 10 } ],
   'Cowboy Bebop': [ { season: 1, epCount: 26 } ],
   'Vinland Saga': [ { season: 1, epCount: 24 }, { season: 2, epCount: 24 } ],
-  'Sword Art Online': [ { season: 1, epCount: 25 }, { season: 2, epCount: 24 }, { season: 3, epCount: 47 } ],
+  'Sword Art Online': [ { season: 1, epCount: 25 }, { season: 2, epCount: 24 }, { season: 3, epCount: 24 }, { season: 4, epCount: 23 } ],
   'Code Geass': [ { season: 1, epCount: 25 }, { season: 2, epCount: 25 } ],
-  'One Punch Man': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 } ],
+  'One Punch Man': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 }, { season: 3, epCount: 12 } ],
   'Mob Psycho 100': [ { season: 1, epCount: 12 }, { season: 2, epCount: 13 }, { season: 3, epCount: 12 } ],
-  'Spy x Family': [ { season: 1, epCount: 25 }, { season: 2, epCount: 12 } ],
+  'Spy x Family': [ { season: 1, epCount: 25 }, { season: 2, epCount: 12 }, { season: 3, epCount: 13 } ],
   'Blue Lock': [ { season: 1, epCount: 24 }, { season: 2, epCount: 14 } ],
   'Haikyu': [ { season: 1, epCount: 25 }, { season: 2, epCount: 25 }, { season: 3, epCount: 10 }, { season: 4, epCount: 25 } ],
-  'Steins Gate': [ { season: 1, epCount: 24 } ],
+  'Steins;Gate': [ { season: 1, epCount: 24 } ],
   'Black Clover': [ { season: 1, epCount: 51 }, { season: 2, epCount: 51 }, { season: 3, epCount: 52 }, { season: 4, epCount: 16 } ],
   'Bleach: Thousand-Year Blood War': [ { season: 1, epCount: 13 }, { season: 2, epCount: 13 }, { season: 3, epCount: 13 } ],
   'Kaiju No. 8': [ { season: 1, epCount: 12 } ],
@@ -181,9 +176,10 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
 };
 
 export function generateSeasons(showTitle: string, seasonConfigs: { season: number; epCount: number }[]): Season[] {
-  const lookupKey = Object.keys(LATEST_SHOW_SEASONS).find(k => 
-    showTitle.toLowerCase().includes(k.toLowerCase()) || k.toLowerCase().includes(showTitle.toLowerCase())
-  );
+  const normalizedTitle = showTitle.toLowerCase();
+  const lookupKey = Object.keys(LATEST_SHOW_SEASONS)
+    .filter(k => normalizedTitle.includes(k.toLowerCase()) || k.toLowerCase().includes(normalizedTitle))
+    .sort((a, b) => b.length - a.length)[0];
   const configs = (lookupKey && LATEST_SHOW_SEASONS[lookupKey]) ? LATEST_SHOW_SEASONS[lookupKey] : seasonConfigs;
   return configs.map(({ season, epCount }) => {
     const episodes: Episode[] = Array.from({ length: epCount }, (_, i) => {
@@ -207,7 +203,7 @@ export function generateSeasons(showTitle: string, seasonConfigs: { season: numb
   });
 }
 
-export const CATALOG: MediaItem[] = [
+const CATALOG_DATA: MediaItem[] = [
   // --- 50 MOVIES ---
   {
     id: 'dune-part-two',
@@ -399,7 +395,7 @@ export const CATALOG: MediaItem[] = [
     kind: 'Movie',
     year: 2019,
     rating: 8.4,
-    poster: 'https://image.tmdb.org/t/p/w500/udDclSub2hR3Dq8vU7YagW2qWKM.jpg',
+    poster: 'https://image.tmdb.org/t/p/w500/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/xOMo8ScSu2236evRzudxN3m1d63.jpg',
     synopsis: 'Watch Joker in Full HD on viewmaxxing.',
     genres: ['Action', 'Adventure', 'Movie'],
@@ -2198,6 +2194,119 @@ export const CATALOG: MediaItem[] = [
   }
 ];
 
+/**
+ * Canonical art and IDs verified against the current TMDb catalog. The raw
+ * catalog is intentionally left intact for continuity with the earlier
+ * generator scripts; the exported catalog is the corrected runtime view.
+ */
+const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
+  'dune-part-two': { poster: 'https://image.tmdb.org/t/p/w500/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg' },
+  'oppenheimer': { poster: 'https://image.tmdb.org/t/p/w500/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg' },
+  'deadpool-and-wolverine': { poster: 'https://image.tmdb.org/t/p/w500/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg' },
+  'spider-man-across-the-spider-verse': { poster: 'https://image.tmdb.org/t/p/w500/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg' },
+  'interstellar': { poster: 'https://image.tmdb.org/t/p/w500/yQvGrMoipbRoddT0ZR8tPoR7NfX.jpg' },
+  'avatar-the-way-of-water': { poster: 'https://image.tmdb.org/t/p/w500/t6HIqrRAclMCA60NsSmeqe9RmNV.jpg' },
+  'gladiator-ii': { poster: 'https://image.tmdb.org/t/p/w500/2cxhvwyEwRlysAmRH4iodkvo0z5.jpg' },
+  'inception': { poster: 'https://image.tmdb.org/t/p/w500/xlaY2zyzMfkhk0HSC5VUwzoZPU1.jpg' },
+  'the-odyssey': {
+    tmdbId: '9687',
+    kind: 'Series',
+    poster: 'https://image.tmdb.org/t/p/w500/wCiQ7XySqnz9X1REtDNZRGLfhpe.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/jmCegdxo0woQ3GpI3IuR7XxSMWN.jpg',
+    genres: ['Adventure', 'Drama', 'Series'],
+    seasons: generateSeasons('The Odyssey', [{ season: 1, epCount: 2 }]),
+  },
+  'the-backrooms': {
+    tmdbId: '1720629',
+    imdbId: undefined,
+    title: 'The Backrooms Chaser',
+    poster: 'https://image.tmdb.org/t/p/w500/aHJz8FFmDjzGZwfA9c3WXe5Cnh4.jpg',
+  },
+  'everything-everywhere-all-at-once': { poster: 'https://image.tmdb.org/t/p/w500/u68AjlvlutfEIcpmbYpKcdi09ut.jpg' },
+  'pulp-fiction': { poster: 'https://image.tmdb.org/t/p/w500/vQWk5YBFWF4bZaofAbv0tShwBvQ.jpg' },
+  'avengers-endgame': { poster: 'https://image.tmdb.org/t/p/w500/ulzhLuWrPK07P1YkdWQLZnQh1JL.jpg' },
+  'guardians-of-the-galaxy-vol-3': { poster: 'https://image.tmdb.org/t/p/w500/r2J02Z2OpNTctfOSN1Ydgii51I3.jpg' },
+  'fight-club': { poster: 'https://image.tmdb.org/t/p/w500/jSziioSwPVrOy9Yow3XhWIBDjq1.jpg' },
+  'the-matrix': { poster: 'https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg' },
+  'alien-romulus': { poster: 'https://image.tmdb.org/t/p/w500/b33nnKl1GSFbao4l3fZDDqsMx0F.jpg' },
+  'terrifier-3': { poster: 'https://image.tmdb.org/t/p/w500/ju10W5gl3PPK3b7TjEmVOZap51I.jpg' },
+  'twisters': { poster: 'https://image.tmdb.org/t/p/w500/pjnD08FlMAIXsfOLKQbvmO0f0MD.jpg' },
+  'wicked': { poster: 'https://image.tmdb.org/t/p/w500/xDGbZ0JJ3mYaGKy4Nzd9Kph6M9L.jpg' },
+  'longlegs': {
+    tmdbId: '1226578',
+    poster: 'https://image.tmdb.org/t/p/w500/1EwNyiiNFd863H4e8nWEzutnZD7.jpg',
+  },
+  'joker': { poster: 'https://image.tmdb.org/t/p/w500/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg' },
+  'beetlejuice-beetlejuice': { poster: 'https://image.tmdb.org/t/p/w500/kKgQzkUCnQmeTPkyIwHly2t6ZFI.jpg' },
+  'furiosa-a-mad-max-saga': { poster: 'https://image.tmdb.org/t/p/w500/iADOJ8Zymht2JPMoy3R7xceZprc.jpg' },
+  'godzilla-x-kong-the-new-empire': { poster: 'https://image.tmdb.org/t/p/w500/z1p34vh7dEOnLDmyCrlUVLuoDzd.jpg' },
+  'kingdom-of-the-planet-of-the-apes': { poster: 'https://image.tmdb.org/t/p/w500/gKkl37BQuKTanygYQG1pyYgLVgf.jpg' },
+  'inside-out-2': { poster: 'https://image.tmdb.org/t/p/w500/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg' },
+  'despicable-me-4': { poster: 'https://image.tmdb.org/t/p/w500/wWba3TaojhK7NdycRhoQpsG0FaH.jpg' },
+  'transformers-one': { poster: 'https://image.tmdb.org/t/p/w500/iRCgqpdVE4wyLQvGYU3ZP7pAtUc.jpg' },
+  'civil-war': { poster: 'https://image.tmdb.org/t/p/w500/sh7Rg8Er3tFcN9BpKIPOMvALgZd.jpg' },
+  'the-substance': { poster: 'https://image.tmdb.org/t/p/w500/uYJvxMWMb9W4zIY3cbM50sj3dpC.jpg' },
+  'the-creator': { poster: 'https://image.tmdb.org/t/p/w500/3dSivDtOuyxLDxPH4v2tcNG1fP7.jpg' },
+  'top-gun-maverick': { poster: 'https://image.tmdb.org/t/p/w500/n0YuM4f5lvGAP6MAW2kBIzugXnc.jpg' },
+  'the-shawshank-redemption': { poster: 'https://image.tmdb.org/t/p/w500/9cqNxx0GxF0bflZmeSMuL5tnGzr.jpg' },
+  'forrest-gump': { poster: 'https://image.tmdb.org/t/p/w500/Cw4hIUIAmSYfK9QfaUW5igp9La.jpg' },
+  'goodfellas': { poster: 'https://image.tmdb.org/t/p/w500/9OkCLM73MIU2CrKZbqiT8Ln1wY2.jpg' },
+  'schindlers-list': { poster: 'https://image.tmdb.org/t/p/w500/sF1U4EUQS8YHUYjNl3pMGNIQyr0.jpg' },
+  'star-wars-episode-v-empire-strikes-back': { poster: 'https://image.tmdb.org/t/p/w500/nNAeTmF4CtdSgMDplXTDPOpYzsX.jpg' },
+  'the-lord-of-the-rings-return-of-the-king': { poster: 'https://image.tmdb.org/t/p/w500/rCzpDGLbOoPwLjy3OAm5NUPOTrC.jpg' },
+  'whiplash': { poster: 'https://image.tmdb.org/t/p/w500/7fn624j5lj3xTme2SgiLCeuedmO.jpg' },
+  'saving-private-ryan': { poster: 'https://image.tmdb.org/t/p/w500/uqx37cS8cpHg8U35f9U5IBlrCV3.jpg' },
+  'gladiator': { poster: 'https://image.tmdb.org/t/p/w500/wN2xWp1eIwCKOD0BHTcErTBv1Uq.jpg' },
+  'spider-man-into-the-spider-verse': { poster: 'https://image.tmdb.org/t/p/w500/iiZZdoQBEYBv6id8su7ImL0oCbD.jpg' },
+  'constantine': { poster: 'https://image.tmdb.org/t/p/w500/vPYgvd2MwHlxTamAOjwVQp4qs1W.jpg' },
+  'snowfall': {
+    tmdbId: '71694',
+    poster: 'https://image.tmdb.org/t/p/w500/y7ntzl7msiaS6o7dvDbNG7XFYcR.jpg',
+  },
+  'the-bear': {
+    tmdbId: '136315',
+    poster: 'https://image.tmdb.org/t/p/w500/eKfVzzEazSIjJMrw9ADa2x8ksLz.jpg',
+  },
+  'yellowjackets': {
+    tmdbId: '117488',
+    poster: 'https://image.tmdb.org/t/p/w500/xRnGrn7Z7SC0KIBodocoU1QgDZF.jpg',
+  },
+  'mayor-of-kingstown': {
+    tmdbId: '97951',
+    poster: 'https://image.tmdb.org/t/p/w500/6rWIip9MZELAA0SKii5WqsBDCYW.jpg',
+  },
+  '1923': {
+    tmdbId: '157744',
+    poster: 'https://image.tmdb.org/t/p/w500/zgZRJZvZn5cpsWAB0zMUdad3iZd.jpg',
+  },
+  'mindhunter': {
+    tmdbId: '67744',
+    poster: 'https://image.tmdb.org/t/p/w500/fbKE87mojpIETWepSbD5Qt741fp.jpg',
+  },
+  'solo-leveling': {
+    tmdbId: '127532',
+    poster: 'https://image.tmdb.org/t/p/w500/geCRueV3ElhRTr0xtJuEWJt6dJ1.jpg',
+  },
+  'cowboy-bebop': { tmdbId: '30991' },
+  'vinland-saga': { tmdbId: '88803' },
+  'code-geass': { tmdbId: '31724' },
+  'blue-lock': { tmdbId: '131041' },
+  'steins-gate': { tmdbId: '42509' },
+  'frieren': { poster: 'https://image.tmdb.org/t/p/w500/dqZENchTd7lp5zht7BdlqM7RBhD.jpg' },
+};
+
+/** Keep the UI metadata derived from the playable season arrays. */
+export const CATALOG: MediaItem[] = CATALOG_DATA.map(item => {
+  const normalizedItem = { ...item, ...(CATALOG_OVERRIDES[item.id] ?? {}) };
+  if (normalizedItem.kind === 'Movie' || !normalizedItem.seasons) return normalizedItem;
+  const episodesCount = normalizedItem.seasons.reduce((total, season) => total + season.episodes.length, 0);
+  return {
+    ...normalizedItem,
+    seasonsCount: normalizedItem.seasons.length,
+    episodesCount,
+  };
+});
+
 export function getFeaturedItems(): MediaItem[] {
   return CATALOG.filter(item => item.featured || item.id === 'rick-and-morty' || item.id === 'dune-part-two' || item.id === 'attack-on-titan');
 }
@@ -2248,7 +2357,7 @@ export function searchCatalog(query: string, category: string = 'All'): MediaIte
         { season: 5, epCount: 10 },
       ]),
     };
-    return [dynamicItem,
+    const expandedCatalog: MediaItem[] = [
   // --- EXPANDED VAST CATALOG --- 
   {
     id: 'nosferatu-2024',
@@ -2891,6 +3000,7 @@ export function searchCatalog(query: string, category: string = 'All'): MediaIte
     ]),
   }
 ];
+    return [dynamicItem, ...expandedCatalog].filter(item => item.id === dynamicItem.id);
   }
 
   return filtered;

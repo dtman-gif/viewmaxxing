@@ -41,6 +41,11 @@ export interface StreamServer {
   id: string;
   name: string;
   quality?: string;
+  /**
+   * Optional sandbox policy for providers that explicitly support iframe
+   * sandboxing. Providers that reject sandboxed frames leave this undefined.
+   */
+  sandbox?: string;
   getEmbedUrl: (item: MediaItem, season?: number, episode?: number) => string;
 }
 

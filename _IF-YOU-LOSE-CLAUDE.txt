@@ -7,13 +7,15 @@ STEP 1 - GET YOUR CONTEXT BACK
   these files, then say "help me continue this project":
     - _CONTINUITY\snapshot\claude-md\viewmaxxing.CLAUDE.md   (the build rules)
     - and these catch-up notes (newest first - the first one is "where I left off"):
-        _CONTINUITY\snapshot\claude-memory\project_viewmaxxing_pending_test_2026_05_10.md
-        _CONTINUITY\snapshot\claude-memory\project_viewmaxxing_v0_4_0_plan.md
-        _CONTINUITY\snapshot\claude-memory\project_viewmaxxing.md
-        _CONTINUITY\snapshot\claude-memory\feedback_viewmaxxing_auto_release.md
+        _CONTINUITY\snapshot\claude-memory\project_viewmaxxing_v0_4_1_resume.md
+        _CONTINUITY\snapshot\claude-memory\project_viewmaxxing_v0_4_3_resume.md
+        _CONTINUITY\snapshot\claude-memory\project_maxxtopia_guides_visual_system_and_viewmaxxing_pc_2026_07_11.md
+        _CONTINUITY\snapshot\claude-memory\project_viewmaxxing_one_remote_hero_shipped_2026_07_11.md
+        _CONTINUITY\snapshot\claude-memory\reference_viewmaxxing_app_emulator_screenshots.md
 
 STEP 2 - GET THE CODE
-  Here: C:\Users\Diggy\projects\viewmaxxing  (restore from its private GitHub backup repo, or your off-machine copy)
+  Already here: C:\Users\Diggy\projects\viewmaxxing
+  Fresh PC?  git clone https://github.com/dtman-gif/viewmaxxing.git
 
 STEP 3 - BUILD / RUN / SHIP AN UPDATE
   This is a VITE/TS frontend + PYTHON backend (runs locally / self-hosted).

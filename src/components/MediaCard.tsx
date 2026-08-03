@@ -9,19 +9,13 @@ interface MediaCardProps {
 export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
   const [imageSrc, setImageSrc] = useState<string>(item.poster);
   const [hasError, setHasError] = useState<boolean>(false);
-  const [fallbackAttempted, setFallbackAttempted] = useState<boolean>(false);
 
   const handleImageError = () => {
-    if (!fallbackAttempted) {
-      setFallbackAttempted(true);
-      if (item.tmdbId && !imageSrc.includes('image.tmdb.org')) {
-        setImageSrc(`https://image.tmdb.org/t/p/w500/${item.tmdbId}.jpg`);
-      } else {
-        setHasError(true);
-      }
-    } else {
-      setHasError(true);
-    }
+    // A TMDb ID is not an image path. Trying `${tmdbId}.jpg` creates a
+    // second guaranteed failure and leaves a broken-image flash; use the
+    // designed fallback artwork immediately instead.
+    setImageSrc('');
+    setHasError(true);
   };
 
   return (
