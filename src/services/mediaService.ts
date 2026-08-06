@@ -2,30 +2,9 @@ import { MediaItem, StreamServer, Season, Episode } from '../types/media';
 
 export const STREAM_SERVERS: StreamServer[] = [
   {
-    id: 'vidsrc-to',
-    name: 'VidSrc.to (Anime & HD Streams)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '205834';
-      if (item.kind === 'Movie') {
-        return `https://vidsrc.to/embed/movie/${tmdb}`;
-      }
-      return `https://vidsrc.to/embed/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
-    id: 'vidsrc-me',
-    name: 'VidSrc.me (Anime Sub/Dub Mirror)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '205834';
-      if (item.kind === 'Movie') {
-        return `https://vidsrcme.ru/embed/movie?tmdb=${tmdb}`;
-      }
-      return `https://vidsrcme.ru/embed/tv?tmdb=${tmdb}&season=${season}&episode=${episode}`;
-    },
-  },
-  {
     id: 'vidfast',
-    name: 'VidFast (No Ads · Fast)',
+    name: 'VidFast (No Ads · HD)',
+    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const tmdb = item.tmdbId || '37854';
       if (item.kind === 'Movie') {
@@ -35,42 +14,9 @@ export const STREAM_SERVERS: StreamServer[] = [
     },
   },
   {
-    id: '2embed',
-    name: '2Embed (Anime & Global Mirror)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const id = item.imdbId || item.tmdbId || 'tt0816692';
-      if (item.kind === 'Movie') {
-        return `https://www.2embed.cc/embed/${id}`;
-      }
-      return `https://www.2embed.cc/embedtvfull/${id}&s=${season}&e=${episode}`;
-    },
-  },
-  {
-    id: 'multiembed',
-    name: 'MultiEmbed Mirror',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const id = item.imdbId || item.tmdbId || 'tt0816692';
-      const isImdb = id.startsWith('tt');
-      if (item.kind === 'Movie') {
-        return `https://multiembed.mov/?video_id=${id}&tmdb=${isImdb ? 0 : 1}`;
-      }
-      return `https://multiembed.mov/?video_id=${id}&tmdb=${isImdb ? 0 : 1}&s=${season}&e=${episode}`;
-    },
-  },
-  {
-    id: 'vidlink',
-    name: 'VidLink Pro',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '37854';
-      if (item.kind === 'Movie') {
-        return `https://vidlink.pro/movie/${tmdb}`;
-      }
-      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
     id: 'vidnest',
-    name: 'VidNest (No Ads - Fast)',
+    name: 'VidNest (Fast Server)',
+    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       if (item.kind === 'Movie') {
         return `https://vidnest.fun/movie/${item.tmdbId || '693134'}`;
@@ -82,9 +28,59 @@ export const STREAM_SERVERS: StreamServer[] = [
     },
   },
   {
+    id: 'vidsrc-to',
+    name: 'VidSrc.to (HD Mirror)',
+    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '205834';
+      if (item.kind === 'Movie') {
+        return `https://vidsrc.to/embed/movie/${tmdb}`;
+      }
+      return `https://vidsrc.to/embed/tv/${tmdb}/${season}/${episode}`;
+    },
+  },
+  {
+    id: 'vidsrc-me',
+    name: 'VidSrc.me (Global Mirror)',
+    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '205834';
+      if (item.kind === 'Movie') {
+        return `https://vidsrcme.ru/embed/movie?tmdb=${tmdb}`;
+      }
+      return `https://vidsrcme.ru/embed/tv?tmdb=${tmdb}&season=${season}&episode=${episode}`;
+    },
+  },
+  {
+    id: '2embed',
+    name: '2Embed (Fast Backup)',
+    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const id = item.imdbId || item.tmdbId || 'tt0816692';
+      if (item.kind === 'Movie') {
+        return `https://www.2embed.cc/embed/${id}`;
+      }
+      return `https://www.2embed.cc/embedtvfull/${id}&s=${season}&e=${episode}`;
+    },
+  },
+  {
+    id: 'multiembed',
+    name: 'MultiEmbed Mirror',
+    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const id = item.imdbId || item.tmdbId || 'tt0816692';
+      const isImdb = id.startsWith('tt');
+      if (item.kind === 'Movie') {
+        return `https://multiembed.mov/?video_id=${id}&tmdb=${isImdb ? 0 : 1}`;
+      }
+      return `https://multiembed.mov/?video_id=${id}&tmdb=${isImdb ? 0 : 1}&s=${season}&e=${episode}`;
+    },
+  },
+  {
     id: 'vidnest-dub',
     name: 'English Dub (VidNest)',
     audio: 'dub',
+    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
       return `https://vidnest.fun/anime/${anilistId}/${episode}/dub`;
@@ -94,6 +90,7 @@ export const STREAM_SERVERS: StreamServer[] = [
     id: 'vidnest-sub',
     name: 'Original + Subtitles (VidNest)',
     audio: 'sub',
+    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
       return `https://vidnest.fun/anime/${anilistId}/${episode}/sub`;
@@ -102,21 +99,27 @@ export const STREAM_SERVERS: StreamServer[] = [
 ];
 
 export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
-  // VidNest is the only current provider that passed a real start-and-duration
-  // check for movie, series, and anime routes in the live browser audit. Keep
-  // it first and do not expose an unverified fallback as if it were healthy.
-  const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id)!;
-  const standardServers = [byId('vidnest')];
+  const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
 
-  // VidNest exposes a real dub route rather than asking the user to discover
-  // an audio track inside a provider settings menu. Only add it when this
-  // season has a verified AniList ID, so the app never labels a weak or
-  // unknown route as English Dub.
   if (item.kind === 'Anime' && item.anilistSeasonIds?.[season]) {
-    return [byId('vidnest-dub'), byId('vidnest-sub')];
+    return [
+      byId('vidnest-dub'),
+      byId('vidnest-sub'),
+      byId('vidfast'),
+      byId('vidsrc-to'),
+      byId('vidsrc-me'),
+      byId('2embed')
+    ].filter(Boolean) as StreamServer[];
   }
 
-  return standardServers;
+  return [
+    byId('vidfast'),
+    byId('vidnest'),
+    byId('vidsrc-to'),
+    byId('vidsrc-me'),
+    byId('2embed'),
+    byId('multiembed')
+  ].filter(Boolean) as StreamServer[];
 }
 
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {

@@ -235,7 +235,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             // signed media segments. Stripping it can allow the player shell
             // to load while the actual video stalls after its first buffer.
             referrerPolicy="strict-origin-when-cross-origin"
-            sandbox={activeServer.sandbox || "allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock"}
+            sandbox={activeServer.sandbox || "allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals"}
           />
 
           {/* Fullscreen Overlay Controls (Barely visible, translucent, hover to brighten) */}
