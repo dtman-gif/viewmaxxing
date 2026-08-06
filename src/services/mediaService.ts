@@ -120,7 +120,8 @@ export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
 }
 
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {
-  'Supah Ninjas': [ { season: 1, epCount: 26 }, { season: 2, epCount: 13 } ],
+  'My Name Is Earl': [ { season: 1, epCount: 24 }, { season: 2, epCount: 23 }, { season: 3, epCount: 22 }, { season: 4, epCount: 27 } ],
+    'Supah Ninjas': [ { season: 1, epCount: 26 }, { season: 2, epCount: 13 } ],
     'The Penguins of Madagascar': [ { season: 1, epCount: 26 }, { season: 2, epCount: 26 }, { season: 3, epCount: 28 } ],
     'American Dragon: Jake Long': [ { season: 1, epCount: 21 }, { season: 2, epCount: 31 } ],
     'Total Drama Island': [ { season: 1, epCount: 27 }, { season: 2, epCount: 27 }, { season: 3, epCount: 26 }, { season: 4, epCount: 13 }, { season: 5, epCount: 26 }, { season: 6, epCount: 13 } ],
@@ -279,6 +280,23 @@ export function generateSeasons(showTitle: string, seasonConfigs: { season: numb
 }
 
 const CATALOG_DATA: MediaItem[] = [
+
+  {
+    id: 'my-name-is-earl',
+    tmdbId: '2317',
+    imdbId: 'tt0460091',
+    title: 'My Name Is Earl',
+    kind: 'Series',
+    year: 2005,
+    rating: 7.8,
+    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/5/14824.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/uAa1yYAMOfA9x55vf9erPzMyiiW.jpg',
+    synopsis: 'A lottery winner attempts to undo all the bad things he has done in the past in order to change his karma.',
+    genres: ['Comedy', 'Series'],
+    seasonsCount: 4,
+    episodesCount: 96,
+    seasons: generateSeasons('My Name Is Earl', []),
+  },
 
   {
     id: 'supah-ninjas',
