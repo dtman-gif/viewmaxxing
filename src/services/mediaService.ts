@@ -120,7 +120,8 @@ export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
 }
 
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {
-  'The Penguins of Madagascar': [ { season: 1, epCount: 26 }, { season: 2, epCount: 26 }, { season: 3, epCount: 28 } ],
+  'Supah Ninjas': [ { season: 1, epCount: 26 }, { season: 2, epCount: 13 } ],
+    'The Penguins of Madagascar': [ { season: 1, epCount: 26 }, { season: 2, epCount: 26 }, { season: 3, epCount: 28 } ],
     'American Dragon: Jake Long': [ { season: 1, epCount: 21 }, { season: 2, epCount: 31 } ],
     'Total Drama Island': [ { season: 1, epCount: 27 }, { season: 2, epCount: 27 }, { season: 3, epCount: 26 }, { season: 4, epCount: 13 }, { season: 5, epCount: 26 }, { season: 6, epCount: 13 } ],
     'Classroom of the Elite': [ { season: 1, epCount: 12 }, { season: 2, epCount: 13 }, { season: 3, epCount: 13 } ],
@@ -278,6 +279,23 @@ export function generateSeasons(showTitle: string, seasonConfigs: { season: numb
 }
 
 const CATALOG_DATA: MediaItem[] = [
+
+  {
+    id: 'supah-ninjas',
+    tmdbId: '37812',
+    imdbId: 'tt1695277',
+    title: 'Supah Ninjas',
+    kind: 'Series',
+    year: 2011,
+    rating: 7.5,
+    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/26/65998.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/uAa1yYAMOfA9x55vf9erPzMyiiW.jpg',
+    synopsis: 'High school student Mike Fukanaga discovers he comes from a long line of ninjas and forms a secret crime-fighting team with his best friend Owen and crush Amanda.',
+    genres: ['Action', 'Comedy', 'Series'],
+    seasonsCount: 2,
+    episodesCount: 39,
+    seasons: generateSeasons('Supah Ninjas', []),
+  },
 
   {
     id: 'total-drama-island',
