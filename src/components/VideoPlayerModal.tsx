@@ -228,7 +228,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             allowFullScreen
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             referrerPolicy="strict-origin-when-cross-origin"
-            sandbox={activeServer.sandbox || undefined}
+            sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock"
           />
 
           {/* Fullscreen Overlay Controls */}

@@ -2,19 +2,8 @@ import { MediaItem, StreamServer, Season, Episode } from '../types/media';
 
 export const STREAM_SERVERS: StreamServer[] = [
   {
-    id: 'vidfast',
-    name: 'VidFast (No Ads · HD)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '37854';
-      if (item.kind === 'Movie') {
-        return `https://vidfast.pro/movie/${tmdb}`;
-      }
-      return `https://vidfast.pro/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
     id: 'vidnest',
-    name: 'VidNest (Fast Server)',
+    name: 'VidNest (Fast · Zero Ads)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       if (item.kind === 'Movie') {
         return `https://vidnest.fun/movie/${item.tmdbId || '693134'}`;
@@ -26,48 +15,14 @@ export const STREAM_SERVERS: StreamServer[] = [
     },
   },
   {
-    id: 'vidsrc-to',
-    name: 'VidSrc.to (HD Mirror)',
+    id: 'vidfast',
+    name: 'VidFast (HD · Zero Ads)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '205834';
+      const tmdb = item.tmdbId || '37854';
       if (item.kind === 'Movie') {
-        return `https://vidsrc.to/embed/movie/${tmdb}`;
+        return `https://vidfast.pro/movie/${tmdb}`;
       }
-      return `https://vidsrc.to/embed/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
-    id: 'vidsrc-me',
-    name: 'VidSrc.me (Global Mirror)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '205834';
-      if (item.kind === 'Movie') {
-        return `https://vidsrcme.ru/embed/movie?tmdb=${tmdb}`;
-      }
-      return `https://vidsrcme.ru/embed/tv?tmdb=${tmdb}&season=${season}&episode=${episode}`;
-    },
-  },
-  {
-    id: '2embed',
-    name: '2Embed (Fast Backup)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const id = item.imdbId || item.tmdbId || 'tt0816692';
-      if (item.kind === 'Movie') {
-        return `https://www.2embed.cc/embed/${id}`;
-      }
-      return `https://www.2embed.cc/embedtvfull/${id}&s=${season}&e=${episode}`;
-    },
-  },
-  {
-    id: 'multiembed',
-    name: 'MultiEmbed Mirror',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const id = item.imdbId || item.tmdbId || 'tt0816692';
-      const isImdb = id.startsWith('tt');
-      if (item.kind === 'Movie') {
-        return `https://multiembed.mov/?video_id=${id}&tmdb=${isImdb ? 0 : 1}`;
-      }
-      return `https://multiembed.mov/?video_id=${id}&tmdb=${isImdb ? 0 : 1}&s=${season}&e=${episode}`;
+      return `https://vidfast.pro/tv/${tmdb}/${season}/${episode}`;
     },
   },
   {
@@ -97,20 +52,14 @@ export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
     return [
       byId('vidnest-dub'),
       byId('vidnest-sub'),
-      byId('vidfast'),
-      byId('vidsrc-to'),
-      byId('vidsrc-me'),
-      byId('2embed')
+      byId('vidnest'),
+      byId('vidfast')
     ].filter(Boolean) as StreamServer[];
   }
 
   return [
-    byId('vidfast'),
     byId('vidnest'),
-    byId('vidsrc-to'),
-    byId('vidsrc-me'),
-    byId('2embed'),
-    byId('multiembed')
+    byId('vidfast')
   ].filter(Boolean) as StreamServer[];
 }
 
@@ -328,7 +277,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'american-dragon-jake-long',
-    tmdbId: '3297',
+    tmdbId: '2025',
     imdbId: 'tt0429305',
     title: 'American Dragon: Jake Long',
     kind: 'Series',
