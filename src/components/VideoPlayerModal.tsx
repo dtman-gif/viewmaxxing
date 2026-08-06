@@ -72,6 +72,27 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     };
   }, []);
 
+  // Anti-Ad & Anti-Popup Guard: Trap window.open and refocus if click-ad steals focus
+  useEffect(() => {
+    const originalOpen = window.open;
+    window.open = function() {
+      console.warn('Anti-Ad Guard: Neutralized popup window attempt');
+      return null;
+    };
+
+    const handleBlur = () => {
+      setTimeout(() => {
+        window.focus();
+      }, 50);
+    };
+
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.open = originalOpen;
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, []);
+
   const handleToggleFullscreen = () => {
     if (!containerRef.current) return;
     if (!document.fullscreenElement) {
@@ -214,7 +235,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             // signed media segments. Stripping it can allow the player shell
             // to load while the actual video stalls after its first buffer.
             referrerPolicy="strict-origin-when-cross-origin"
-            sandbox={activeServer.sandbox}
+            sandbox={activeServer.sandbox || "allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock"}
           />
 
           {/* Fullscreen Overlay Controls (Barely visible, translucent, hover to brighten) */}
