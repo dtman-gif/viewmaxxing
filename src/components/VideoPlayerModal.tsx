@@ -1,66 +1,54 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { MediaItem, Episode, StreamServer } from '../types/media';
+import React, { useState, useEffect, useRef } from 'react';
+import { MediaItem, StreamServer } from '../types/media';
 import { getServersForItem } from '../services/mediaService';
 
 interface VideoPlayerModalProps {
   item: MediaItem;
   seasonNumber?: number;
   episodeNumber?: number;
-  episode?: Episode;
+  episode?: any;
   onClose: () => void;
-  onNextEpisode?: () => void;
   onPrevEpisode?: () => void;
+  onNextEpisode?: () => void;
 }
 
 export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   item,
   seasonNumber = 1,
   episodeNumber = 1,
-  episode,
   onClose,
-  onNextEpisode,
   onPrevEpisode,
+  onNextEpisode,
 }) => {
-  const availableServers = useMemo(
-    () => getServersForItem(item, seasonNumber),
-    [item.id, item.kind, seasonNumber],
-  );
-  const displayedEpisode = useMemo(
-    () => episode || item.seasons
-      ?.find(season => season.seasonNumber === seasonNumber)
-      ?.episodes.find(candidate => candidate.episodeNumber === episodeNumber),
-    [episode, item.seasons, seasonNumber, episodeNumber],
-  );
-  const episodeTitle = displayedEpisode?.title?.trim() || `Episode ${episodeNumber}`;
-  const [activeServer, setActiveServer] = useState<StreamServer>(availableServers[0]);
-  const [isTheater, setIsTheater] = useState<boolean>(false);
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [hasTimeout, setHasTimeout] = useState<boolean>(false);
-  const [reloadNonce, setReloadNonce] = useState<number>(0);
   const containerRef = useRef<HTMLDivElement>(null);
+  const availableServers = getServersForItem(item, seasonNumber);
+  const [activeServer, setActiveServer] = useState<StreamServer>(availableServers[0]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [hasTimeout, setHasTimeout] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isTheater, setIsTheater] = useState(false);
 
-  const embedUrl = activeServer.getEmbedUrl(item, seasonNumber, episodeNumber);
+  const isSeries = item.kind !== 'Movie';
+  const currentSeason = isSeries ? item.seasons?.find(s => s.seasonNumber === seasonNumber) : undefined;
+  const currentEpisode = isSeries ? currentSeason?.episodes?.find(e => e.episodeNumber === episodeNumber) : undefined;
+  const episodeTitle = currentEpisode?.title || `Episode ${episodeNumber}`;
 
-  // Keep the preferred route in sync when the user changes title or season.
-  // This is what makes a mapped anime season start on its English-Dub route
-  // instead of carrying the previous episode's mirror across.
   useEffect(() => {
     setActiveServer(availableServers[0]);
-  }, [availableServers]);
-
-  // Loading indicator helper
-  useEffect(() => {
     setIsLoading(true);
     setHasTimeout(false);
+  }, [item.id, seasonNumber, episodeNumber]);
 
-    // 15-second gentle load buffer warning (does NOT force auto-skip while buffering)
+  useEffect(() => {
     const timer = setTimeout(() => {
-      setHasTimeout(true);
+      if (isLoading) {
+        setHasTimeout(true);
+      }
     }, 15000);
 
     return () => clearTimeout(timer);
-  }, [activeServer.id, item.id, seasonNumber, episodeNumber, reloadNonce]);
+  }, [activeServer.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -72,24 +60,39 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     };
   }, []);
 
-  // Anti-Ad & Anti-Popup Guard: Trap window.open and refocus if click-ad steals focus
+  // Enhanced Anti-Ad Guard Trap: Overrides window.open, traps click-ads, and catches focus loss
   useEffect(() => {
     const originalOpen = window.open;
     window.open = function() {
-      console.warn('Anti-Ad Guard: Neutralized popup window attempt');
+      console.warn('[Anti-Ad Guard] Blocked popup window.open attempt');
       return null;
     };
 
     const handleBlur = () => {
       setTimeout(() => {
         window.focus();
-      }, 50);
+      }, 10);
+    };
+
+    const handleClickCapture = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const anchor = target.tagName === 'A' ? (target as HTMLAnchorElement) : target.closest('a');
+        if (anchor && anchor.target === '_blank') {
+          console.warn('[Anti-Ad Guard] Blocked target="_blank" click attempt');
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }
     };
 
     window.addEventListener('blur', handleBlur);
+    document.addEventListener('click', handleClickCapture, true);
+
     return () => {
       window.open = originalOpen;
       window.removeEventListener('blur', handleBlur);
+      document.removeEventListener('click', handleClickCapture, true);
     };
   }, []);
 
@@ -110,6 +113,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     const currentIndex = availableServers.findIndex(s => s.id === activeServer.id);
     const nextIndex = (currentIndex + 1) % availableServers.length;
     setActiveServer(availableServers[nextIndex]);
+    setIsLoading(true);
+    setHasTimeout(false);
   };
 
   const handleReconnect = () => {
@@ -117,17 +122,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setHasTimeout(false);
     setReloadNonce(value => value + 1);
   };
-  // Anti-Ad & Anti-Popup Guard: Block window.open and new tab ad redirects
-  useEffect(() => {
-    const originalOpen = window.open;
-    window.open = function() {
-      console.warn('Blocked popup ad window');
-      return null;
-    };
-    return () => {
-      window.open = originalOpen;
-    };
-  }, []);
+
+  const embedUrl = activeServer.getEmbedUrl(item, seasonNumber, episodeNumber);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/90 animate-fade-in">
@@ -202,12 +198,12 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 <div className="mt-2 flex flex-col items-center space-y-2 animate-fade-in">
                   <p className="text-xs text-yellow-400">Stream taking longer than usual?</p>
                   {availableServers.length > 1 && (
-                  <button
-                    onClick={handleNextServer}
-                    className="px-4 py-2 rounded-xl text-xs font-bold bg-magenta text-white shadow-lg shadow-magenta/40 hover:brightness-110 transition"
-                  >
-                    Switch to Next Server ▶
-                  </button>
+                    <button
+                      onClick={handleNextServer}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-magenta text-white shadow-lg shadow-magenta/40 hover:brightness-110 transition"
+                    >
+                      Switch to Next Server ▶
+                    </button>
                   )}
                   {availableServers.length === 1 && (
                     <button
@@ -231,17 +227,13 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             className="w-full h-full border-0"
             allowFullScreen
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-            // Providers need the embedding origin when requesting their
-            // signed media segments. Stripping it can allow the player shell
-            // to load while the actual video stalls after its first buffer.
             referrerPolicy="strict-origin-when-cross-origin"
-            sandbox={activeServer.sandbox || "allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals"}
+            sandbox={activeServer.sandbox || undefined}
           />
 
-          {/* Fullscreen Overlay Controls (Barely visible, translucent, hover to brighten) */}
+          {/* Fullscreen Overlay Controls */}
           {isFullscreen && (
             <>
-              {/* Top-Right Exit Fullscreen Button */}
               <button
                 onClick={handleToggleFullscreen}
                 className="absolute top-4 right-4 z-30 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-gray-300 opacity-25 hover:opacity-100 hover:bg-black/90 hover:text-white transition-all duration-300 shadow-xl"
@@ -250,7 +242,6 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 Exit Fullscreen ✕
               </button>
 
-              {/* Bottom-Right Minimalist Episode Controls (for TV/Anime) */}
               {item.kind !== 'Movie' && (
                 <div className="absolute bottom-6 right-6 z-30 flex items-center space-x-2 p-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 opacity-25 hover:opacity-100 transition-all duration-300 shadow-xl">
                   {onPrevEpisode && (
@@ -275,60 +266,50 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
           )}
         </div>
 
-        {/* Player Bottom Toolbar (Hidden in Fullscreen mode) */}
+        {/* Player Bottom Toolbar */}
         {!isFullscreen && (
           <div className="flex flex-wrap items-center justify-between px-4 sm:px-6 py-3 border-t border-border bg-panel/90 gap-3">
             {/* Server Mirror Tabs */}
-            <div className="flex items-center space-x-2 overflow-x-auto">
-              <span className="text-xs font-semibold text-gray-400 mr-1">
-                {item.kind === 'Anime' ? 'Audio / server:' : 'Server:'}
-              </span>
-              {availableServers.map(server => {
-                const isSelected = server.id === activeServer.id;
-                return (
-                  <button
-                    key={server.id}
-                    onClick={() => setActiveServer(server)}
-                    aria-label={`Select ${server.name}`}
-                    className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
-                      isSelected
-                        ? 'bg-magenta text-white font-semibold shadow-md shadow-magenta/30'
-                        : 'bg-panel/60 text-gray-400 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    {server.name}
-                  </button>
-                );
-              })}
+            <div className="flex items-center space-x-2 overflow-x-auto max-w-full pb-1 sm:pb-0">
+              <span className="text-xs text-gray-400 font-medium shrink-0">Server:</span>
+              {availableServers.map(server => (
+                <button
+                  key={server.id}
+                  onClick={() => {
+                    if (activeServer.id !== server.id) {
+                      setActiveServer(server);
+                      setIsLoading(true);
+                      setHasTimeout(false);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition shrink-0 ${
+                    activeServer.id === server.id
+                      ? 'bg-magenta text-white shadow-md shadow-magenta/30'
+                      : 'bg-panel border border-border text-gray-300 hover:text-white hover:border-magenta/40'
+                  }`}
+                >
+                  {server.name} {server.audio ? `(${server.audio.toUpperCase()})` : ''}
+                </button>
+              ))}
             </div>
 
-            <button
-              onClick={handleReconnect}
-              aria-label="Reconnect current stream"
-              className="px-3 py-1 rounded-lg text-xs font-medium bg-panel/60 text-gray-400 hover:text-white hover:bg-white/10 transition-all"
-            >
-              Reconnect
-            </button>
-
-            {/* Episode Prev / Next Navigation (for TV/Anime) */}
-            {item.kind !== 'Movie' && (
-              <div className="flex items-center space-x-2">
-                {onPrevEpisode && (
-                  <button
-                    onClick={onPrevEpisode}
-                    className="flex items-center space-x-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-panel border border-border text-gray-300 hover:text-white hover:border-magenta transition"
-                  >
-                    <span>⏮ Prev Episode</span>
-                  </button>
-                )}
-                {onNextEpisode && (
-                  <button
-                    onClick={onNextEpisode}
-                    className="flex items-center space-x-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-magenta to-purple-600 text-white shadow-md shadow-magenta/25 hover:brightness-110 transition"
-                  >
-                    <span>Next Episode ▶|</span>
-                  </button>
-                )}
+            {/* Episode Navigation Buttons */}
+            {isSeries && (
+              <div className="flex items-center space-x-2 shrink-0 ml-auto sm:ml-0">
+                <button
+                  disabled={!onPrevEpisode}
+                  onClick={onPrevEpisode}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-panel border border-border text-gray-300 hover:text-white hover:border-magenta/40 disabled:opacity-40 disabled:hover:border-border transition"
+                >
+                  ⏮ Prev
+                </button>
+                <button
+                  disabled={!onNextEpisode}
+                  onClick={onNextEpisode}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-magenta/20 border border-magenta/40 text-magenta hover:bg-magenta hover:text-white disabled:opacity-40 transition"
+                >
+                  Next ▶|
+                </button>
               </div>
             )}
           </div>

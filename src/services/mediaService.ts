@@ -4,7 +4,6 @@ export const STREAM_SERVERS: StreamServer[] = [
   {
     id: 'vidfast',
     name: 'VidFast (No Ads · HD)',
-    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const tmdb = item.tmdbId || '37854';
       if (item.kind === 'Movie') {
@@ -16,7 +15,6 @@ export const STREAM_SERVERS: StreamServer[] = [
   {
     id: 'vidnest',
     name: 'VidNest (Fast Server)',
-    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       if (item.kind === 'Movie') {
         return `https://vidnest.fun/movie/${item.tmdbId || '693134'}`;
@@ -30,7 +28,6 @@ export const STREAM_SERVERS: StreamServer[] = [
   {
     id: 'vidsrc-to',
     name: 'VidSrc.to (HD Mirror)',
-    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const tmdb = item.tmdbId || '205834';
       if (item.kind === 'Movie') {
@@ -42,7 +39,6 @@ export const STREAM_SERVERS: StreamServer[] = [
   {
     id: 'vidsrc-me',
     name: 'VidSrc.me (Global Mirror)',
-    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const tmdb = item.tmdbId || '205834';
       if (item.kind === 'Movie') {
@@ -54,7 +50,6 @@ export const STREAM_SERVERS: StreamServer[] = [
   {
     id: '2embed',
     name: '2Embed (Fast Backup)',
-    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const id = item.imdbId || item.tmdbId || 'tt0816692';
       if (item.kind === 'Movie') {
@@ -66,7 +61,6 @@ export const STREAM_SERVERS: StreamServer[] = [
   {
     id: 'multiembed',
     name: 'MultiEmbed Mirror',
-    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const id = item.imdbId || item.tmdbId || 'tt0816692';
       const isImdb = id.startsWith('tt');
@@ -80,7 +74,6 @@ export const STREAM_SERVERS: StreamServer[] = [
     id: 'vidnest-dub',
     name: 'English Dub (VidNest)',
     audio: 'dub',
-    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
       return `https://vidnest.fun/anime/${anilistId}/${episode}/dub`;
@@ -90,7 +83,6 @@ export const STREAM_SERVERS: StreamServer[] = [
     id: 'vidnest-sub',
     name: 'Original + Subtitles (VidNest)',
     audio: 'sub',
-    sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock allow-downloads allow-modals',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
       return `https://vidnest.fun/anime/${anilistId}/${episode}/sub`;
