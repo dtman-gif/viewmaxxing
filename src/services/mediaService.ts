@@ -1,6 +1,36 @@
 import { MediaItem, StreamServer, Season, Episode } from '../types/media';
 
+const SUPAH_NINJAS_EMBEDS: Record<string, string> = {
+  's1e1': 'https://geo.dailymotion.com/player.html?video=xndjkc',
+  's1e2': 'https://geo.dailymotion.com/player.html?video=xnd42i',
+  's1e3': 'https://geo.dailymotion.com/player.html?video=xo6pqr',
+  's1e4': 'https://geo.dailymotion.com/player.html?video=xn9jh9',
+  's1e22': 'https://geo.dailymotion.com/player.html?video=xndjjs',
+  's1e23': 'https://geo.dailymotion.com/player.html?video=xnq9wo',
+  's1e24': 'https://geo.dailymotion.com/player.html?video=xnsgq9',
+  's1e25': 'https://geo.dailymotion.com/player.html?video=xny7iq',
+  's1e26': 'https://geo.dailymotion.com/player.html?video=xo4aor',
+};
+
 export const STREAM_SERVERS: StreamServer[] = [
+  {
+    id: 'supah-vault',
+    name: 'Dailymotion HD (Direct Stream)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const key = `s${season}e${episode}`;
+      if (item.id === 'supah-ninjas' && SUPAH_NINJAS_EMBEDS[key]) {
+        return SUPAH_NINJAS_EMBEDS[key];
+      }
+      if (item.id === 'supah-ninjas') {
+        return SUPAH_NINJAS_EMBEDS['s1e1'];
+      }
+      const tmdb = item.tmdbId || '35299';
+      if (item.kind === 'Movie') {
+        return `https://vidsrc.to/embed/movie/${tmdb}`;
+      }
+      return `https://vidsrc.to/embed/tv/${tmdb}/${season}/${episode}`;
+    },
+  },
   {
     id: 'vidsrc-to',
     name: 'VidSrc.to (Ultra HD)',
@@ -91,6 +121,16 @@ export const STREAM_SERVERS: StreamServer[] = [
 
 export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
+
+  if (item.id === 'supah-ninjas') {
+    return [
+      byId('supah-vault'),
+      byId('vidsrc-to'),
+      byId('vidsrc-me'),
+      byId('2embed'),
+      byId('vidlink')
+    ].filter(Boolean) as StreamServer[];
+  }
 
   if (item.kind === 'Anime' && item.anilistSeasonIds?.[season]) {
     return [
