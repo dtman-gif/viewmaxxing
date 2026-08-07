@@ -2,21 +2,10 @@ import { MediaItem, StreamServer, Season, Episode } from '../types/media';
 
 export const STREAM_SERVERS: StreamServer[] = [
   {
-    id: 'anyembed',
-    name: 'AnyEmbed (Niche Vault · Zero Ads)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '35299';
-      if (item.kind === 'Movie') {
-        return `https://anyembed.xyz/embed/tmdb-movie-${tmdb}`;
-      }
-      return `https://anyembed.xyz/embed/tmdb-tv-${tmdb}-${season}-${episode}`;
-    },
-  },
-  {
     id: 'vidsrc-to',
     name: 'VidSrc.to (Ultra HD)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '37812';
+      const tmdb = item.tmdbId || '35299';
       if (item.kind === 'Movie') {
         return `https://vidsrc.to/embed/movie/${tmdb}`;
       }
@@ -27,7 +16,7 @@ export const STREAM_SERVERS: StreamServer[] = [
     id: 'vidsrc-me',
     name: 'VidSrc.me (Global)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '37812';
+      const tmdb = item.tmdbId || '35299';
       if (item.kind === 'Movie') {
         return `https://vidsrc.me/embed/movie?tmdb=${tmdb}`;
       }
@@ -35,14 +24,25 @@ export const STREAM_SERVERS: StreamServer[] = [
     },
   },
   {
-    id: 'autoembed',
-    name: 'AutoEmbed (Multi-Source)',
+    id: '2embed',
+    name: '2Embed (Instant Vault)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '37812';
+      const tmdb = item.tmdbId || '35299';
       if (item.kind === 'Movie') {
-        return `https://player.autoembed.cc/embed/movie/${tmdb}`;
+        return `https://www.2embed.cc/embed/${tmdb}`;
       }
-      return `https://player.autoembed.cc/embed/tv/${tmdb}/${season}/${episode}`;
+      return `https://www.2embed.cc/embedtv/${tmdb}&s=${season}&e=${episode}`;
+    },
+  },
+  {
+    id: 'vidlink',
+    name: 'VidLink (Multi-Source)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '35299';
+      if (item.kind === 'Movie') {
+        return `https://vidlink.pro/movie/${tmdb}`;
+      }
+      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
     },
   },
   {
@@ -67,17 +67,6 @@ export const STREAM_SERVERS: StreamServer[] = [
         return `https://vidfast.pro/movie/${tmdb}`;
       }
       return `https://vidfast.pro/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
-    id: 'vidlink',
-    name: 'VidLink (Backup)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '37812';
-      if (item.kind === 'Movie') {
-        return `https://vidlink.pro/movie/${tmdb}`;
-      }
-      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
     },
   },
   {
@@ -107,23 +96,22 @@ export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
     return [
       byId('vidnest-dub'),
       byId('vidnest-sub'),
-      byId('anyembed'),
       byId('vidsrc-to'),
-      byId('autoembed'),
       byId('vidsrc-me'),
+      byId('2embed'),
+      byId('vidlink'),
       byId('vidnest'),
       byId('vidfast')
     ].filter(Boolean) as StreamServer[];
   }
 
   return [
-    byId('anyembed'),
     byId('vidsrc-to'),
-    byId('autoembed'),
     byId('vidsrc-me'),
+    byId('2embed'),
+    byId('vidlink'),
     byId('vidnest'),
-    byId('vidfast'),
-    byId('vidlink')
+    byId('vidfast')
   ].filter(Boolean) as StreamServer[];
 }
 
