@@ -7,7 +7,7 @@ const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
 export const STREAM_SERVERS: StreamServer[] = [
   {
     id: 'supah-direct-vault',
-    name: 'Internet Archive Direct HD (Zero 404)',
+    name: 'Internet Archive Direct HD (Zero Ads)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const key = `s${season}e${episode}`;
       if (item.id === 'supah-ninjas' && SUPAH_NINJAS_DIRECT_VAULT[key]) {
@@ -16,7 +16,18 @@ export const STREAM_SERVERS: StreamServer[] = [
       if (item.id === 'supah-ninjas') {
         return SUPAH_NINJAS_DIRECT_VAULT['s1e1'];
       }
-      return `https://vidsrc.pm/embed/tv/${item.tmdbId || '35299'}/${season}/${episode}`;
+      return `https://vidsrc.to/embed/tv/${item.tmdbId || '35299'}/${season}/${episode}`;
+    },
+  },
+  {
+    id: 'vidsrc-to',
+    name: 'VidSrc.to (Ultra HD)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '35299';
+      if (item.kind === 'Movie') {
+        return `https://vidsrc.to/embed/movie/${tmdb}`;
+      }
+      return `https://vidsrc.to/embed/tv/${tmdb}/${season}/${episode}`;
     },
   },
   {
@@ -42,28 +53,6 @@ export const STREAM_SERVERS: StreamServer[] = [
     },
   },
   {
-    id: 'vidsrc-to',
-    name: 'VidSrc.to (Ultra HD)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '35299';
-      if (item.kind === 'Movie') {
-        return `https://vidsrc.to/embed/movie/${tmdb}`;
-      }
-      return `https://vidsrc.to/embed/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
-    id: '2embed',
-    name: '2Embed (Instant Vault)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '35299';
-      if (item.kind === 'Movie') {
-        return `https://www.2embed.cc/embed/${tmdb}`;
-      }
-      return `https://www.2embed.cc/embedtv/${tmdb}&s=${season}&e=${episode}`;
-    },
-  },
-  {
     id: 'vidnest',
     name: 'VidNest (Fast)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
@@ -74,17 +63,6 @@ export const STREAM_SERVERS: StreamServer[] = [
         return `https://vidnest.fun/anime/${item.anilistSeasonIds[season]}/${episode}/dub`;
       }
       return `https://vidnest.fun/tv/${item.tmdbId || '60625'}/${season}/${episode}`;
-    },
-  },
-  {
-    id: 'vidfast',
-    name: 'VidFast (HD)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '37854';
-      if (item.kind === 'Movie') {
-        return `https://vidfast.pro/movie/${tmdb}`;
-      }
-      return `https://vidfast.pro/tv/${tmdb}/${season}/${episode}`;
     },
   },
   {
@@ -111,33 +89,25 @@ export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
 
   if (item.id === 'supah-ninjas') {
-    return [
-      byId('supah-direct-vault'),
-      byId('vidsrc-pm'),
-      byId('vidsrc-me-imdb'),
-      byId('vidsrc-to'),
-      byId('2embed')
-    ].filter(Boolean) as StreamServer[];
+    return [byId('supah-direct-vault')].filter(Boolean) as StreamServer[];
   }
 
   if (item.kind === 'Anime' && item.anilistSeasonIds?.[season]) {
     return [
       byId('vidnest-dub'),
       byId('vidnest-sub'),
+      byId('vidsrc-to'),
       byId('vidsrc-pm'),
       byId('vidsrc-me-imdb'),
-      byId('vidsrc-to'),
-      byId('2embed')
+      byId('vidnest')
     ].filter(Boolean) as StreamServer[];
   }
 
   return [
+    byId('vidsrc-to'),
     byId('vidsrc-pm'),
     byId('vidsrc-me-imdb'),
-    byId('vidsrc-to'),
-    byId('2embed'),
-    byId('vidnest'),
-    byId('vidfast')
+    byId('vidnest')
   ].filter(Boolean) as StreamServer[];
 }
 
