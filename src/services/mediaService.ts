@@ -1,6 +1,24 @@
 import { MediaItem, StreamServer, Season, Episode } from '../types/media';
 
+const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
+  's1e1': 'https://ia600407.us.archive.org/24/items/nicktoons-airings-2014-2018/Nicktoons%20Airing%20Supah%20Ninjas%20June%208%2C%202014%20at%20402am%20%28SD%20X2%20Version%29%20%28RECREATION%29.mp4',
+};
+
 export const STREAM_SERVERS: StreamServer[] = [
+  {
+    id: 'supah-direct-vault',
+    name: 'Internet Archive Direct HD (Zero 404)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const key = `s${season}e${episode}`;
+      if (item.id === 'supah-ninjas' && SUPAH_NINJAS_DIRECT_VAULT[key]) {
+        return SUPAH_NINJAS_DIRECT_VAULT[key];
+      }
+      if (item.id === 'supah-ninjas') {
+        return SUPAH_NINJAS_DIRECT_VAULT['s1e1'];
+      }
+      return `https://vidsrc.pm/embed/tv/${item.tmdbId || '35299'}/${season}/${episode}`;
+    },
+  },
   {
     id: 'vidsrc-pm',
     name: 'VidSrc.pm (Primary Vault)',
@@ -91,6 +109,16 @@ export const STREAM_SERVERS: StreamServer[] = [
 
 export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
+
+  if (item.id === 'supah-ninjas') {
+    return [
+      byId('supah-direct-vault'),
+      byId('vidsrc-pm'),
+      byId('vidsrc-me-imdb'),
+      byId('vidsrc-to'),
+      byId('2embed')
+    ].filter(Boolean) as StreamServer[];
+  }
 
   if (item.kind === 'Anime' && item.anilistSeasonIds?.[season]) {
     return [

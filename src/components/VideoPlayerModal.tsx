@@ -218,17 +218,28 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             </div>
           )}
 
-          <iframe
-            key={`${activeServer.id}:${embedUrl}:${reloadNonce}`}
-            src={embedUrl}
-            title={`${item.title} Player`}
-            onLoad={() => setIsLoading(false)}
-            loading="eager"
-            className="w-full h-full border-0"
-            allowFullScreen
-            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-            referrerPolicy="strict-origin-when-cross-origin"
-          />
+          {embedUrl.endsWith('.mp4') || embedUrl.includes('.archive.org/') || embedUrl.includes('/download/') ? (
+            <video
+              key={`${activeServer.id}:${embedUrl}:${reloadNonce}`}
+              src={embedUrl}
+              controls
+              autoPlay
+              onCanPlay={() => setIsLoading(false)}
+              className="w-full h-full object-contain bg-black"
+            />
+          ) : (
+            <iframe
+              key={`${activeServer.id}:${embedUrl}:${reloadNonce}`}
+              src={embedUrl}
+              title={`${item.title} Player`}
+              onLoad={() => setIsLoading(false)}
+              loading="eager"
+              className="w-full h-full border-0"
+              allowFullScreen
+              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+              referrerPolicy="strict-origin-when-cross-origin"
+            />
+          )}
 
           {/* Fullscreen Overlay Controls */}
           {isFullscreen && (
