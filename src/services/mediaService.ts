@@ -13,8 +13,8 @@ export const STREAM_SERVERS: StreamServer[] = [
       if (item.id === 'supah-ninjas' && SUPAH_NINJAS_DIRECT_VAULT[key]) {
         return SUPAH_NINJAS_DIRECT_VAULT[key];
       }
-      const imdb = item.imdbId || 'tt1615925';
-      return `https://vidsrc.me/embed/tv?imdb=${imdb}&season=${season}&episode=${episode}`;
+      const tmdb = item.tmdbId || '35299';
+      return `https://vidsrc.to/embed/tv/${tmdb}/${season}/${episode}`;
     },
   },
   {
