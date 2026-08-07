@@ -2,25 +2,36 @@ import { MediaItem, StreamServer, Season, Episode } from '../types/media';
 
 export const STREAM_SERVERS: StreamServer[] = [
   {
-    id: 'vidlink',
-    name: 'VidLink (Multi-Source)',
+    id: 'vidsrc-to',
+    name: 'VidSrc.to (Ultra HD)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const tmdb = item.tmdbId || '37812';
       if (item.kind === 'Movie') {
-        return `https://vidlink.pro/movie/${tmdb}`;
+        return `https://vidsrc.to/embed/movie/${tmdb}`;
       }
-      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
+      return `https://vidsrc.to/embed/tv/${tmdb}/${season}/${episode}`;
     },
   },
   {
-    id: 'vidsrc',
-    name: 'VidSrc (Deep Vault)',
+    id: 'vidsrc-me',
+    name: 'VidSrc.me (Global)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const tmdb = item.tmdbId || '37812';
       if (item.kind === 'Movie') {
-        return `https://vidsrc.pm/embed/movie/${tmdb}`;
+        return `https://vidsrc.me/embed/movie?tmdb=${tmdb}`;
       }
-      return `https://vidsrc.pm/embed/tv/${tmdb}/${season}/${episode}`;
+      return `https://vidsrc.me/embed/tv?tmdb=${tmdb}&season=${season}&episode=${episode}`;
+    },
+  },
+  {
+    id: 'autoembed',
+    name: 'AutoEmbed (Multi-Source)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '37812';
+      if (item.kind === 'Movie') {
+        return `https://player.autoembed.cc/embed/movie/${tmdb}`;
+      }
+      return `https://player.autoembed.cc/embed/tv/${tmdb}/${season}/${episode}`;
     },
   },
   {
@@ -45,6 +56,17 @@ export const STREAM_SERVERS: StreamServer[] = [
         return `https://vidfast.pro/movie/${tmdb}`;
       }
       return `https://vidfast.pro/tv/${tmdb}/${season}/${episode}`;
+    },
+  },
+  {
+    id: 'vidlink',
+    name: 'VidLink (Backup)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '37812';
+      if (item.kind === 'Movie') {
+        return `https://vidlink.pro/movie/${tmdb}`;
+      }
+      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
     },
   },
   {
@@ -74,18 +96,21 @@ export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
     return [
       byId('vidnest-dub'),
       byId('vidnest-sub'),
-      byId('vidlink'),
-      byId('vidsrc'),
+      byId('vidsrc-to'),
+      byId('autoembed'),
+      byId('vidsrc-me'),
       byId('vidnest'),
       byId('vidfast')
     ].filter(Boolean) as StreamServer[];
   }
 
   return [
-    byId('vidlink'),
-    byId('vidsrc'),
+    byId('vidsrc-to'),
+    byId('autoembed'),
+    byId('vidsrc-me'),
     byId('vidnest'),
-    byId('vidfast')
+    byId('vidfast'),
+    byId('vidlink')
   ].filter(Boolean) as StreamServer[];
 }
 
