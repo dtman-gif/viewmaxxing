@@ -2,6 +2,17 @@ import { MediaItem, StreamServer, Season, Episode } from '../types/media';
 
 export const STREAM_SERVERS: StreamServer[] = [
   {
+    id: 'anyembed',
+    name: 'AnyEmbed (Niche Vault · Zero Ads)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '35299';
+      if (item.kind === 'Movie') {
+        return `https://anyembed.xyz/embed/tmdb-movie-${tmdb}`;
+      }
+      return `https://anyembed.xyz/embed/tmdb-tv-${tmdb}-${season}-${episode}`;
+    },
+  },
+  {
     id: 'vidsrc-to',
     name: 'VidSrc.to (Ultra HD)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
@@ -96,6 +107,7 @@ export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
     return [
       byId('vidnest-dub'),
       byId('vidnest-sub'),
+      byId('anyembed'),
       byId('vidsrc-to'),
       byId('autoembed'),
       byId('vidsrc-me'),
@@ -105,6 +117,7 @@ export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
   }
 
   return [
+    byId('anyembed'),
     byId('vidsrc-to'),
     byId('autoembed'),
     byId('vidsrc-me'),
