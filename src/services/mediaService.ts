@@ -295,7 +295,7 @@ const CATALOG_DATA: MediaItem[] = [
 
   {
     id: 'supah-ninjas',
-    tmdbId: '37812',
+    tmdbId: '35299',
     imdbId: 'tt1695277',
     title: 'Supah Ninjas',
     kind: 'Series',
@@ -312,7 +312,7 @@ const CATALOG_DATA: MediaItem[] = [
 
   {
     id: 'total-drama-island',
-    tmdbId: '4559',
+    tmdbId: '6618',
     imdbId: 'tt1174601',
     title: 'Total Drama Island',
     kind: 'Series',
@@ -328,7 +328,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'american-dragon-jake-long',
-    tmdbId: '2025',
+    tmdbId: '346',
     imdbId: 'tt0429305',
     title: 'American Dragon: Jake Long',
     kind: 'Series',
@@ -344,7 +344,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'penguins-of-madagascar',
-    tmdbId: '15858',
+    tmdbId: '7869',
     imdbId: 'tt1300977',
     title: 'The Penguins of Madagascar',
     kind: 'Series',
@@ -584,7 +584,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'the-big-bang-theory',
-    tmdbId: '1416',
+    tmdbId: '1418',
     imdbId: 'tt0898266',
     title: 'The Big Bang Theory',
     kind: 'Series',
@@ -632,7 +632,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'fresh-prince-of-bel-air',
-    tmdbId: '1842',
+    tmdbId: '1892',
     imdbId: 'tt0098800',
     title: 'The Fresh Prince of Bel-Air',
     kind: 'Series',
@@ -648,7 +648,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'that-70s-show',
-    tmdbId: '1709',
+    tmdbId: '52',
     imdbId: 'tt0165598',
     title: 'That 70s Show',
     kind: 'Series',
@@ -755,7 +755,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'star-wars-empire-strikes-back',
-    tmdbId: '1891',
+    tmdbId: '1678283',
     imdbId: 'tt0080684',
     title: 'Star Wars: The Empire Strikes Back',
     kind: 'Movie',
@@ -898,7 +898,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'overlord-anime',
-    tmdbId: '63700',
+    tmdbId: '64196',
     imdbId: 'tt4808506',
     title: 'Overlord',
     kind: 'Anime',
@@ -946,7 +946,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'eminence-in-shadow-anime',
-    tmdbId: '153928',
+    tmdbId: '119495',
     imdbId: 'tt14124976',
     title: 'The Eminence in Shadow',
     kind: 'Anime',
@@ -962,7 +962,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'classroom-of-the-elite-anime',
-    tmdbId: '72477',
+    tmdbId: '72517',
     imdbId: 'tt7146522',
     title: 'Classroom of the Elite',
     kind: 'Anime',
@@ -979,7 +979,7 @@ const CATALOG_DATA: MediaItem[] = [
 
   {
     id: 'the-odyssey-2026',
-    tmdbId: '1115822',
+    tmdbId: '1368337',
     imdbId: 'tt28014565',
     title: 'The Odyssey (2026)',
     kind: 'Movie',
@@ -1005,7 +1005,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'dragons-race-to-the-edge-featured',
-    tmdbId: '63704',
+    tmdbId: '78173',
     imdbId: 'tt4302672',
     title: 'Dragons: Race to the Edge',
     kind: 'Series',
@@ -1021,7 +1021,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'everybody-hates-chris-featured',
-    tmdbId: '2382',
+    tmdbId: '252',
     imdbId: 'tt0460637',
     title: 'Everybody Hates Chris',
     kind: 'Series',
@@ -1037,7 +1037,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'george-lopez-featured',
-    tmdbId: '2693',
+    tmdbId: '3308',
     imdbId: 'tt0310460',
     title: 'George Lopez',
     kind: 'Series',
@@ -1053,7 +1053,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 're-zero-starting-life-in-another-world',
-    tmdbId: '65943',
+    tmdbId: '65942',
     imdbId: 'tt5606474',
     title: 'Re:ZERO - Starting Life in Another World',
     kind: 'Anime',
@@ -1137,7 +1137,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'demon-slayer-mugen-train-movie',
-    tmdbId: '635302',
+    tmdbId: '85937',
     imdbId: 'tt11032374',
     title: 'Demon Slayer: Mugen Train (English Dub)',
     kind: 'Anime',
@@ -1150,7 +1150,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'suzume-movie',
-    tmdbId: '916224',
+    tmdbId: '260823',
     imdbId: 'tt16428256',
     title: 'Suzume (English Dub)',
     kind: 'Anime',
@@ -1163,7 +1163,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'your-name-movie',
-    tmdbId: '372058',
+    tmdbId: '9860',
     imdbId: 'tt5311514',
     title: 'Your Name (English Dub)',
     kind: 'Anime',
@@ -2134,7 +2134,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'the-bear',
-    tmdbId: '125963',
+    tmdbId: '136315',
     title: 'The Bear',
     kind: 'Series',
     year: 2022,
@@ -2185,7 +2185,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'yellowjackets',
-    tmdbId: '118357',
+    tmdbId: '117488',
     title: 'Yellowjackets',
     kind: 'Series',
     year: 2021,
@@ -2202,7 +2202,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'mayor-of-kingstown',
-    tmdbId: '118357',
+    tmdbId: '97951',
     title: 'Mayor of Kingstown',
     kind: 'Series',
     year: 2021,
@@ -2253,7 +2253,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: '1923',
-    tmdbId: '194766',
+    tmdbId: '157744',
     title: '1923',
     kind: 'Series',
     year: 2022,
@@ -2423,7 +2423,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'mindhunter',
-    tmdbId: '67419',
+    tmdbId: '67744',
     title: 'Mindhunter',
     kind: 'Series',
     year: 2017,
@@ -2665,7 +2665,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'solo-leveling',
-    tmdbId: '205834',
+    tmdbId: '127532',
     imdbId: 'tt21209876',
     title: 'Solo Leveling',
     kind: 'Anime',
@@ -2734,7 +2734,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'one-piece',
-    tmdbId: '37854',
+    tmdbId: '111110',
     title: 'One Piece',
     kind: 'Anime',
     year: 1999,
@@ -2836,7 +2836,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'hunter-x-hunter',
-    tmdbId: '46298',
+    tmdbId: '45952',
     title: 'Hunter x Hunter',
     kind: 'Anime',
     year: 2011,
@@ -2921,7 +2921,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'cowboy-bebop',
-    tmdbId: '12673',
+    tmdbId: '30991',
     title: 'Cowboy Bebop',
     kind: 'Anime',
     year: 1998,
@@ -2938,7 +2938,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'vinland-saga',
-    tmdbId: '83095',
+    tmdbId: '88803',
     title: 'Vinland Saga',
     kind: 'Anime',
     year: 2019,
@@ -2972,7 +2972,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'code-geass',
-    tmdbId: '31575',
+    tmdbId: '31724',
     title: 'Code Geass',
     kind: 'Anime',
     year: 2006,
@@ -3057,7 +3057,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'blue-lock',
-    tmdbId: '132712',
+    tmdbId: '131041',
     title: 'Blue Lock',
     kind: 'Anime',
     year: 2022,
@@ -3091,7 +3091,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'steins-gate',
-    tmdbId: '42562',
+    tmdbId: '42509',
     title: 'Steins;Gate',
     kind: 'Anime',
     year: 2011,
