@@ -1,26 +1,20 @@
 import { MediaItem, StreamServer, Season, Episode } from '../types/media';
 
+const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
+  's1e1': 'https://ia600407.us.archive.org/24/items/nicktoons-airings-2014-2018/Nicktoons%20Airing%20Supah%20Ninjas%20June%208%2C%202014%20at%20402am%20%28SD%20X2%20Version%29%20%28RECREATION%29.mp4',
+};
+
 export const STREAM_SERVERS: StreamServer[] = [
   {
-    id: 'vidsrc-to',
-    name: 'VidSrc.to (Ultra HD)',
+    id: 'supah-direct-vault',
+    name: 'Internet Archive Direct HD (Zero Ads)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '35299';
-      if (item.kind === 'Movie') {
-        return `https://vidsrc.to/embed/movie/${tmdb}`;
+      const key = `s${season}e${episode}`;
+      if (item.id === 'supah-ninjas' && SUPAH_NINJAS_DIRECT_VAULT[key]) {
+        return SUPAH_NINJAS_DIRECT_VAULT[key];
       }
-      return `https://vidsrc.to/embed/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
-    id: 'vidsrc-pm',
-    name: 'VidSrc.pm (Primary Vault)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '35299';
-      if (item.kind === 'Movie') {
-        return `https://vidsrc.pm/embed/movie/${tmdb}`;
-      }
-      return `https://vidsrc.pm/embed/tv/${tmdb}/${season}/${episode}`;
+      const imdb = item.imdbId || 'tt1615925';
+      return `https://vidsrc.me/embed/tv?imdb=${imdb}&season=${season}&episode=${episode}`;
     },
   },
   {
@@ -32,6 +26,17 @@ export const STREAM_SERVERS: StreamServer[] = [
         return `https://vidsrc.me/embed/movie?imdb=${imdb}`;
       }
       return `https://vidsrc.me/embed/tv?imdb=${imdb}&season=${season}&episode=${episode}`;
+    },
+  },
+  {
+    id: 'vidsrc-pm',
+    name: 'VidSrc.pm (Primary Vault)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '35299';
+      if (item.kind === 'Movie') {
+        return `https://vidsrc.pm/embed/movie/${tmdb}`;
+      }
+      return `https://vidsrc.pm/embed/tv/${tmdb}/${season}/${episode}`;
     },
   },
   {
@@ -70,21 +75,28 @@ export const STREAM_SERVERS: StreamServer[] = [
 export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
 
+  if (item.id === 'supah-ninjas') {
+    return [
+      byId('supah-direct-vault'),
+      byId('vidsrc-me-imdb'),
+      byId('vidsrc-pm'),
+      byId('vidnest')
+    ].filter(Boolean) as StreamServer[];
+  }
+
   if (item.kind === 'Anime' && item.anilistSeasonIds?.[season]) {
     return [
       byId('vidnest-dub'),
       byId('vidnest-sub'),
-      byId('vidsrc-to'),
-      byId('vidsrc-pm'),
       byId('vidsrc-me-imdb'),
+      byId('vidsrc-pm'),
       byId('vidnest')
     ].filter(Boolean) as StreamServer[];
   }
 
   return [
-    byId('vidsrc-to'),
-    byId('vidsrc-pm'),
     byId('vidsrc-me-imdb'),
+    byId('vidsrc-pm'),
     byId('vidnest')
   ].filter(Boolean) as StreamServer[];
 }
