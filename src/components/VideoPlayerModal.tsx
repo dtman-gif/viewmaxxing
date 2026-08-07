@@ -220,11 +220,16 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
           {embedUrl.endsWith('.mp4') || embedUrl.includes('.archive.org/') || embedUrl.includes('/download/') ? (
             <video
-              key={`${activeServer.id}:${embedUrl}:${reloadNonce}`}
+              key={`${activeServer.id}:${embedUrl}:${reloadNonce}:${seasonNumber}:${episodeNumber}`}
               src={embedUrl}
               controls
               autoPlay
               onCanPlay={() => setIsLoading(false)}
+              onLoadedData={() => setIsLoading(false)}
+              onPlay={() => setIsLoading(false)}
+              onLoadStart={() => {
+                setTimeout(() => setIsLoading(false), 800);
+              }}
               className="w-full h-full object-contain bg-black"
             />
           ) : (
