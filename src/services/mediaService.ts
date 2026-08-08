@@ -72,12 +72,19 @@ export const STREAM_SERVERS: StreamServer[] = [
   },
 ];
 
-export function getServersForItem(item: MediaItem, season = 1): StreamServer[] {
+export function getServersForItem(item: MediaItem, season = 1, episode = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
 
   if (item.id === 'supah-ninjas') {
+    if (season === 1 && episode === 1) {
+      return [
+        byId('supah-direct-vault'),
+        byId('vidsrc-me-imdb'),
+        byId('vidsrc-pm'),
+        byId('vidnest')
+      ].filter(Boolean) as StreamServer[];
+    }
     return [
-      byId('supah-direct-vault'),
       byId('vidsrc-me-imdb'),
       byId('vidsrc-pm'),
       byId('vidnest')

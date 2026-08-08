@@ -21,7 +21,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   onNextEpisode,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const availableServers = getServersForItem(item, seasonNumber);
+  const availableServers = getServersForItem(item, seasonNumber, episodeNumber);
   const [activeServer, setActiveServer] = useState<StreamServer>(availableServers[0]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasTimeout, setHasTimeout] = useState(false);
