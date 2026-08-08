@@ -2,6 +2,14 @@ import { MediaItem, StreamServer, Season, Episode } from '../types/media';
 
 const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
   's1e1': 'https://ia600407.us.archive.org/24/items/nicktoons-airings-2014-2018/Nicktoons%20Airing%20Supah%20Ninjas%20June%208%2C%202014%20at%20402am%20%28SD%20X2%20Version%29%20%28RECREATION%29.mp4',
+  's1e2': 'https://geo.dailymotion.com/player.html?video=xnd42i',
+  's1e3': 'https://geo.dailymotion.com/player.html?video=xo6pqr',
+  's1e4': 'https://geo.dailymotion.com/player.html?video=xn9jh9',
+  's1e22': 'https://geo.dailymotion.com/player.html?video=xndjjs',
+  's1e23': 'https://geo.dailymotion.com/player.html?video=xnq9wo',
+  's1e24': 'https://geo.dailymotion.com/player.html?video=xnsgq9',
+  's1e25': 'https://geo.dailymotion.com/player.html?video=xny7iq',
+  's1e26': 'https://geo.dailymotion.com/player.html?video=xo4aor',
 };
 
 export const STREAM_SERVERS: StreamServer[] = [
@@ -72,19 +80,12 @@ export const STREAM_SERVERS: StreamServer[] = [
   },
 ];
 
-export function getServersForItem(item: MediaItem, season = 1, episode = 1): StreamServer[] {
+export function getServersForItem(item: MediaItem, season = 1, _episode = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
 
   if (item.id === 'supah-ninjas') {
-    if (season === 1 && episode === 1) {
-      return [
-        byId('supah-direct-vault'),
-        byId('vidsrc-me-imdb'),
-        byId('vidsrc-pm'),
-        byId('vidnest')
-      ].filter(Boolean) as StreamServer[];
-    }
     return [
+      byId('supah-direct-vault'),
       byId('vidsrc-me-imdb'),
       byId('vidsrc-pm'),
       byId('vidnest')
