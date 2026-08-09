@@ -37,6 +37,13 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
             />
             {/* Gradient Overlay for real posters */}
             <div className="absolute inset-0 bg-gradient-to-t from-bg via-transparent to-black/30 opacity-60 group-hover:opacity-80 transition-opacity" />
+            
+            {/* Offline / Lost Media Badge */}
+            {item.status === 'offline' && (
+              <div className="absolute top-2 right-2 bg-red-600/90 text-white text-[10px] font-bold px-2 py-1 rounded shadow border border-red-400 z-20">
+                SERVERS DOWN
+              </div>
+            )}
           </>
         ) : (
           /* Vibrant Fallback Poster Art when image URL fails or is blocked */

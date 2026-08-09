@@ -88,8 +88,13 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 )}
               </div>
 
-              <h1 className="font-display font-extrabold text-3xl md:text-4xl text-white">
+              <h1 className="font-display font-extrabold text-3xl md:text-4xl text-white flex items-center gap-3">
                 {item.title}
+                {item.status === 'offline' && (
+                  <span className="bg-red-600/90 text-white text-xs font-bold px-2 py-1 rounded border border-red-400 whitespace-nowrap">
+                    SERVERS DOWN
+                  </span>
+                )}
               </h1>
 
               <div className="flex flex-wrap gap-1.5">

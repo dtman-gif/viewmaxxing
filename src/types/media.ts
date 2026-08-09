@@ -37,6 +37,7 @@ export interface MediaItem {
   /** AniList IDs keyed by season for anime providers with explicit audio tracks. */
   anilistSeasonIds?: Record<number, string>;
   featured?: boolean;
+  status?: 'offline';
 }
 
 export interface StreamServer {
