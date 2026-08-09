@@ -281,23 +281,6 @@ const CATALOG_DATA: MediaItem[] = [
   },
 
   {
-    id: 'supah-ninjas',
-    tmdbId: '35299',
-    imdbId: 'tt1695277',
-    title: 'Supah Ninjas',
-    kind: 'Series',
-    year: 2011,
-    rating: 7.5,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/26/65998.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/uAa1yYAMOfA9x55vf9erPzMyiiW.jpg',
-    synopsis: 'High school student Mike Fukanaga discovers he comes from a long line of ninjas and forms a secret crime-fighting team with his best friend Owen and crush Amanda.',
-    genres: ['Action', 'Comedy', 'Series'],
-    seasonsCount: 2,
-    episodesCount: 39,
-    seasons: generateSeasons('Supah Ninjas', []),
-  },
-
-  {
     id: 'total-drama-island',
     tmdbId: '6618',
     imdbId: 'tt1174601',
@@ -313,22 +296,7 @@ const CATALOG_DATA: MediaItem[] = [
     episodesCount: 132,
     seasons: generateSeasons('Total Drama Island', []),
   },
-  {
-    id: 'american-dragon-jake-long',
-    tmdbId: '346',
-    imdbId: 'tt0429305',
-    title: 'American Dragon: Jake Long',
-    kind: 'Series',
-    year: 2005,
-    rating: 7.8,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/34/85668.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/uAa1yYAMOfA9x55vf9erPzMyiiW.jpg',
-    synopsis: 'A Chinese-American teenager in New York City balances normal high school life with his secret duty as the Magical Protector of the World.',
-    genres: ['Animation', 'Action', 'Adventure', 'Series'],
-    seasonsCount: 2,
-    episodesCount: 52,
-    seasons: generateSeasons('American Dragon: Jake Long', []),
-  },
+
   {
     id: 'penguins-of-madagascar',
     tmdbId: '7869',
