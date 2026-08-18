@@ -29,6 +29,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTheater, setIsTheater] = useState(false);
   const [clickShieldActive, setClickShieldActive] = useState(true);
+  const shieldDropTimeRef = useRef<number>(0);
+  const popupCountRef = useRef<number>(0);
 
   const isSeries = item.kind !== 'Movie' && !!(item.seasons && item.seasons.length > 0);
   const currentSeason = isSeries ? item.seasons?.find(s => s.seasonNumber === seasonNumber) : undefined;
@@ -62,28 +64,50 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     };
   }, []);
 
-  // Enhanced Anti-Ad Guard: Override window.open to instantly close any popups,
-  // block _blank anchors, and refocus the main window if focus is stolen.
+  // Anti-Ad Guard: Detect popups via visibility change and re-arm the click shield.
+  // Also override window.open in the parent context and block _blank anchors.
   useEffect(() => {
     const originalOpen = window.open;
     window.open = function(...args: Parameters<typeof window.open>) {
-      console.warn('[Anti-Ad Guard] Blocked popup attempt:', args[0]);
-      // If a popup somehow gets created, close it immediately
+      // If a popup somehow gets created in parent context, close it immediately
       const popup = originalOpen.apply(window, args);
       if (popup) {
-        try { popup.close(); } catch (_) { /* cross-origin, ignore */ }
+        try { popup.close(); } catch (_) { /* cross-origin */ }
       }
       return null;
     };
 
-    // If the iframe steals focus (ad redirect), yank it back
-    const handleBlur = () => {
-      setTimeout(() => {
-        window.focus();
-      }, 0);
+    // Detect when a popup steals focus/visibility. If it happens shortly after
+    // we dropped the click shield, re-arm the shield and refocus.
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        const elapsed = Date.now() - shieldDropTimeRef.current;
+        // If visibility was lost within 3s of dropping the shield, it's a popup
+        if (elapsed < 3000) {
+          popupCountRef.current += 1;
+          setClickShieldActive(true);
+          // Refocus our window when it becomes visible again
+          const refocus = () => {
+            if (!document.hidden) {
+              window.focus();
+              document.removeEventListener('visibilitychange', refocus);
+            }
+          };
+          document.addEventListener('visibilitychange', refocus);
+        }
+      }
     };
 
-    // Block any _blank anchor clicks in the parent document
+    // Backup: if window blurs (focus stolen), yank it back
+    const handleBlur = () => {
+      const elapsed = Date.now() - shieldDropTimeRef.current;
+      if (elapsed < 3000) {
+        setTimeout(() => window.focus(), 50);
+        setClickShieldActive(true);
+      }
+    };
+
+    // Block _blank anchors in parent document
     const handleClickCapture = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (target) {
@@ -95,23 +119,15 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       }
     };
 
-    // Block beforeunload navigation attempts from ads
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      // Only block if it looks like an ad redirect (not user-initiated)
-      if (document.activeElement?.tagName === 'IFRAME') {
-        e.preventDefault();
-      }
-    };
-
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('blur', handleBlur);
     document.addEventListener('click', handleClickCapture, true);
-    window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
       window.open = originalOpen;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleBlur);
       document.removeEventListener('click', handleClickCapture, true);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, []);
 
@@ -144,8 +160,10 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setReloadNonce(value => value + 1);
   };
 
-  // Click shield handler: absorb the first click (the ad trigger), then disappear
+  // Click shield handler: drop the shield and record the timestamp.
+  // If a popup opens (detected via visibilitychange/blur above), the shield re-arms.
   const handleShieldClick = useCallback(() => {
+    shieldDropTimeRef.current = Date.now();
     setClickShieldActive(false);
   }, []);
 
@@ -271,13 +289,17 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
                 referrerPolicy="origin"
               />
-              {/* Click shield: absorbs the first click (ad trigger), then disappears */}
+              {/* Click shield: absorbs clicks that would trigger ad popups */}
               {clickShieldActive && !isLoading && (
                 <div
                   onClick={handleShieldClick}
-                  className="absolute inset-0 z-10 cursor-pointer"
+                  className="absolute inset-0 z-10 flex items-center justify-center cursor-pointer"
                   style={{ background: 'transparent' }}
-                />
+                >
+                  <div className="px-5 py-3 rounded-2xl bg-black/70 backdrop-blur-md border border-white/10 text-white text-sm font-display pointer-events-none select-none animate-pulse">
+                    ▶ Click to Play
+                  </div>
+                </div>
               )}
             </>
           )}
