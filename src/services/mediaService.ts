@@ -4458,23 +4458,148 @@ export const CATALOG: MediaItem[] = CATALOG_DATA.map(item => {
   };
 });
 
-export function getFeaturedItems(): MediaItem[] {
-  // Dynamically rotates through top popular Movies, Hit TV Series (including Snowfall), and Top Anime
-  const featuredIds = [
-    'snowfall', // Top Hit TV Series & Diggy's Favorite
-    'dune-part-two', // Top Blockbuster Movie
-    'solo-leveling', // Top Hit Anime
-    'breaking-bad', // Hit TV Series
-    'oppenheimer', // Blockbuster Movie
-    'eminence-in-shadow-anime', // Top Anime
-    'arcane', // Hit TV Series
-    'spider-man-across-the-spider-verse', // Blockbuster Movie
-    'the-boys', // Hit TV Series
-    'attack-on-titan', // Top Anime
-    'stranger-things', // Hit TV Series
-    'demon-slayer', // Top Anime
-    'interstellar', // Blockbuster Movie
-  ];
+export const POPULAR_WEIGHTS: Record<string, number> = {
+  'deadpool-and-wolverine-2024': 1000,
+  'dune-part-two': 995,
+  'solo-leveling': 990,
+  'snowfall': 985,
+  'breaking-bad': 980,
+  'eminence-in-shadow-anime': 975,
+  'the-boys': 970,
+  'oppenheimer': 965,
+  'stranger-things': 960,
+  'attack-on-titan': 955,
+  'spider-man-across-the-spider-verse': 950,
+  'interstellar': 945,
+  'demon-slayer': 940,
+  'avengers-endgame-2019': 935,
+  'avengers-infinity-war-2018': 930,
+  're-zero': 925,
+  'the-dark-knight': 920,
+  'superbad-2007': 915,
+  'the-hangover-2009': 910,
+  'inception': 905,
+  'teen-titans': 900,
+  'avatar-the-last-airbender': 895,
+  'squid-game': 890,
+  'naruto-shippuden': 885,
+  'naruto-original': 880,
+  'jujutsu-kaisen-0-movie': 875,
+  'solo-leveling-s2': 870,
+  'black-clover-series': 865,
+  'blue-lock': 860,
+  'classroom-of-the-elite-anime': 855,
+  'death-note': 850,
+  'hunter-x-hunter': 845,
+  'deadpool-2016': 840,
+  'the-last-of-us': 835,
+  'house-of-the-dragon': 830,
+  'game-of-thrones': 825,
+  'fight-club': 820,
+  'pulp-fiction': 815,
+  'spider-man-no-way-home-2021': 810,
+  'iron-man-2008': 805,
+  'the-sopranos': 800,
+  'succesion': 795,
+  'fresh-prince-of-bel-air': 790,
+  'malcolm-in-the-middle': 785,
+  'gravity-falls': 780,
+  'adventure-time': 775,
+  'regular-show': 770,
+  'ed-edd-n-eddy': 765,
+  'kick-buttowski': 760,
+  'drake-and-josh': 755,
+  'icarly-original': 750,
+  'zoey-101-original': 745,
+  'neds-declassified': 740,
+  'big-time-rush': 735,
+  'kim-possible': 730,
+  'penguins-of-madagascar': 725,
+  'american-dragon-jake-long': 720,
+  'my-name-is-earl': 715,
+  'the-flash-series': 710,
+  'punisher': 705,
+  'arrow-series': 700,
+  'how-i-met-your-mother': 695,
+  'george-lopez-featured': 690,
+  'everybody-hates-chris-featured': 685,
+  'dragons-race-to-the-edge-featured': 680,
+};
+
+export function getPopularityScore(item: MediaItem): number {
+  if (POPULAR_WEIGHTS[item.id]) {
+    return POPULAR_WEIGHTS[item.id];
+  }
+  const ratingScore = (item.rating || 7.0) * 50;
+  const recencyBonus = item.year >= 2023 ? 120 : item.year >= 2018 ? 80 : item.year >= 2008 ? 50 : 20;
+  const mcuBonus = item.genres?.some(g => g.toLowerCase().includes('mcu') || g.toLowerCase().includes('marvel')) ? 60 : 0;
+  const favBonus = item.genres?.some(g => g.includes("Favorites")) ? 40 : 0;
+  return ratingScore + recencyBonus + mcuBonus + favBonus;
+}
+
+export function getFeaturedItems(category: string = 'All'): MediaItem[] {
+  let featuredIds: string[];
+
+  if (category === 'Movies') {
+    featuredIds = [
+      'deadpool-and-wolverine-2024',
+      'dune-part-two',
+      'oppenheimer',
+      'spider-man-across-the-spider-verse',
+      'interstellar',
+      'avengers-endgame-2019',
+      'avengers-infinity-war-2018',
+      'the-dark-knight',
+      'superbad-2007',
+      'inception',
+    ];
+  } else if (category === 'TV Shows') {
+    featuredIds = [
+      'snowfall',
+      'breaking-bad',
+      'the-boys',
+      'stranger-things',
+      'squid-game',
+      'teen-titans',
+      'avatar-the-last-airbender',
+      'the-last-of-us',
+      'house-of-the-dragon',
+      'game-of-thrones',
+    ];
+  } else if (category === 'Anime') {
+    featuredIds = [
+      'solo-leveling',
+      'eminence-in-shadow-anime',
+      'attack-on-titan',
+      'demon-slayer',
+      're-zero',
+      'black-clover-series',
+      'blue-lock',
+      'classroom-of-the-elite-anime',
+      'naruto-shippuden',
+      'solo-leveling-s2',
+    ];
+  } else {
+    // All / Home
+    featuredIds = [
+      'snowfall',
+      'deadpool-and-wolverine-2024',
+      'solo-leveling',
+      'breaking-bad',
+      'dune-part-two',
+      'eminence-in-shadow-anime',
+      'the-boys',
+      'oppenheimer',
+      'attack-on-titan',
+      'stranger-things',
+      'spider-man-across-the-spider-verse',
+      'interstellar',
+      'demon-slayer',
+      're-zero',
+      'avengers-endgame-2019',
+    ];
+  }
+
   return featuredIds
     .map(id => CATALOG.find(item => item.id === id))
     .filter(Boolean) as MediaItem[];

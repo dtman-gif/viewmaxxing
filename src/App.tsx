@@ -10,6 +10,7 @@ import { MediaItem, Episode, WatchProgress } from './types/media';
 import {
   searchCatalog,
   getFeaturedItems,
+  getPopularityScore,
   getMediaById,
   DIGGYS_FAVORITES_ORDER,
   DIGGYS_ANIME_FAVORITES_ORDER,
@@ -54,8 +55,13 @@ export default function App() {
     }
   }, [history]);
 
-  const featuredItems = getFeaturedItems();
+  const featuredItems = getFeaturedItems(activeCategory);
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
+
+  // Reset featured index when category changes
+  useEffect(() => {
+    setFeaturedIndex(0);
+  }, [activeCategory]);
 
   useEffect(() => {
     if (featuredItems.length <= 1) return;
@@ -153,8 +159,10 @@ export default function App() {
       return (b.rating || 0) - (a.rating || 0);
     } else if (sortBy === 'title') {
       return a.title.localeCompare(b.title);
+    } else if (sortBy === 'popular') {
+      return getPopularityScore(b) - getPopularityScore(a);
     }
-    return 0;
+    return getPopularityScore(b) - getPopularityScore(a);
   });
 
   // Play Media Trigger
@@ -251,7 +259,7 @@ export default function App() {
         {/* Main Content Area */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-8">
           {/* Featured Hero Banner Carousel */}
-          {!searchQuery && activeCategory === 'All' && currentFeatured && (
+          {!searchQuery && currentFeatured && (
             <div className="relative w-full h-[360px] sm:h-[420px] md:h-[480px] lg:h-[510px] rounded-3xl overflow-hidden glass-panel border border-white/[0.12] shadow-2xl group transition-all duration-500 bg-[#07040e]">
               <img
                 src={currentFeatured.backdrop || currentFeatured.poster}
