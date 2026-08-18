@@ -192,10 +192,10 @@ export function getServersForItem(item: MediaItem, season = 1, _episode = 1): St
   if (item.kind === 'Anime') {
     if (item.anilistSeasonIds?.[season] || item.anilistSeasonIds?.[1]) {
       return [
-        byId('vidnest-dub'),
-        byId('vidnest-sub'),
         byId('vidlink'),
         byId('vidsrc-pm'),
+        byId('vidnest-dub'),
+        byId('vidnest-sub'),
         byId('vidnest'),
         byId('2embed-cc'),
         byId('multiembed'),

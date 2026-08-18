@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { MediaItem, StreamServer } from '../types/media';
 import { getServersForItem } from '../services/mediaService';
 
@@ -28,9 +28,6 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTheater, setIsTheater] = useState(false);
-  const [clickShieldActive, setClickShieldActive] = useState(true);
-  const shieldDropTimeRef = useRef<number>(0);
-  const popupCountRef = useRef<number>(0);
 
   const isSeries = item.kind !== 'Movie' && !!(item.seasons && item.seasons.length > 0);
   const currentSeason = isSeries ? item.seasons?.find(s => s.seasonNumber === seasonNumber) : undefined;
@@ -41,7 +38,6 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setActiveServer(availableServers[0]);
     setIsLoading(true);
     setHasTimeout(false);
-    setClickShieldActive(true);
   }, [item.id, seasonNumber, episodeNumber]);
 
   useEffect(() => {
@@ -64,12 +60,11 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     };
   }, []);
 
-  // Anti-Ad Guard: Detect popups via visibility change and re-arm the click shield.
-  // Also override window.open in the parent context and block _blank anchors.
+  // Popup Guard: intercept window.open and trap focus theft
   useEffect(() => {
     const originalOpen = window.open;
     window.open = function(...args: Parameters<typeof window.open>) {
-      // If a popup somehow gets created in parent context, close it immediately
+      console.warn('[AdGuard] Blocked popup window.open attempt:', args[0]);
       const popup = originalOpen.apply(window, args);
       if (popup) {
         try { popup.close(); } catch (_) { /* cross-origin */ }
@@ -77,37 +72,12 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       return null;
     };
 
-    // Detect when a popup steals focus/visibility. If it happens shortly after
-    // we dropped the click shield, re-arm the shield and refocus.
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        const elapsed = Date.now() - shieldDropTimeRef.current;
-        // If visibility was lost within 3s of dropping the shield, it's a popup
-        if (elapsed < 3000) {
-          popupCountRef.current += 1;
-          setClickShieldActive(true);
-          // Refocus our window when it becomes visible again
-          const refocus = () => {
-            if (!document.hidden) {
-              window.focus();
-              document.removeEventListener('visibilitychange', refocus);
-            }
-          };
-          document.addEventListener('visibilitychange', refocus);
-        }
-      }
-    };
-
-    // Backup: if window blurs (focus stolen), yank it back
     const handleBlur = () => {
-      const elapsed = Date.now() - shieldDropTimeRef.current;
-      if (elapsed < 3000) {
-        setTimeout(() => window.focus(), 50);
-        setClickShieldActive(true);
-      }
+      setTimeout(() => {
+        window.focus();
+      }, 50);
     };
 
-    // Block _blank anchors in parent document
     const handleClickCapture = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (target) {
@@ -119,13 +89,11 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('blur', handleBlur);
     document.addEventListener('click', handleClickCapture, true);
 
     return () => {
       window.open = originalOpen;
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleBlur);
       document.removeEventListener('click', handleClickCapture, true);
     };
@@ -150,22 +118,13 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setActiveServer(availableServers[nextIndex]);
     setIsLoading(true);
     setHasTimeout(false);
-    setClickShieldActive(true);
   };
 
   const handleReconnect = () => {
     setIsLoading(true);
     setHasTimeout(false);
-    setClickShieldActive(true);
     setReloadNonce(value => value + 1);
   };
-
-  // Click shield handler: drop the shield and record the timestamp.
-  // If a popup opens (detected via visibilitychange/blur above), the shield re-arms.
-  const handleShieldClick = useCallback(() => {
-    shieldDropTimeRef.current = Date.now();
-    setClickShieldActive(false);
-  }, []);
 
   const embedUrl = activeServer.getEmbedUrl(item, seasonNumber, episodeNumber);
 
@@ -277,31 +236,17 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               className="w-full h-full object-contain bg-black"
             />
           ) : (
-            <>
-              <iframe
-                key={`${activeServer.id}:${embedUrl}:${reloadNonce}`}
-                src={embedUrl}
-                title={`${item.title} Player`}
-                onLoad={() => setIsLoading(false)}
-                loading="eager"
-                className="w-full h-full border-0"
-                allowFullScreen
-                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                referrerPolicy="origin"
-              />
-              {/* Click shield: absorbs clicks that would trigger ad popups */}
-              {clickShieldActive && !isLoading && (
-                <div
-                  onClick={handleShieldClick}
-                  className="absolute inset-0 z-10 flex items-center justify-center cursor-pointer"
-                  style={{ background: 'transparent' }}
-                >
-                  <div className="px-5 py-3 rounded-2xl bg-black/70 backdrop-blur-md border border-white/10 text-white text-sm font-display pointer-events-none select-none animate-pulse">
-                    ▶ Click to Play
-                  </div>
-                </div>
-              )}
-            </>
+            <iframe
+              key={`${activeServer.id}:${embedUrl}:${reloadNonce}`}
+              src={embedUrl}
+              title={`${item.title} Player`}
+              onLoad={() => setIsLoading(false)}
+              loading="eager"
+              className="w-full h-full border-0"
+              allowFullScreen
+              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+              referrerPolicy="origin"
+            />
           )}
 
           {/* Fullscreen Overlay Controls */}
