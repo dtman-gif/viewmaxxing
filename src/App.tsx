@@ -94,6 +94,15 @@ export default function App() {
   // Filtered and Sorted media items
   let mediaItems = searchCatalog(searchQuery, activeCategory);
 
+  // Enforce strict category boundary
+  if (activeCategory === 'Movies') {
+    mediaItems = mediaItems.filter(item => item.kind === 'Movie');
+  } else if (activeCategory === 'TV Shows') {
+    mediaItems = mediaItems.filter(item => item.kind === 'Series');
+  } else if (activeCategory === 'Anime') {
+    mediaItems = mediaItems.filter(item => item.kind === 'Anime');
+  }
+
   const getActiveFavoritesOrder = () => {
     if (activeCategory === 'Anime') return DIGGYS_ANIME_FAVORITES_ORDER;
     if (activeCategory === 'TV Shows') return DIGGYS_TV_FAVORITES_ORDER;
