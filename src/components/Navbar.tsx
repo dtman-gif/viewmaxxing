@@ -28,10 +28,14 @@ export const Navbar: React.FC<NavbarProps> = ({
     <header className="sticky top-0 z-40 flex items-center justify-between px-4 sm:px-6 py-3.5 glass-nav border-b border-white/[0.08]">
       {/* Brand Logo */}
       <div className="flex items-center space-x-3.5">
-        <div className="relative group cursor-pointer">
-          <div className="absolute -inset-0.5 bg-gradient-to-r from-magenta to-cyan rounded-xl blur opacity-60 group-hover:opacity-100 transition duration-300" />
-          <div className="relative flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-magenta via-fuchsia-600 to-cyan-500 shadow-md">
-            <span className="font-extrabold text-xl text-black tracking-tighter">V</span>
+        <div className="relative group cursor-pointer flex items-center">
+          <div className="absolute -inset-1 bg-gradient-to-r from-magenta to-cyan rounded-2xl blur-sm opacity-50 group-hover:opacity-100 transition duration-300" />
+          <div className="relative flex items-center justify-center w-11 h-11 rounded-2xl bg-black/40 border border-white/15 p-1 backdrop-blur-md shadow-xl overflow-hidden group-hover:scale-105 transition-transform duration-200">
+            <img
+              src="/viewmaxxing-icon.png"
+              alt="viewmaxxing logo"
+              className="w-full h-full object-contain filter drop-shadow"
+            />
           </div>
         </div>
         <div>
