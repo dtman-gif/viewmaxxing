@@ -4010,6 +4010,33 @@ const CATALOG_DATA: MediaItem[] = [
 ];
 
 const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
+  'eminence-in-shadow-anime': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx130298-YMdcKHytpWNH.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/130298-9yxFlFvKMwRk.jpg' },
+  'naruto-original': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20-dE6UHbFFg1A5.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/20-HHxhPj5JD13a.jpg' },
+  'naruto-shippuden': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1735-kGfVm0YqCPcu.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/1735.jpg' },
+  'solo-leveling': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx151807-it355ZgzquUd.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/151807-37yfQA3ym8PA.jpg' },
+  'solo-leveling-s2': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx176496-9BDMjAZGEbq4.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/176496-5oY4k2NRqlYs.jpg' },
+  'black-clover-series': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx97940-fyh8o7gNbha0.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/97940-1URQdQ4U1a0b.jpg' },
+  'blue-lock': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx137822-U8naszP96vzC.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/137822-oevspckMGLuY.jpg' },
+  'kaiju-no-8': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx153288-25FBfFJzEQ5O.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/153288-JNsWuMPMAuJL.jpg' },
+  'psycho-pass': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx13601-i42VFuHpqEOJ.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/13601-YrCmS1oY4uBZ.jpg' },
+  'seven-deadly-sins': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20789-Ma5ouSYPkru9.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/20789-qwG9GcxIrmVE.jpg' },
+  're-zero': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21355-wRVUrGxpvIQQ.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21355-f9SjOfEJMk5P.jpg' },
+  'hunter-x-hunter': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx11061-y5gsT1hoHuHw.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/11061-8WkkTZ6duKpq.jpg' },
+  'death-note': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1535-kUgkcrfOrkUM.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/1535.jpg' },
+  '91-days': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21711-EQN4sCIXRhKf.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21711-iJuWzyf6U50p.jpg' },
+  'chivalry-of-a-failed-knight': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/nx21092-1NML6TdngmBq.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/n21092-WTe5Lx5sLQy1.jpg' },
+  'rising-of-the-shield-hero': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx99263-LcazQwdlWzMy.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/99263-IwkmdCTsDY1t.jpg' },
+  'gachiakuta': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx178025-cWJKEsZynkil.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/178025-WvcXi1J2SGRa.jpg' },
+  'classroom-of-the-elite-anime': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx98659-WNyPLIZDpGGY.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/98659-u46B5RCNl9il.jpg' },
+  'akame-ga-kill': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20613-HXHpec4bemk5.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/20613-CoEQF4qKiWDX.jpg' },
+  'demon-slayer': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101922-WBsBl0ClmgYL.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/101922-33MtJGsUSxga.jpg' },
+  'attack-on-titan': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx16498-buvcRTBx4NSm.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/16498-8jpFCOcDmneX.jpg' },
+  'vermeil-in-gold': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx146210-ZnIithxFLLHn.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/146210-JtUyWvjL0PMz.jpg' },
+  'mashle-magic-and-muscles': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx151801-XxVf22Le6C8o.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/151801-zBFaJMIJFWfS.jpg' },
+  'soul-eater': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx3588-fSMggQoFSbUI.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/3588-rpnVOMaLD3is.jpg' },
+  'sakamoto-days': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx177709-e5Qx6RlsBgD5.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/177709-yeZ7ciQULJRx.jpg' },
+  'suzume-movie': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx142770-dDaDIRnsv5jN.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/142770-YgESt2HJXlNg.jpg' },
+
   'dune-part-two': { poster: 'https://image.tmdb.org/t/p/w500/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg' },
   'oppenheimer': { poster: 'https://image.tmdb.org/t/p/w500/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg' },
   'deadpool-and-wolverine': { poster: 'https://image.tmdb.org/t/p/w500/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg' },
@@ -4089,29 +4116,15 @@ const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
     tmdbId: '157744',
     poster: 'https://image.tmdb.org/t/p/w500/zgZRJZvZn5cpsWAB0zMUdad3iZd.jpg',
   },
-  'mindhunter': {
-    tmdbId: '67744',
-    poster: 'https://image.tmdb.org/t/p/w500/fbKE87mojpIETWepSbD5Qt741fp.jpg',
-  },
-  'solo-leveling': {
-    tmdbId: '127532',
-    poster: 'https://image.tmdb.org/t/p/w500/geCRueV3ElhRTr0xtJuEWJt6dJ1.jpg',
-    anilistSeasonIds: { 1: '151807', 2: '176496' },
-  },
   'cowboy-bebop': { tmdbId: '30991' },
   'vinland-saga': { tmdbId: '88803' },
   'code-geass': { tmdbId: '31724' },
-  'blue-lock': { tmdbId: '131041' },
   'steins-gate': { tmdbId: '42509' },
   'frieren': { poster: 'https://image.tmdb.org/t/p/w500/dqZENchTd7lp5zht7BdlqM7RBhD.jpg' },
 };
 
 /** Keep the UI metadata derived from the playable season arrays. */
 function inferAniListSeasonIds(poster: string): Record<number, string> | undefined {
-  // AniList CDN posters carry the media ID in both /bx123-... and /b123-...
-  // forms. This lets the catalog keep an explicit English-Dub route for
-  // every anime whose canonical poster came from AniList, without guessing
-  // a provider ID from a title string.
   const match = poster.match(/\/b(?:x)?(\d+)(?:[-./]|$)/);
   return match ? { 1: match[1] } : undefined;
 }
