@@ -438,7 +438,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21355-wRVUrGxpvIQQ.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Subaru Natsuki is transported to a fantasy world where he acquires the ability Return by Death to save those he loves.',
-    genres: ['Animation', 'Action', 'Fantasy', 'Anime', 'English Dub'],
+    genres: ['Animation', 'Action', 'Fantasy', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
     seasonsCount: 3,
     episodesCount: 66,
     seasons: generateSeasons('Re:ZERO - Starting Life in Another World', [
@@ -1108,7 +1108,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://static.tvmaze.com/uploads/images/original_untouched/608/1521906.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Cid Kagenou aims to operate in the shadows, creating a secret organization called Shadow Garden to fight a cult.',
-    genres: ['Animation', 'Action', 'Anime', 'English Dub'],
+    genres: ['Animation', 'Action', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
     seasonsCount: 2,
     episodesCount: 32,
     seasons: generateSeasons('The Eminence in Shadow', []),
@@ -1124,7 +1124,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://static.tvmaze.com/uploads/images/original_untouched/492/1230473.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Kiyotaka Ayanokoji enrolls in the elite Tokyo Metropolitan Advanced Nurturing High School where students have complete freedom.',
-    genres: ['Animation', 'Drama', 'Anime', 'English Dub'],
+    genres: ['Animation', 'Drama', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
     seasonsCount: 3,
     episodesCount: 38,
     seasons: generateSeasons('Classroom of the Elite', []),
@@ -1214,7 +1214,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://static.tvmaze.com/uploads/images/original_untouched/564/1411801.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Asta and Yuno were abandoned at the same church on the same day. Raised together as children, they came to know of the Wizard King.',
-    genres: ['Animation', 'Action', 'Anime', 'English Dub'],
+    genres: ['Animation', 'Action', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
     seasonsCount: 4,
     episodesCount: 170,
     seasons: generateSeasons('Black Clover', []),
@@ -2752,7 +2752,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://static.tvmaze.com/uploads/images/original_untouched/632/1582290.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Watch Attack on Titan in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
+    genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
     seasonsCount: 4,
     episodesCount: 89,
     seasons: generateSeasons('Attack on Titan', [
@@ -2770,7 +2770,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101922-WBsBl0ClmgYL.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Watch Demon Slayer: Kimetsu no Yaiba in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
+    genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
     seasonsCount: 4,
     episodesCount: 55,
     seasons: generateSeasons('Demon Slayer: Kimetsu no Yaiba', [
@@ -2805,7 +2805,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://static.tvmaze.com/uploads/images/original_untouched/497/1244908.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Watch Solo Leveling in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
+    genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
     seasonsCount: 1,
     episodesCount: 12,
     seasons: generateSeasons('Solo Leveling', [
@@ -2822,7 +2822,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20-dE6UHbFFg1A5.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Watch Naruto (Original) in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
+    genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
     seasonsCount: 5,
     episodesCount: 220,
     seasons: generateSeasons('Naruto (Original)', [
@@ -2839,7 +2839,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://static.tvmaze.com/uploads/images/original_untouched/3/9413.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Watch Naruto: Shippuden in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
+    genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
     seasonsCount: 21,
     episodesCount: 500,
     seasons: generateSeasons('Naruto: Shippuden', [
@@ -2958,7 +2958,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://static.tvmaze.com/uploads/images/original_untouched/499/1249019.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Watch Death Note in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
+    genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
     seasonsCount: 1,
     episodesCount: 37,
     seasons: generateSeasons('Death Note', [
@@ -2975,7 +2975,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://static.tvmaze.com/uploads/images/original_untouched/223/559165.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Watch Hunter x Hunter in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
+    genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
     seasonsCount: 6,
     episodesCount: 148,
     seasons: generateSeasons('Hunter x Hunter', [
@@ -3196,7 +3196,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://static.tvmaze.com/uploads/images/original_untouched/425/1064782.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Watch Blue Lock in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
+    genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
     seasonsCount: 2,
     episodesCount: 38,
     seasons: generateSeasons('Blue Lock', [
@@ -3613,7 +3613,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx176496-9BDMjAZGEbq4.png',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Watch Solo Leveling Season 2 in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
+    genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
     seasonsCount: 2,
     episodesCount: 24,
     seasons: generateSeasons('Solo Leveling Season 2', [
@@ -3689,7 +3689,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://static.tvmaze.com/uploads/images/original_untouched/508/1271203.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Watch Kaiju No. 8 in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
+    genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
     seasonsCount: 2,
     episodesCount: 24,
     seasons: generateSeasons('Kaiju No. 8', [

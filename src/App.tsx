@@ -87,8 +87,7 @@ export default function App() {
   if (selectedGenre !== 'All') {
     if (selectedGenre.includes("Diggy's Favorites")) {
       mediaItems = mediaItems.filter(item =>
-        DIGGYS_FAVORITES_ORDER.includes(item.id) ||
-        item.genres.some(g => g.toLowerCase().includes("diggy's favorites"))
+        DIGGYS_FAVORITES_ORDER.includes(item.id)
       );
     } else {
       const g = selectedGenre.toLowerCase();
@@ -96,6 +95,10 @@ export default function App() {
         item.genres.some(genre => genre.toLowerCase().includes(g))
       );
     }
+  } else if (sortBy === 'diggys-favorites') {
+    mediaItems = mediaItems.filter(item =>
+      DIGGYS_FAVORITES_ORDER.includes(item.id)
+    );
   }
 
   mediaItems = [...mediaItems].sort((a, b) => {
