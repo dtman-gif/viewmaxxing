@@ -1314,14 +1314,14 @@ const CATALOG_DATA: MediaItem[] = [
     id: 'dune-part-two',
     tmdbId: '693134',
     imdbId: 'tt15239678',
-    title: 'Dune Part Two',
+    title: 'Dune: Part Two',
     kind: 'Movie',
     year: 2024,
-    rating: 8.5,
-    poster: 'https://image.tmdb.org/t/p/w500/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/xOMo8ScSu2236evRzudxN3m1d63.jpg',
-    synopsis: 'Watch Dune Part Two in Full HD on viewmaxxing.',
-    genres: ['Action', 'Adventure', 'Movie'],
+    rating: 8.6,
+    poster: 'https://image.tmdb.org/t/p/w500/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/8b8R8l88Qje9dn9OE8PY05Nxl1X.jpg',
+    synopsis: 'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.',
+    genres: ['Action', 'Adventure', 'Sci-Fi', 'Movie'],
   },
   {
     id: 'oppenheimer',
@@ -4079,7 +4079,10 @@ const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
   'sakamoto-days': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx177709-e5Qx6RlsBgD5.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/177709-yeZ7ciQULJRx.jpg' },
   'suzume-movie': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx142770-dDaDIRnsv5jN.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/142770-YgESt2HJXlNg.jpg' },
 
-  'dune-part-two': { poster: 'https://image.tmdb.org/t/p/w500/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg' },
+  'dune-part-two': {
+    poster: 'https://image.tmdb.org/t/p/w500/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/8b8R8l88Qje9dn9OE8PY05Nxl1X.jpg',
+  },
   'oppenheimer': { poster: 'https://image.tmdb.org/t/p/w500/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg' },
   'deadpool-and-wolverine': { poster: 'https://image.tmdb.org/t/p/w500/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg' },
   'spider-man-across-the-spider-verse': { poster: 'https://image.tmdb.org/t/p/w500/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg' },
@@ -4191,7 +4194,28 @@ export const CATALOG: MediaItem[] = CATALOG_DATA.map(item => {
 });
 
 export function getFeaturedItems(): MediaItem[] {
-  return CATALOG.filter(item => item.featured || item.id === 'rick-and-morty' || item.id === 'dune-part-two' || item.id === 'attack-on-titan');
+  // Dynamically rotates through top popular Movies, TV Shows, and Anime
+  const featuredIds = [
+    // Top Blockbuster Movie
+    'dune-part-two',
+    // Top Hit TV Show
+    'arcane',
+    // Top Hit Anime
+    'solo-leveling',
+    // Rotating Pool
+    'oppenheimer',
+    'breaking-bad',
+    'eminence-in-shadow-anime',
+    'spider-man-across-the-spider-verse',
+    'the-boys',
+    'attack-on-titan',
+    'interstellar',
+    'stranger-things',
+    'demon-slayer',
+  ];
+  return featuredIds
+    .map(id => CATALOG.find(item => item.id === id))
+    .filter(Boolean) as MediaItem[];
 }
 
 export function searchCatalog(query: string, category: string = 'All'): MediaItem[] {

@@ -252,15 +252,19 @@ export default function App() {
 
               {/* Bottom Details Overlay */}
               <div className="absolute bottom-6 left-6 md:bottom-8 md:left-8 max-w-xl space-y-3 z-10">
-                <div className="flex items-center space-x-2">
-                  <span className="px-2.5 py-0.5 rounded-md bg-magenta text-white text-xs font-bold uppercase tracking-wider shadow-md shadow-magenta/40 animate-pulse">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-md bg-gradient-to-r from-magenta to-purple-600 text-white text-xs font-bold uppercase tracking-wider shadow-md shadow-magenta/40 animate-pulse">
                     Featured 🔥
                   </span>
-                  <span className="text-xs text-gray-300 font-medium">{currentFeatured.kind}</span>
+                  <span className="px-2.5 py-0.5 rounded-md bg-white/10 backdrop-blur-md text-xs font-bold text-white border border-white/20">
+                    {currentFeatured.kind === 'Movie' ? '🎬 Blockbuster Movie' : currentFeatured.kind === 'Anime' ? '⚔️ Top Anime' : '📺 Hit TV Series'}
+                  </span>
+                  <span className="text-xs text-yellow-400 font-bold flex items-center gap-1">
+                    <span>★</span>
+                    <span>{currentFeatured.rating}</span>
+                  </span>
                   <span className="text-xs text-gray-300">•</span>
-                  <span className="text-xs text-yellow-400 font-bold">★ {currentFeatured.rating}</span>
-                  <span className="text-xs text-gray-300">•</span>
-                  <span className="text-xs text-gray-400 font-mono">{currentFeatured.year}</span>
+                  <span className="text-xs text-gray-300 font-mono">{currentFeatured.year}</span>
                 </div>
 
                 <h2 className="font-display font-extrabold text-3xl md:text-5xl text-white tracking-tight drop-shadow-md">
