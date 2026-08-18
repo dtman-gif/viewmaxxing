@@ -408,6 +408,9 @@ export default function App() {
           history={history}
           onClose={() => setIsHistoryOpen(false)}
           onClear={() => setHistory([])}
+          onRemoveItem={(index) => {
+            setHistory(prev => prev.filter((_, idx) => idx !== index));
+          }}
           onResume={h => {
             const media = getMediaById(h.mediaId);
             if (media) {
