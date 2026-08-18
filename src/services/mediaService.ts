@@ -6,34 +6,24 @@ const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
 
 export const STREAM_SERVERS: StreamServer[] = [
   {
-    id: 'supah-direct-vault',
-    name: 'Internet Archive Direct HD (Zero Ads)',
+    id: 'vidlink',
+    name: 'VidLink HD (Ultra Fast CDN)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const key = `s${season}e${episode}`;
-      if (item.id === 'supah-ninjas' && SUPAH_NINJAS_DIRECT_VAULT[key]) {
-        return SUPAH_NINJAS_DIRECT_VAULT[key];
+      const tmdb = item.tmdbId || '2317';
+      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
+      if (isMovie) {
+        return `https://vidlink.pro/movie/${tmdb}`;
       }
-      const tmdb = item.tmdbId || '35299';
-      return `https://vidsrc.to/embed/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
-    id: 'vidsrc-me-imdb',
-    name: 'VidSrc.me (IMDb Direct)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const imdb = item.imdbId || 'tt1615925';
-      if (item.kind === 'Movie') {
-        return `https://vidsrc.me/embed/movie?imdb=${imdb}`;
-      }
-      return `https://vidsrc.me/embed/tv?imdb=${imdb}&season=${season}&episode=${episode}`;
+      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
     },
   },
   {
     id: 'vidsrc-pm',
-    name: 'VidSrc.pm (Primary Vault)',
+    name: 'VidSrc.pm (Primary Cinema Vault)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '35299';
-      if (item.kind === 'Movie') {
+      const tmdb = item.tmdbId || '2317';
+      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
+      if (isMovie) {
         return `https://vidsrc.pm/embed/movie/${tmdb}`;
       }
       return `https://vidsrc.pm/embed/tv/${tmdb}/${season}/${episode}`;
@@ -41,15 +31,53 @@ export const STREAM_SERVERS: StreamServer[] = [
   },
   {
     id: 'vidnest',
-    name: 'VidNest (Fast)',
+    name: 'VidNest (Multi-Source)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      if (item.kind === 'Movie') {
-        return `https://vidnest.fun/movie/${item.tmdbId || '693134'}`;
+      const tmdb = item.tmdbId || '2317';
+      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
+      if (isMovie) {
+        return `https://vidnest.fun/movie/${tmdb}`;
       }
       if (item.kind === 'Anime' && item.anilistSeasonIds?.[season]) {
         return `https://vidnest.fun/anime/${item.anilistSeasonIds[season]}/${episode}/dub`;
       }
-      return `https://vidnest.fun/tv/${item.tmdbId || '60625'}/${season}/${episode}`;
+      return `https://vidnest.fun/tv/${tmdb}/${season}/${episode}`;
+    },
+  },
+  {
+    id: '2embed-cc',
+    name: '2Embed HD (Global Mirror 1)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '2317';
+      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
+      if (isMovie) {
+        return `https://www.2embed.cc/embed/${tmdb}`;
+      }
+      return `https://www.2embed.cc/embedtv/${tmdb}&s=${season}&e=${episode}`;
+    },
+  },
+  {
+    id: '2embed-skin',
+    name: '2Embed Skin (Global Mirror 2)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '2317';
+      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
+      if (isMovie) {
+        return `https://www.2embed.skin/embed/${tmdb}`;
+      }
+      return `https://www.2embed.skin/embedtv/${tmdb}&s=${season}&e=${episode}`;
+    },
+  },
+  {
+    id: 'multiembed',
+    name: 'MultiEmbed Cloud (Stream Failover)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '2317';
+      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
+      if (isMovie) {
+        return `https://multiembed.mov/?video_id=${tmdb}&tmdb=1`;
+      }
+      return `https://multiembed.mov/?video_id=${tmdb}&tmdb=1&s=${season}&e=${episode}`;
     },
   },
   {
@@ -70,6 +98,18 @@ export const STREAM_SERVERS: StreamServer[] = [
       return `https://vidnest.fun/anime/${anilistId}/${episode}/sub`;
     },
   },
+  {
+    id: 'supah-direct-vault',
+    name: 'Internet Archive Direct HD (Zero Ads)',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const key = `s${season}e${episode}`;
+      if (item.id === 'supah-ninjas' && SUPAH_NINJAS_DIRECT_VAULT[key]) {
+        return SUPAH_NINJAS_DIRECT_VAULT[key];
+      }
+      const tmdb = item.tmdbId || '35299';
+      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
+    },
+  },
 ];
 
 export function getServersForItem(item: MediaItem, season = 1, _episode = 1): StreamServer[] {
@@ -78,30 +118,54 @@ export function getServersForItem(item: MediaItem, season = 1, _episode = 1): St
   if (item.id === 'supah-ninjas') {
     return [
       byId('supah-direct-vault'),
-      byId('vidsrc-me-imdb'),
+      byId('vidlink'),
       byId('vidsrc-pm'),
-      byId('vidnest')
+      byId('vidnest'),
+      byId('2embed-cc'),
+      byId('multiembed'),
     ].filter(Boolean) as StreamServer[];
   }
 
-  if (item.kind === 'Anime' && item.anilistSeasonIds?.[season]) {
+  if (item.kind === 'Anime') {
+    if (item.anilistSeasonIds?.[season] || item.anilistSeasonIds?.[1]) {
+      return [
+        byId('vidnest-dub'),
+        byId('vidnest-sub'),
+        byId('vidlink'),
+        byId('vidsrc-pm'),
+        byId('vidnest'),
+        byId('2embed-cc'),
+        byId('multiembed'),
+      ].filter(Boolean) as StreamServer[];
+    }
     return [
-      byId('vidnest-dub'),
-      byId('vidnest-sub'),
-      byId('vidsrc-me-imdb'),
+      byId('vidlink'),
       byId('vidsrc-pm'),
-      byId('vidnest')
+      byId('vidnest'),
+      byId('2embed-cc'),
+      byId('multiembed'),
     ].filter(Boolean) as StreamServer[];
   }
 
   return [
-    byId('vidsrc-me-imdb'),
+    byId('vidlink'),
     byId('vidsrc-pm'),
-    byId('vidnest')
+    byId('vidnest'),
+    byId('2embed-cc'),
+    byId('2embed-skin'),
+    byId('multiembed'),
   ].filter(Boolean) as StreamServer[];
 }
 
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {
+  'The White Lotus': [ { season: 1, epCount: 6 }, { season: 2, epCount: 7 }, { season: 3, epCount: 8 } ],
+  'The Night Of': [ { season: 1, epCount: 8 } ],
+  'Frieren: Beyond Journeys End': [ { season: 1, epCount: 28 } ],
+  'Frieren': [ { season: 1, epCount: 28 } ],
+  'Dragon Ball Daima': [ { season: 1, epCount: 20 } ],
+  'Wind Breaker': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 } ],
+  'Fate/stay night: Unlimited Blade Works': [ { season: 1, epCount: 12 }, { season: 2, epCount: 13 } ],
+
   'My Name Is Earl': [ { season: 1, epCount: 24 }, { season: 2, epCount: 23 }, { season: 3, epCount: 22 }, { season: 4, epCount: 27 } ],
     'Supah Ninjas': [ { season: 1, epCount: 26 }, { season: 2, epCount: 13 } ],
     'The Penguins of Madagascar': [ { season: 1, epCount: 26 }, { season: 2, epCount: 26 }, { season: 3, epCount: 28 } ],
@@ -293,8 +357,7 @@ const CATALOG_DATA: MediaItem[] = [
     genres: ['Action', 'Comedy', 'Series'],
     seasonsCount: 2,
     episodesCount: 39,
-    status: 'offline',
-    seasons: generateSeasons('Supah Ninjas', []),
+        seasons: generateSeasons('Supah Ninjas', []),
   },
   {
     id: 'american-dragon-jake-long',
@@ -310,8 +373,7 @@ const CATALOG_DATA: MediaItem[] = [
     genres: ['Animation', 'Action', 'Adventure', 'Series'],
     seasonsCount: 2,
     episodesCount: 52,
-    status: 'offline',
-    seasons: generateSeasons('American Dragon: Jake Long', []),
+        seasons: generateSeasons('American Dragon: Jake Long', []),
   },
   {
     id: 'total-drama-island',
@@ -3110,191 +3172,9 @@ const CATALOG_DATA: MediaItem[] = [
     seasons: generateSeasons('Black Clover', [
       { season: 1, epCount: 12 }
     ]),
-  }
-];
-
-/**
- * Canonical art and IDs verified against the current TMDb catalog. The raw
- * catalog is intentionally left intact for continuity with the earlier
- * generator scripts; the exported catalog is the corrected runtime view.
- */
-const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
-  'dune-part-two': { poster: 'https://image.tmdb.org/t/p/w500/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg' },
-  'oppenheimer': { poster: 'https://image.tmdb.org/t/p/w500/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg' },
-  'deadpool-and-wolverine': { poster: 'https://image.tmdb.org/t/p/w500/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg' },
-  'spider-man-across-the-spider-verse': { poster: 'https://image.tmdb.org/t/p/w500/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg' },
-  'interstellar': { poster: 'https://image.tmdb.org/t/p/w500/yQvGrMoipbRoddT0ZR8tPoR7NfX.jpg' },
-  'avatar-the-way-of-water': { poster: 'https://image.tmdb.org/t/p/w500/t6HIqrRAclMCA60NsSmeqe9RmNV.jpg' },
-  'gladiator-ii': { poster: 'https://image.tmdb.org/t/p/w500/2cxhvwyEwRlysAmRH4iodkvo0z5.jpg' },
-  'inception': { poster: 'https://image.tmdb.org/t/p/w500/xlaY2zyzMfkhk0HSC5VUwzoZPU1.jpg' },
-  'the-odyssey': {
-    tmdbId: '9687',
-    kind: 'Series',
-    poster: 'https://image.tmdb.org/t/p/w500/wCiQ7XySqnz9X1REtDNZRGLfhpe.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/jmCegdxo0woQ3GpI3IuR7XxSMWN.jpg',
-    genres: ['Adventure', 'Drama', 'Series'],
-    seasons: generateSeasons('The Odyssey', [{ season: 1, epCount: 2 }]),
   },
-  'the-backrooms': {
-    tmdbId: '1720629',
-    imdbId: undefined,
-    title: 'The Backrooms Chaser',
-    poster: 'https://image.tmdb.org/t/p/w500/aHJz8FFmDjzGZwfA9c3WXe5Cnh4.jpg',
-  },
-  'everything-everywhere-all-at-once': { poster: 'https://image.tmdb.org/t/p/w500/u68AjlvlutfEIcpmbYpKcdi09ut.jpg' },
-  'pulp-fiction': { poster: 'https://image.tmdb.org/t/p/w500/vQWk5YBFWF4bZaofAbv0tShwBvQ.jpg' },
-  'avengers-endgame': { poster: 'https://image.tmdb.org/t/p/w500/ulzhLuWrPK07P1YkdWQLZnQh1JL.jpg' },
-  'guardians-of-the-galaxy-vol-3': { poster: 'https://image.tmdb.org/t/p/w500/r2J02Z2OpNTctfOSN1Ydgii51I3.jpg' },
-  'fight-club': { poster: 'https://image.tmdb.org/t/p/w500/jSziioSwPVrOy9Yow3XhWIBDjq1.jpg' },
-  'the-matrix': { poster: 'https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg' },
-  'alien-romulus': { poster: 'https://image.tmdb.org/t/p/w500/b33nnKl1GSFbao4l3fZDDqsMx0F.jpg' },
-  'terrifier-3': { poster: 'https://image.tmdb.org/t/p/w500/ju10W5gl3PPK3b7TjEmVOZap51I.jpg' },
-  'twisters': { poster: 'https://image.tmdb.org/t/p/w500/pjnD08FlMAIXsfOLKQbvmO0f0MD.jpg' },
-  'wicked': { poster: 'https://image.tmdb.org/t/p/w500/xDGbZ0JJ3mYaGKy4Nzd9Kph6M9L.jpg' },
-  'longlegs': {
-    tmdbId: '1226578',
-    poster: 'https://image.tmdb.org/t/p/w500/1EwNyiiNFd863H4e8nWEzutnZD7.jpg',
-  },
-  'joker': { poster: 'https://image.tmdb.org/t/p/w500/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg' },
-  'beetlejuice-beetlejuice': { poster: 'https://image.tmdb.org/t/p/w500/kKgQzkUCnQmeTPkyIwHly2t6ZFI.jpg' },
-  'furiosa-a-mad-max-saga': { poster: 'https://image.tmdb.org/t/p/w500/iADOJ8Zymht2JPMoy3R7xceZprc.jpg' },
-  'godzilla-x-kong-the-new-empire': { poster: 'https://image.tmdb.org/t/p/w500/z1p34vh7dEOnLDmyCrlUVLuoDzd.jpg' },
-  'kingdom-of-the-planet-of-the-apes': { poster: 'https://image.tmdb.org/t/p/w500/gKkl37BQuKTanygYQG1pyYgLVgf.jpg' },
-  'inside-out-2': { poster: 'https://image.tmdb.org/t/p/w500/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg' },
-  'despicable-me-4': { poster: 'https://image.tmdb.org/t/p/w500/wWba3TaojhK7NdycRhoQpsG0FaH.jpg' },
-  'transformers-one': { poster: 'https://image.tmdb.org/t/p/w500/iRCgqpdVE4wyLQvGYU3ZP7pAtUc.jpg' },
-  'civil-war': { poster: 'https://image.tmdb.org/t/p/w500/sh7Rg8Er3tFcN9BpKIPOMvALgZd.jpg' },
-  'the-substance': { poster: 'https://image.tmdb.org/t/p/w500/uYJvxMWMb9W4zIY3cbM50sj3dpC.jpg' },
-  'the-creator': { poster: 'https://image.tmdb.org/t/p/w500/3dSivDtOuyxLDxPH4v2tcNG1fP7.jpg' },
-  'top-gun-maverick': { poster: 'https://image.tmdb.org/t/p/w500/n0YuM4f5lvGAP6MAW2kBIzugXnc.jpg' },
-  'the-shawshank-redemption': { poster: 'https://image.tmdb.org/t/p/w500/9cqNxx0GxF0bflZmeSMuL5tnGzr.jpg' },
-  'forrest-gump': { poster: 'https://image.tmdb.org/t/p/w500/Cw4hIUIAmSYfK9QfaUW5igp9La.jpg' },
-  'goodfellas': { poster: 'https://image.tmdb.org/t/p/w500/9OkCLM73MIU2CrKZbqiT8Ln1wY2.jpg' },
-  'schindlers-list': { poster: 'https://image.tmdb.org/t/p/w500/sF1U4EUQS8YHUYjNl3pMGNIQyr0.jpg' },
-  'star-wars-episode-v-empire-strikes-back': { poster: 'https://image.tmdb.org/t/p/w500/nNAeTmF4CtdSgMDplXTDPOpYzsX.jpg' },
-  'the-lord-of-the-rings-return-of-the-king': { poster: 'https://image.tmdb.org/t/p/w500/rCzpDGLbOoPwLjy3OAm5NUPOTrC.jpg' },
-  'whiplash': { poster: 'https://image.tmdb.org/t/p/w500/7fn624j5lj3xTme2SgiLCeuedmO.jpg' },
-  'saving-private-ryan': { poster: 'https://image.tmdb.org/t/p/w500/uqx37cS8cpHg8U35f9U5IBlrCV3.jpg' },
-  'gladiator': { poster: 'https://image.tmdb.org/t/p/w500/wN2xWp1eIwCKOD0BHTcErTBv1Uq.jpg' },
-  'spider-man-into-the-spider-verse': { poster: 'https://image.tmdb.org/t/p/w500/iiZZdoQBEYBv6id8su7ImL0oCbD.jpg' },
-  'constantine': { poster: 'https://image.tmdb.org/t/p/w500/vPYgvd2MwHlxTamAOjwVQp4qs1W.jpg' },
-  'snowfall': {
-    tmdbId: '71694',
-    poster: 'https://image.tmdb.org/t/p/w500/y7ntzl7msiaS6o7dvDbNG7XFYcR.jpg',
-  },
-  'the-bear': {
-    tmdbId: '136315',
-    poster: 'https://image.tmdb.org/t/p/w500/eKfVzzEazSIjJMrw9ADa2x8ksLz.jpg',
-  },
-  'yellowjackets': {
-    tmdbId: '117488',
-    poster: 'https://image.tmdb.org/t/p/w500/xRnGrn7Z7SC0KIBodocoU1QgDZF.jpg',
-  },
-  'mayor-of-kingstown': {
-    tmdbId: '97951',
-    poster: 'https://image.tmdb.org/t/p/w500/6rWIip9MZELAA0SKii5WqsBDCYW.jpg',
-  },
-  '1923': {
-    tmdbId: '157744',
-    poster: 'https://image.tmdb.org/t/p/w500/zgZRJZvZn5cpsWAB0zMUdad3iZd.jpg',
-  },
-  'mindhunter': {
-    tmdbId: '67744',
-    poster: 'https://image.tmdb.org/t/p/w500/fbKE87mojpIETWepSbD5Qt741fp.jpg',
-  },
-  'solo-leveling': {
-    tmdbId: '127532',
-    poster: 'https://image.tmdb.org/t/p/w500/geCRueV3ElhRTr0xtJuEWJt6dJ1.jpg',
-    anilistSeasonIds: { 1: '151807', 2: '176496' },
-  },
-  'cowboy-bebop': { tmdbId: '30991' },
-  'vinland-saga': { tmdbId: '88803' },
-  'code-geass': { tmdbId: '31724' },
-  'blue-lock': { tmdbId: '131041' },
-  'steins-gate': { tmdbId: '42509' },
-  'frieren': { poster: 'https://image.tmdb.org/t/p/w500/dqZENchTd7lp5zht7BdlqM7RBhD.jpg' },
-};
 
-/** Keep the UI metadata derived from the playable season arrays. */
-function inferAniListSeasonIds(poster: string): Record<number, string> | undefined {
-  // AniList CDN posters carry the media ID in both /bx123-... and /b123-...
-  // forms. This lets the catalog keep an explicit English-Dub route for
-  // every anime whose canonical poster came from AniList, without guessing
-  // a provider ID from a title string.
-  const match = poster.match(/\/b(?:x)?(\d+)(?:[-./]|$)/);
-  return match ? { 1: match[1] } : undefined;
-}
-
-export const CATALOG: MediaItem[] = CATALOG_DATA.map(item => {
-  const override = CATALOG_OVERRIDES[item.id] ?? {};
-  const inferredAniListSeasonIds = item.kind === 'Anime' ? inferAniListSeasonIds(item.poster) : undefined;
-  const normalizedItem = {
-    ...item,
-    ...override,
-    ...(override.anilistSeasonIds || !inferredAniListSeasonIds
-      ? {}
-      : { anilistSeasonIds: inferredAniListSeasonIds }),
-  };
-  if (normalizedItem.kind === 'Movie' || !normalizedItem.seasons) return normalizedItem;
-  const episodesCount = normalizedItem.seasons.reduce((total, season) => total + season.episodes.length, 0);
-  return {
-    ...normalizedItem,
-    seasonsCount: normalizedItem.seasons.length,
-    episodesCount,
-  };
-});
-
-export function getFeaturedItems(): MediaItem[] {
-  return CATALOG.filter(item => item.featured || item.id === 'rick-and-morty' || item.id === 'dune-part-two' || item.id === 'attack-on-titan');
-}
-
-export function searchCatalog(query: string, category: string = 'All'): MediaItem[] {
-  const q = query.toLowerCase().trim();
-
-  const filtered = CATALOG.filter(item => {
-    const matchesCategory =
-      category === 'All' ||
-      (category === 'Movies' && item.kind === 'Movie') ||
-      (category === 'TV Shows' && item.kind === 'Series') ||
-      (category === 'Anime' && item.kind === 'Anime');
-
-    if (!matchesCategory) return false;
-    if (!q) return true;
-
-    return (
-      item.title.toLowerCase().includes(q) ||
-      item.genres.some(g => g.toLowerCase().includes(q)) ||
-      item.year.toString().includes(q)
-    );
-  });
-
-  if (q && filtered.length === 0) {
-    const isAnime = category === 'Anime' || q.includes('anime') || q.includes('naruto') || q.includes('piece') || q.includes('dragon');
-    const isMovie = category === 'Movies' || q.includes('movie');
-    const kind = isAnime ? 'Anime' : isMovie ? 'Movie' : 'Series';
-
-    const titleFormatted = query.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-    const dynamicItem: MediaItem = {
-      id: `dynamic-${q.replace(/[^a-z0-9]/g, '-')}`,
-      title: titleFormatted,
-      kind: kind,
-      year: 2024,
-      rating: 8.5,
-      poster: '',
-      backdrop: 'https://image.tmdb.org/t/p/w1280/56v2KjBlU4XaOv9rVYEQypROD7P.jpg',
-      synopsis: `Stream ${titleFormatted} on viewmaxxing. Full HD stream available.`,
-      genres: [kind, 'Stream'],
-      seasonsCount: kind === 'Movie' ? undefined : 5,
-      episodesCount: kind === 'Movie' ? undefined : 50,
-      seasons: kind === 'Movie' ? undefined : generateSeasons(titleFormatted, [
-        { season: 1, epCount: 10 },
-        { season: 2, epCount: 10 },
-        { season: 3, epCount: 10 },
-        { season: 4, epCount: 10 },
-        { season: 5, epCount: 10 },
-      ]),
-    };
-    const expandedCatalog: MediaItem[] = [
+  // --- EXPANDED BLOCKBUSTER CATALOG ---
   // --- EXPANDED VAST CATALOG --- 
   {
     id: 'nosferatu-2024',
@@ -3955,7 +3835,189 @@ export function searchCatalog(query: string, category: string = 'All'): MediaIte
     seasons: generateSeasons('George Lopez', []),
   }
 ];
-    return [dynamicItem, ...expandedCatalog].filter(item => item.id === dynamicItem.id);
+
+/**
+ * Canonical art and IDs verified against the current TMDb catalog. The raw
+ * catalog is intentionally left intact for continuity with the earlier
+ * generator scripts; the exported catalog is the corrected runtime view.
+ */
+const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
+  'dune-part-two': { poster: 'https://image.tmdb.org/t/p/w500/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg' },
+  'oppenheimer': { poster: 'https://image.tmdb.org/t/p/w500/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg' },
+  'deadpool-and-wolverine': { poster: 'https://image.tmdb.org/t/p/w500/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg' },
+  'spider-man-across-the-spider-verse': { poster: 'https://image.tmdb.org/t/p/w500/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg' },
+  'interstellar': { poster: 'https://image.tmdb.org/t/p/w500/yQvGrMoipbRoddT0ZR8tPoR7NfX.jpg' },
+  'avatar-the-way-of-water': { poster: 'https://image.tmdb.org/t/p/w500/t6HIqrRAclMCA60NsSmeqe9RmNV.jpg' },
+  'gladiator-ii': { poster: 'https://image.tmdb.org/t/p/w500/2cxhvwyEwRlysAmRH4iodkvo0z5.jpg' },
+  'inception': { poster: 'https://image.tmdb.org/t/p/w500/xlaY2zyzMfkhk0HSC5VUwzoZPU1.jpg' },
+  'the-odyssey': {
+    tmdbId: '9687',
+    kind: 'Series',
+    poster: 'https://image.tmdb.org/t/p/w500/wCiQ7XySqnz9X1REtDNZRGLfhpe.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/jmCegdxo0woQ3GpI3IuR7XxSMWN.jpg',
+    genres: ['Adventure', 'Drama', 'Series'],
+    seasons: generateSeasons('The Odyssey', [{ season: 1, epCount: 2 }]),
+  },
+  'the-backrooms': {
+    tmdbId: '1720629',
+    imdbId: undefined,
+    title: 'The Backrooms Chaser',
+    poster: 'https://image.tmdb.org/t/p/w500/aHJz8FFmDjzGZwfA9c3WXe5Cnh4.jpg',
+  },
+  'everything-everywhere-all-at-once': { poster: 'https://image.tmdb.org/t/p/w500/u68AjlvlutfEIcpmbYpKcdi09ut.jpg' },
+  'pulp-fiction': { poster: 'https://image.tmdb.org/t/p/w500/vQWk5YBFWF4bZaofAbv0tShwBvQ.jpg' },
+  'avengers-endgame': { poster: 'https://image.tmdb.org/t/p/w500/ulzhLuWrPK07P1YkdWQLZnQh1JL.jpg' },
+  'guardians-of-the-galaxy-vol-3': { poster: 'https://image.tmdb.org/t/p/w500/r2J02Z2OpNTctfOSN1Ydgii51I3.jpg' },
+  'fight-club': { poster: 'https://image.tmdb.org/t/p/w500/jSziioSwPVrOy9Yow3XhWIBDjq1.jpg' },
+  'the-matrix': { poster: 'https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg' },
+  'alien-romulus': { poster: 'https://image.tmdb.org/t/p/w500/b33nnKl1GSFbao4l3fZDDqsMx0F.jpg' },
+  'terrifier-3': { poster: 'https://image.tmdb.org/t/p/w500/ju10W5gl3PPK3b7TjEmVOZap51I.jpg' },
+  'twisters': { poster: 'https://image.tmdb.org/t/p/w500/pjnD08FlMAIXsfOLKQbvmO0f0MD.jpg' },
+  'wicked': { poster: 'https://image.tmdb.org/t/p/w500/xDGbZ0JJ3mYaGKy4Nzd9Kph6M9L.jpg' },
+  'longlegs': {
+    tmdbId: '1226578',
+    poster: 'https://image.tmdb.org/t/p/w500/1EwNyiiNFd863H4e8nWEzutnZD7.jpg',
+  },
+  'joker': { poster: 'https://image.tmdb.org/t/p/w500/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg' },
+  'beetlejuice-beetlejuice': { poster: 'https://image.tmdb.org/t/p/w500/kKgQzkUCnQmeTPkyIwHly2t6ZFI.jpg' },
+  'furiosa-a-mad-max-saga': { poster: 'https://image.tmdb.org/t/p/w500/iADOJ8Zymht2JPMoy3R7xceZprc.jpg' },
+  'godzilla-x-kong-the-new-empire': { poster: 'https://image.tmdb.org/t/p/w500/z1p34vh7dEOnLDmyCrlUVLuoDzd.jpg' },
+  'kingdom-of-the-planet-of-the-apes': { poster: 'https://image.tmdb.org/t/p/w500/gKkl37BQuKTanygYQG1pyYgLVgf.jpg' },
+  'inside-out-2': { poster: 'https://image.tmdb.org/t/p/w500/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg' },
+  'despicable-me-4': { poster: 'https://image.tmdb.org/t/p/w500/wWba3TaojhK7NdycRhoQpsG0FaH.jpg' },
+  'transformers-one': { poster: 'https://image.tmdb.org/t/p/w500/iRCgqpdVE4wyLQvGYU3ZP7pAtUc.jpg' },
+  'civil-war': { poster: 'https://image.tmdb.org/t/p/w500/sh7Rg8Er3tFcN9BpKIPOMvALgZd.jpg' },
+  'the-substance': { poster: 'https://image.tmdb.org/t/p/w500/uYJvxMWMb9W4zIY3cbM50sj3dpC.jpg' },
+  'the-creator': { poster: 'https://image.tmdb.org/t/p/w500/3dSivDtOuyxLDxPH4v2tcNG1fP7.jpg' },
+  'top-gun-maverick': { poster: 'https://image.tmdb.org/t/p/w500/n0YuM4f5lvGAP6MAW2kBIzugXnc.jpg' },
+  'the-shawshank-redemption': { poster: 'https://image.tmdb.org/t/p/w500/9cqNxx0GxF0bflZmeSMuL5tnGzr.jpg' },
+  'forrest-gump': { poster: 'https://image.tmdb.org/t/p/w500/Cw4hIUIAmSYfK9QfaUW5igp9La.jpg' },
+  'goodfellas': { poster: 'https://image.tmdb.org/t/p/w500/9OkCLM73MIU2CrKZbqiT8Ln1wY2.jpg' },
+  'schindlers-list': { poster: 'https://image.tmdb.org/t/p/w500/sF1U4EUQS8YHUYjNl3pMGNIQyr0.jpg' },
+  'star-wars-episode-v-empire-strikes-back': { poster: 'https://image.tmdb.org/t/p/w500/nNAeTmF4CtdSgMDplXTDPOpYzsX.jpg' },
+  'the-lord-of-the-rings-return-of-the-king': { poster: 'https://image.tmdb.org/t/p/w500/rCzpDGLbOoPwLjy3OAm5NUPOTrC.jpg' },
+  'whiplash': { poster: 'https://image.tmdb.org/t/p/w500/7fn624j5lj3xTme2SgiLCeuedmO.jpg' },
+  'saving-private-ryan': { poster: 'https://image.tmdb.org/t/p/w500/uqx37cS8cpHg8U35f9U5IBlrCV3.jpg' },
+  'gladiator': { poster: 'https://image.tmdb.org/t/p/w500/wN2xWp1eIwCKOD0BHTcErTBv1Uq.jpg' },
+  'spider-man-into-the-spider-verse': { poster: 'https://image.tmdb.org/t/p/w500/iiZZdoQBEYBv6id8su7ImL0oCbD.jpg' },
+  'constantine': { poster: 'https://image.tmdb.org/t/p/w500/vPYgvd2MwHlxTamAOjwVQp4qs1W.jpg' },
+  'snowfall': {
+    tmdbId: '71694',
+    poster: 'https://image.tmdb.org/t/p/w500/y7ntzl7msiaS6o7dvDbNG7XFYcR.jpg',
+  },
+  'the-bear': {
+    tmdbId: '136315',
+    poster: 'https://image.tmdb.org/t/p/w500/eKfVzzEazSIjJMrw9ADa2x8ksLz.jpg',
+  },
+  'yellowjackets': {
+    tmdbId: '117488',
+    poster: 'https://image.tmdb.org/t/p/w500/xRnGrn7Z7SC0KIBodocoU1QgDZF.jpg',
+  },
+  'mayor-of-kingstown': {
+    tmdbId: '97951',
+    poster: 'https://image.tmdb.org/t/p/w500/6rWIip9MZELAA0SKii5WqsBDCYW.jpg',
+  },
+  '1923': {
+    tmdbId: '157744',
+    poster: 'https://image.tmdb.org/t/p/w500/zgZRJZvZn5cpsWAB0zMUdad3iZd.jpg',
+  },
+  'mindhunter': {
+    tmdbId: '67744',
+    poster: 'https://image.tmdb.org/t/p/w500/fbKE87mojpIETWepSbD5Qt741fp.jpg',
+  },
+  'solo-leveling': {
+    tmdbId: '127532',
+    poster: 'https://image.tmdb.org/t/p/w500/geCRueV3ElhRTr0xtJuEWJt6dJ1.jpg',
+    anilistSeasonIds: { 1: '151807', 2: '176496' },
+  },
+  'cowboy-bebop': { tmdbId: '30991' },
+  'vinland-saga': { tmdbId: '88803' },
+  'code-geass': { tmdbId: '31724' },
+  'blue-lock': { tmdbId: '131041' },
+  'steins-gate': { tmdbId: '42509' },
+  'frieren': { poster: 'https://image.tmdb.org/t/p/w500/dqZENchTd7lp5zht7BdlqM7RBhD.jpg' },
+};
+
+/** Keep the UI metadata derived from the playable season arrays. */
+function inferAniListSeasonIds(poster: string): Record<number, string> | undefined {
+  // AniList CDN posters carry the media ID in both /bx123-... and /b123-...
+  // forms. This lets the catalog keep an explicit English-Dub route for
+  // every anime whose canonical poster came from AniList, without guessing
+  // a provider ID from a title string.
+  const match = poster.match(/\/b(?:x)?(\d+)(?:[-./]|$)/);
+  return match ? { 1: match[1] } : undefined;
+}
+
+export const CATALOG: MediaItem[] = CATALOG_DATA.map(item => {
+  const override = CATALOG_OVERRIDES[item.id] ?? {};
+  const inferredAniListSeasonIds = item.kind === 'Anime' ? inferAniListSeasonIds(item.poster) : undefined;
+  const normalizedItem = {
+    ...item,
+    ...override,
+    ...(override.anilistSeasonIds || !inferredAniListSeasonIds
+      ? {}
+      : { anilistSeasonIds: inferredAniListSeasonIds }),
+  };
+  if (normalizedItem.kind === 'Movie' || !normalizedItem.seasons) return normalizedItem;
+  const episodesCount = normalizedItem.seasons.reduce((total, season) => total + season.episodes.length, 0);
+  return {
+    ...normalizedItem,
+    seasonsCount: normalizedItem.seasons.length,
+    episodesCount,
+  };
+});
+
+export function getFeaturedItems(): MediaItem[] {
+  return CATALOG.filter(item => item.featured || item.id === 'rick-and-morty' || item.id === 'dune-part-two' || item.id === 'attack-on-titan');
+}
+
+export function searchCatalog(query: string, category: string = 'All'): MediaItem[] {
+  const q = query.toLowerCase().trim();
+
+  const filtered = CATALOG.filter(item => {
+    const matchesCategory =
+      category === 'All' ||
+      (category === 'Movies' && item.kind === 'Movie') ||
+      (category === 'TV Shows' && item.kind === 'Series') ||
+      (category === 'Anime' && item.kind === 'Anime');
+
+    if (!matchesCategory) return false;
+    if (!q) return true;
+
+    return (
+      item.title.toLowerCase().includes(q) ||
+      item.genres.some(g => g.toLowerCase().includes(q)) ||
+      item.year.toString().includes(q)
+    );
+  });
+
+  if (q && filtered.length === 0) {
+    const isAnime = category === 'Anime' || q.includes('anime') || q.includes('naruto') || q.includes('piece') || q.includes('dragon');
+    const isMovie = category === 'Movies' || q.includes('movie');
+    const kind = isAnime ? 'Anime' : isMovie ? 'Movie' : 'Series';
+
+    const titleFormatted = query.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    const dynamicItem: MediaItem = {
+      id: `dynamic-${q.replace(/[^a-z0-9]/g, '-')}`,
+      title: titleFormatted,
+      kind: kind,
+      year: 2024,
+      rating: 8.5,
+      poster: 'https://image.tmdb.org/t/p/w500/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg',
+      backdrop: 'https://image.tmdb.org/t/p/w1280/56v2KjBlU4XaOv9rVYEQypROD7P.jpg',
+      synopsis: `Stream ${titleFormatted} on viewmaxxing. Full HD stream available.`,
+      genres: [kind, 'Stream'],
+      seasonsCount: kind === 'Movie' ? undefined : 5,
+      episodesCount: kind === 'Movie' ? undefined : 50,
+      seasons: kind === 'Movie' ? undefined : generateSeasons(titleFormatted, [
+        { season: 1, epCount: 10 },
+        { season: 2, epCount: 10 },
+        { season: 3, epCount: 10 },
+        { season: 4, epCount: 10 },
+        { season: 5, epCount: 10 },
+      ]),
+    };
+    return [dynamicItem];
   }
 
   return filtered;

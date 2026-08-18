@@ -29,7 +29,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTheater, setIsTheater] = useState(false);
 
-  const isSeries = item.kind !== 'Movie';
+  const isSeries = item.kind !== 'Movie' && !!(item.seasons && item.seasons.length > 0);
   const currentSeason = isSeries ? item.seasons?.find(s => s.seasonNumber === seasonNumber) : undefined;
   const currentEpisode = isSeries ? currentSeason?.episodes?.find(e => e.episodeNumber === episodeNumber) : undefined;
   const episodeTitle = currentEpisode?.title || `Episode ${episodeNumber}`;
@@ -242,8 +242,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               className="w-full h-full border-0"
               allowFullScreen
               allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-              referrerPolicy="strict-origin-when-cross-origin"
-              {...(activeServer.id !== 'vidsrc-me-imdb' && activeServer.id !== 'vidsrc-pm' ? { sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation" } : {})}
+              referrerPolicy="origin"
             />
           )}
 

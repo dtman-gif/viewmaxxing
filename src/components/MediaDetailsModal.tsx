@@ -109,8 +109,8 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 {item.synopsis}
               </p>
 
-              {/* Movie Play Button */}
-              {item.kind === 'Movie' && (
+              {/* Play Button for Movies or Standalone Anime / Specials */}
+              {(item.kind === 'Movie' || displaySeasons.length === 0) && (
                 <div className="pt-2">
                   <button
                     onClick={() => onPlay(1, 1)}
@@ -119,15 +119,15 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
                       <path d="M8 5v14l11-7z" />
                     </svg>
-                    <span>Play Movie</span>
+                    <span>{item.kind === 'Movie' ? 'Play Movie' : 'Play Stream'}</span>
                   </button>
                 </div>
               )}
             </div>
           </div>
 
-          {/* TV Shows / Anime Season & Episode Selector */}
-          {item.kind !== 'Movie' && displaySeasons.length > 0 && (
+          {/* TV Shows / Multi-Season Anime Season & Episode Selector */}
+          {displaySeasons.length > 0 && (
             <div className="pt-4 border-t border-border/80">
               <h3 className="font-display font-bold text-lg text-white mb-3">
                 Episodes & Seasons
