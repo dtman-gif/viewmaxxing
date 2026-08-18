@@ -12,6 +12,7 @@ interface FilterBarProps {
 const DEFAULT_GENRES = [
   'All',
   "⭐ Diggy's Favorites",
+  'Marvel & MCU',
   'Action',
   'Adventure',
   'Drama',

@@ -111,7 +111,13 @@ export default function App() {
     } else {
       const g = selectedGenre.toLowerCase();
       mediaItems = mediaItems.filter(item =>
-        item.genres.some(genre => genre.toLowerCase().includes(g))
+        item.genres.some(genre => {
+          const gen = genre.toLowerCase();
+          if (g.includes('marvel') || g.includes('mcu')) {
+            return gen.includes('marvel') || gen.includes('mcu');
+          }
+          return gen.includes(g);
+        })
       );
     }
   } else if (sortBy === 'diggys-favorites') {
@@ -237,17 +243,18 @@ export default function App() {
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-8">
           {/* Featured Hero Banner Carousel */}
           {!searchQuery && activeCategory === 'All' && currentFeatured && (
-            <div className="relative w-full h-80 sm:h-96 md:h-[420px] rounded-3xl overflow-hidden glass-panel border border-white/[0.12] shadow-2xl group transition-all duration-500">
+            <div className="relative w-full h-[360px] sm:h-[420px] md:h-[480px] lg:h-[510px] rounded-3xl overflow-hidden glass-panel border border-white/[0.12] shadow-2xl group transition-all duration-500 bg-[#07040e]">
               <img
                 src={currentFeatured.backdrop || currentFeatured.poster}
                 alt={currentFeatured.title}
-                className="w-full h-full object-cover object-center transition-all duration-1000 ease-out scale-100 group-hover:scale-105"
+                className="w-full h-full object-cover object-[center_20%] transition-all duration-1000 ease-out scale-100 group-hover:scale-105"
                 onError={(e) => {
                   (e.target as HTMLImageElement).src = currentFeatured.poster;
                 }}
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#07040e] via-[#07040e]/60 to-transparent" />
-              <div className="absolute inset-0 bg-gradient-to-r from-[#07040e] via-[#07040e]/60 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#07040e] via-[#07040e]/60 via-40% to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#07040e] via-[#07040e]/70 via-35% to-transparent" />
+              <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#07040e]/60 to-transparent" />
 
               {/* Carousel Controls */}
               <div className="absolute top-4 right-4 z-10 flex items-center space-x-2">
