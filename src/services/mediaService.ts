@@ -6,6 +6,58 @@ const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
 
 export const STREAM_SERVERS: StreamServer[] = [
   {
+    id: 'vidlink-dub',
+    name: 'VidLink HD (English Dub)',
+    audio: 'dub',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1];
+      if (item.kind === 'Anime' && anilistId) {
+        return `https://vidlink.pro/anime/${anilistId}/${episode}/dub?fallback=true`;
+      }
+      const tmdb = item.tmdbId || '2317';
+      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
+      if (isMovie) {
+        return `https://vidlink.pro/movie/${tmdb}`;
+      }
+      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
+    },
+  },
+  {
+    id: 'vidnest-dub',
+    name: 'VidNest (English Dub)',
+    audio: 'dub',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
+      return `https://vidnest.fun/anime/${anilistId}/${episode}/dub`;
+    },
+  },
+  {
+    id: 'vidlink-sub',
+    name: 'VidLink HD (Original Sub)',
+    audio: 'sub',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1];
+      if (item.kind === 'Anime' && anilistId) {
+        return `https://vidlink.pro/anime/${anilistId}/${episode}/sub?fallback=true`;
+      }
+      const tmdb = item.tmdbId || '2317';
+      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
+      if (isMovie) {
+        return `https://vidlink.pro/movie/${tmdb}`;
+      }
+      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
+    },
+  },
+  {
+    id: 'vidnest-sub',
+    name: 'VidNest (Original Sub)',
+    audio: 'sub',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
+      return `https://vidnest.fun/anime/${anilistId}/${episode}/sub`;
+    },
+  },
+  {
     id: 'vidlink',
     name: 'VidLink HD (Ultra Fast CDN)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
@@ -81,24 +133,6 @@ export const STREAM_SERVERS: StreamServer[] = [
     },
   },
   {
-    id: 'vidnest-dub',
-    name: 'English Dub (VidNest)',
-    audio: 'dub',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
-      return `https://vidnest.fun/anime/${anilistId}/${episode}/dub`;
-    },
-  },
-  {
-    id: 'vidnest-sub',
-    name: 'Original + Subtitles (VidNest)',
-    audio: 'sub',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
-      return `https://vidnest.fun/anime/${anilistId}/${episode}/sub`;
-    },
-  },
-  {
     id: 'supah-direct-vault',
     name: 'Internet Archive Direct HD (Zero Ads)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
@@ -131,10 +165,6 @@ const NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES = new Set([
   'kim-possible',
   'american-dragon-jake-long',
   'total-drama-island',
-  'dragon-ball-daima',
-  'jujutsu-kaisen-0-movie',
-  'suzume-movie',
-  'your-name-movie',
   'samurai-jack',
   'batman-the-animated-series',
   'spectacular-spider-man',
@@ -164,7 +194,7 @@ const NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES = new Set([
   'george-lopez',
 ]);
 
-export function getServersForItem(item: MediaItem, season = 1, _episode = 1): StreamServer[] {
+export function getServersForItem(item: MediaItem, _season = 1, _episode = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
 
   if (NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES.has(item.id)) {
@@ -190,20 +220,13 @@ export function getServersForItem(item: MediaItem, season = 1, _episode = 1): St
   }
 
   if (item.kind === 'Anime') {
-    if (item.anilistSeasonIds?.[season] || item.anilistSeasonIds?.[1]) {
-      return [
-        byId('vidlink'),
-        byId('vidsrc-pm'),
-        byId('vidnest-dub'),
-        byId('vidnest-sub'),
-        byId('vidnest'),
-        byId('2embed-cc'),
-        byId('multiembed'),
-      ].filter(Boolean) as StreamServer[];
-    }
     return [
-      byId('vidlink'),
+      byId('vidlink-dub'),
+      byId('vidnest-dub'),
+      byId('vidlink-sub'),
+      byId('vidnest-sub'),
       byId('vidsrc-pm'),
+      byId('vidlink'),
       byId('vidnest'),
       byId('2embed-cc'),
       byId('multiembed'),
@@ -450,6 +473,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Subaru Natsuki is transported to a fantasy world where he acquires the ability Return by Death to save those he loves.",
     genres: ['Animation', 'Action', 'Fantasy', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
+    anilistSeasonIds: {'1':'21355','2':'108632','3':'163581'},
     seasonsCount: 3,
     episodesCount: 66,
     seasons: generateSeasons('Re:ZERO - Starting Life in Another World', [
@@ -1036,6 +1060,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "When a popular MMORPG shuts down, a player stays logged in and finds himself trapped in the game as his skeletal avatar.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub'],
+    anilistSeasonIds: {'1':'20832','2':'98437','3':'101478','4':'133844'},
     seasonsCount: 4,
     episodesCount: 52,
     seasons: generateSeasons('Overlord', []),
@@ -1052,6 +1077,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "A 34-year-old NEET dies saving a stranger and is reincarnated in a world of magic as Rudeus Greyrat.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub'],
+    anilistSeasonIds: {'1':'108465','2':'146065'},
     seasonsCount: 2,
     episodesCount: 48,
     seasons: generateSeasons('Jobless Reincarnation', []),
@@ -1068,6 +1094,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Satoru Mikami is stabbed and reincarnates in a fantasy world as a slime named Rimuru with unique powers.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub'],
+    anilistSeasonIds: {'1':'101280','2':'108511','3':'156822'},
     seasonsCount: 3,
     episodesCount: 72,
     seasons: generateSeasons('That Time I Got Reincarnated as a Slime', []),
@@ -1084,6 +1111,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Cid Kagenou aims to operate in the shadows, creating a secret organization called Shadow Garden to fight a cult.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
+    anilistSeasonIds: {'1':'130298','2':'163132'},
     seasonsCount: 2,
     episodesCount: 32,
     seasons: generateSeasons('The Eminence in Shadow', []),
@@ -1100,6 +1128,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Kiyotaka Ayanokoji enrolls in the elite Tokyo Metropolitan Advanced Nurturing High School where students have complete freedom.",
     genres: ['Animation', 'Drama', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
+    anilistSeasonIds: {'1':'98659','2':'145545','3':'145546'},
     seasonsCount: 3,
     episodesCount: 38,
     seasons: generateSeasons('Classroom of the Elite', []),
@@ -1190,6 +1219,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Asta and Yuno were abandoned at the same church on the same day. Raised together as children, they came to know of the Wizard King.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
+    anilistSeasonIds: {'1':'97940'},
     seasonsCount: 4,
     episodesCount: 170,
     seasons: generateSeasons('Black Clover', []),
@@ -1245,6 +1275,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Yuta Okkotsu gains control of an extremely powerful cursed spirit and gets enrolled in Tokyo Prefectural Jujutsu High School.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub'],
+    anilistSeasonIds: {'1':'131573'},
   },
   {
     id: 'demon-slayer-mugen-train-movie',
@@ -1258,6 +1289,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Tanjiro and the Flame Hashira Kyojuro Rengoku board the Mugen Train to investigate a series of mysterious disappearances.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub'],
+    anilistSeasonIds: {'1':'112151'},
   },
   {
     id: 'suzume-movie',
@@ -1271,6 +1303,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "A 17-year-old girl named Suzume helps a mysterious young man close doors from the other side that are releasing disasters.",
     genres: ['Animation', 'Adventure', 'Anime', 'English Dub', 'Movie', 'Diggy\'s Favorites'],
+    anilistSeasonIds: {'1':'142770'},
   },
   {
     id: 'your-name-movie',
@@ -1284,6 +1317,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Two high school strangers find themselves inexplicably linked when they begin swapping bodies across space and time.",
     genres: ['Animation', 'Drama', 'Anime', 'English Dub', 'Movie', 'Diggy\'s Favorites'],
+    anilistSeasonIds: {'1':'97962'},
   },
   {
     id: 'dune-part-two',
@@ -2356,6 +2390,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Watch Solo Leveling Season 2 in Full HD on viewmaxxing.",
     genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
+    anilistSeasonIds: {'1':'176496'},
     seasonsCount: 2,
     episodesCount: 24,
     seasons: generateSeasons('Solo Leveling Season 2', [
@@ -2375,6 +2410,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Watch Dandadan in Full HD on viewmaxxing.",
     genres: ['Animation', 'Action', 'Anime'],
+    anilistSeasonIds: {'1':'171018'},
     seasonsCount: 2,
     episodesCount: 24,
     seasons: generateSeasons('Dandadan', [
@@ -2394,6 +2430,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Watch Bleach: Thousand-Year Blood War in Full HD on viewmaxxing.",
     genres: ['Animation', 'Action', 'Anime'],
+    anilistSeasonIds: {'1':'116674'},
     seasonsCount: 2,
     episodesCount: 24,
     seasons: generateSeasons('Bleach: Thousand-Year Blood War', [
@@ -2413,6 +2450,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Watch Dragon Ball Daima in Full HD on viewmaxxing.",
     genres: ['Animation', 'Action', 'Anime'],
+    anilistSeasonIds: {'1':'170083'},
     seasonsCount: 2,
     episodesCount: 24,
     seasons: generateSeasons('Dragon Ball Daima', [
@@ -2432,6 +2470,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Watch Kaiju No. 8 in Full HD on viewmaxxing.",
     genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
+    anilistSeasonIds: {'1':'153288'},
     seasonsCount: 2,
     episodesCount: 24,
     seasons: generateSeasons('Kaiju No. 8', [
@@ -2451,6 +2490,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "Watch Fate/stay night: Unlimited Blade Works in Full HD on viewmaxxing.",
     genres: ['Animation', 'Action', 'Anime'],
+    anilistSeasonIds: {'1':'19603'},
     seasonsCount: 2,
     episodesCount: 24,
     seasons: generateSeasons('Fate/stay night: Unlimited Blade Works', [
@@ -2597,6 +2637,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/3588-cwt5FkIHzpG7.jpg',
     synopsis: "Set in the Shinigami technical school for weapon meisters, the series revolves around 3 groups of each a weapon meister and a human weapon.",
     genres: ['Action', 'Comedy', 'Fantasy', 'Supernatural', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'3588'},
     seasonsCount: 1,
     episodesCount: 51,
     seasons: generateSeasons('Soul Eater', [
@@ -2615,6 +2656,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21679-11sWz1x1bXzJ.jpg',
     synopsis: "During Prohibition, the law held no power and the mafia ruled the town. Avilio Bruno returns to seek vengeance against the Vanetti family.",
     genres: ['Action', 'Drama', 'Psychological', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'21679'},
     seasonsCount: 1,
     episodesCount: 12,
     seasons: generateSeasons('91 Days', [
@@ -2633,6 +2675,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/99263-K8QG3j1kK9xK.jpg',
     synopsis: "Naofumi Iwatani is summoned to a parallel world to become the Shield Hero. Betrayed and falsely accused, he rises from the bottom to save the kingdom.",
     genres: ['Action', 'Adventure', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'99263','2':'111321','3':'111322'},
     seasonsCount: 3,
     episodesCount: 50,
     seasons: generateSeasons('The Rising of the Shield Hero', [
@@ -2653,6 +2696,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/20613-xX1yZ0w1vV2u.jpg',
     synopsis: "Tatsumi travels to the Capital to raise money for his home, only to discover brutal corruption and join Night Raid, an assassin group revolting against the Empire.",
     genres: ['Action', 'Adventure', 'Drama', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'20613'},
     seasonsCount: 1,
     episodesCount: 24,
     seasons: generateSeasons('Akame ga Kill!', [
@@ -2671,6 +2715,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/20789-qwG9GcxIrmVE.jpg',
     synopsis: "Princess Elizabeth seeks the legendary Seven Deadly Sins to help reclaim her kingdom from the corrupt Holy Knights.",
     genres: ['Action', 'Adventure', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'20789','2':'99539','3':'107419','4':'116752'},
     seasonsCount: 4,
     episodesCount: 96,
     seasons: generateSeasons('The Seven Deadly Sins', [
@@ -2692,6 +2737,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/177709-yeZ7ciQULJRx.jpg',
     synopsis: "Taro Sakamoto, a legendary ex-hitman who retired for love, must protect his peaceful family convenience store from a wave of assassins.",
     genres: ['Action', 'Comedy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'177709'},
     seasonsCount: 1,
     episodesCount: 11,
     seasons: generateSeasons('SAKAMOTO DAYS', [
@@ -2710,6 +2756,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/178025-WvcXi1J2SGRa.jpg',
     synopsis: "Falsely accused of murder and thrown into the Abyss where humanity dumps its trash, Rudo awakens a deadly power to seek vengeance against those who exiled him.",
     genres: ['Action', 'Drama', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'178025'},
     seasonsCount: 1,
     episodesCount: 24,
     seasons: generateSeasons('Gachiakuta', [
@@ -2728,6 +2775,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/n21092-WTe5Lx5sLQy1.jpg',
     synopsis: "Ikki Kurogane, the Worst One with no magical aptitude, aims to rise to the top of the Seven Star Sword Art Festival by mastering pure sword technique.",
     genres: ['Action', 'Fantasy', 'Romance', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'21092'},
     seasonsCount: 1,
     episodesCount: 12,
     seasons: generateSeasons('Chivalry of a Failed Knight', [
@@ -2746,6 +2794,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/151801-zBFaJMIJFWfS.jpg',
     synopsis: "In a world where magic is everything, Mash Burnedead has no magic at all. Armed only with superhuman muscles, he enrolls in Easton Magic Academy to become a Divine Visionary.",
     genres: ['Action', 'Comedy', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'151801','2':'166610'},
     seasonsCount: 2,
     episodesCount: 24,
     seasons: generateSeasons('MASHLE: MAGIC AND MUSCLES', [
@@ -2765,6 +2814,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/146210-JtUyWvjL0PMz.jpg',
     synopsis: "Failing student Alto summons the sealed legendary she-devil Vermeil as his familiar, discovering her immense demonic power is replenished with a kiss.",
     genres: ['Fantasy', 'Romance', 'Ecchi', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'146210'},
     seasonsCount: 1,
     episodesCount: 12,
     seasons: generateSeasons('Vermeil in Gold', [
@@ -2783,6 +2833,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/13601-YrCmS1oY4uBZ.jpg',
     synopsis: "In a futuristic Japan governed by the Sibyl System which measures criminal intent, Inspector Akane Tsunemori and Enforcer Shinya Kougami investigate brutal cyber crimes.",
     genres: ['Action', 'Sci-Fi', 'Psychological', 'Thriller', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'13601','2':'20513','3':'108307'},
     seasonsCount: 3,
     episodesCount: 41,
     seasons: generateSeasons('PSYCHO-PASS', [
@@ -3594,6 +3645,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/20-HHxhPj5JD13a.jpg',
     synopsis: "Naruto Uzumaki, a mischievous ninja orphan who harbors the Nine-Tailed Demon Fox, struggles for recognition and dreams of becoming the Hokage.",
     genres: ['Action', 'Adventure', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'20'},
     seasonsCount: 9,
     episodesCount: 220,
     seasons: generateSeasons('Naruto (Original)', [
@@ -3616,6 +3668,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/1735.jpg',
     synopsis: "After two and a half years of training with Jiraiya, Naruto returns to the Hidden Leaf to save his friend Sasuke and confront the Akatsuki.",
     genres: ['Action', 'Adventure', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'1735'},
     seasonsCount: 21,
     episodesCount: 500,
     seasons: generateSeasons('Naruto: Shippuden', [
@@ -3639,6 +3692,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/151807-37yfQA3ym8PA.jpg',
     synopsis: "Known as the Weakest Hunter of All Mankind, Sung Jinwoo reawakens with a mysterious System interface that allows him to level up infinitely.",
     genres: ['Action', 'Adventure', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'151807'},
     seasonsCount: 1,
     episodesCount: 12,
     seasons: generateSeasons('Solo Leveling', [
@@ -3657,6 +3711,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/137822-oevspckMGLuY.jpg',
     synopsis: "Japan recruits 300 high school strikers for a ruthless survival program designed to create the ultimate egoist ace striker.",
     genres: ['Action', 'Sports', 'Drama', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'137822','2':'163146'},
     seasonsCount: 2,
     episodesCount: 38,
     seasons: generateSeasons('Blue Lock', [
@@ -3676,6 +3731,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/11061-8WkkTZ6duKpq.jpg',
     synopsis: "Gon Freecss sets out to become a Hunter and find his father, forging legendary bonds and facing perilous Chimera Ants.",
     genres: ['Action', 'Adventure', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'11061'},
     seasonsCount: 6,
     episodesCount: 148,
     seasons: generateSeasons('Hunter x Hunter', [
@@ -3699,6 +3755,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/1535.jpg',
     synopsis: "Light Yagami finds a supernatural notebook that kills anyone whose name is written in it, triggering a high-stakes battle of wits against the master detective L.",
     genres: ['Mystery', 'Psychological', 'Supernatural', 'Thriller', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'1535'},
     seasonsCount: 1,
     episodesCount: 37,
     seasons: generateSeasons('Death Note', [
@@ -3717,6 +3774,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/101922-YfZhKLRyrOfv.jpg',
     synopsis: "After his family is slaughtered and his sister turned into a demon, Tanjiro Kamado joins the Demon Slayer Corps to find a cure and avenge his kin.",
     genres: ['Action', 'Adventure', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'101922','2':'129874','3':'145139','4':'166240'},
     seasonsCount: 4,
     episodesCount: 55,
     seasons: generateSeasons('Demon Slayer: Kimetsu no Yaiba', [
@@ -3738,6 +3796,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/16498-8jpFCOcDmnei.jpg',
     synopsis: "When man-eating Titans breach the colossal walls safeguarding civilization, Eren Yeager vows to eradicate every last Titan from the earth.",
     genres: ['Action', 'Drama', 'Fantasy', 'Mystery', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: {'1':'16498','2':'20958','3':'99147','4':'110277'},
     seasonsCount: 4,
     episodesCount: 89,
     seasons: generateSeasons('Attack on Titan', [
