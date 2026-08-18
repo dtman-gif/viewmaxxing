@@ -7,7 +7,15 @@ import { MediaDetailsModal } from './components/MediaDetailsModal';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { WatchHistoryModal } from './components/WatchHistoryModal';
 import { MediaItem, Episode, WatchProgress } from './types/media';
-import { searchCatalog, getFeaturedItems, getMediaById, DIGGYS_FAVORITES_ORDER } from './services/mediaService';
+import {
+  searchCatalog,
+  getFeaturedItems,
+  getMediaById,
+  DIGGYS_FAVORITES_ORDER,
+  DIGGYS_ANIME_FAVORITES_ORDER,
+  DIGGYS_TV_FAVORITES_ORDER,
+  DIGGYS_MOVIES_FAVORITES_ORDER,
+} from './services/mediaService';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('home');
@@ -53,7 +61,7 @@ export default function App() {
     if (featuredItems.length <= 1) return;
     const timer = setInterval(() => {
       setFeaturedIndex(prev => (prev + 1) % featuredItems.length);
-    }, 7000);
+    }, 6000);
     return () => clearInterval(timer);
   }, [featuredItems.length]);
 
@@ -84,10 +92,19 @@ export default function App() {
   // Filtered and Sorted media items
   let mediaItems = searchCatalog(searchQuery, activeCategory);
 
+  const getActiveFavoritesOrder = () => {
+    if (activeCategory === 'Anime') return DIGGYS_ANIME_FAVORITES_ORDER;
+    if (activeCategory === 'TV Shows') return DIGGYS_TV_FAVORITES_ORDER;
+    if (activeCategory === 'Movies') return DIGGYS_MOVIES_FAVORITES_ORDER;
+    return DIGGYS_FAVORITES_ORDER;
+  };
+
+  const activeFavoritesOrder = getActiveFavoritesOrder();
+
   if (selectedGenre !== 'All') {
     if (selectedGenre.includes("Diggy's Favorites")) {
       mediaItems = mediaItems.filter(item =>
-        DIGGYS_FAVORITES_ORDER.includes(item.id)
+        activeFavoritesOrder.includes(item.id)
       );
     } else {
       const g = selectedGenre.toLowerCase();
@@ -97,14 +114,14 @@ export default function App() {
     }
   } else if (sortBy === 'diggys-favorites') {
     mediaItems = mediaItems.filter(item =>
-      DIGGYS_FAVORITES_ORDER.includes(item.id)
+      activeFavoritesOrder.includes(item.id)
     );
   }
 
   mediaItems = [...mediaItems].sort((a, b) => {
     if (sortBy === 'diggys-favorites' || selectedGenre.includes("Diggy's Favorites")) {
-      const indexA = DIGGYS_FAVORITES_ORDER.indexOf(a.id);
-      const indexB = DIGGYS_FAVORITES_ORDER.indexOf(b.id);
+      const indexA = activeFavoritesOrder.indexOf(a.id);
+      const indexB = activeFavoritesOrder.indexOf(b.id);
       if (indexA !== -1 && indexB !== -1) {
         return indexA - indexB;
       }
