@@ -32,32 +32,6 @@ export const STREAM_SERVERS: StreamServer[] = [
     },
   },
   {
-    id: 'vidlink-sub',
-    name: 'VidLink HD (Original Sub)',
-    audio: 'sub',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1];
-      if (item.kind === 'Anime' && anilistId) {
-        return `https://vidlink.pro/anime/${anilistId}/${episode}/sub?fallback=true`;
-      }
-      const tmdb = item.tmdbId || '2317';
-      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
-      if (isMovie) {
-        return `https://vidlink.pro/movie/${tmdb}`;
-      }
-      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
-    id: 'vidnest-sub',
-    name: 'VidNest (Original Sub)',
-    audio: 'sub',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
-      return `https://vidnest.fun/anime/${anilistId}/${episode}/sub`;
-    },
-  },
-  {
     id: 'vidlink',
     name: 'VidLink HD (Ultra Fast CDN)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
@@ -82,23 +56,8 @@ export const STREAM_SERVERS: StreamServer[] = [
     },
   },
   {
-    id: 'vidnest',
-    name: 'VidNest (Multi-Source)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '2317';
-      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
-      if (isMovie) {
-        return `https://vidnest.fun/movie/${tmdb}`;
-      }
-      if (item.kind === 'Anime' && item.anilistSeasonIds?.[season]) {
-        return `https://vidnest.fun/anime/${item.anilistSeasonIds[season]}/${episode}/dub`;
-      }
-      return `https://vidnest.fun/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
     id: '2embed-cc',
-    name: '2Embed HD (Global Mirror 1)',
+    name: '2Embed HD (Global Mirror)',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const tmdb = item.tmdbId || '2317';
       const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
@@ -106,30 +65,6 @@ export const STREAM_SERVERS: StreamServer[] = [
         return `https://www.2embed.cc/embed/${tmdb}`;
       }
       return `https://www.2embed.cc/embedtv/${tmdb}&s=${season}&e=${episode}`;
-    },
-  },
-  {
-    id: '2embed-skin',
-    name: '2Embed Skin (Global Mirror 2)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '2317';
-      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
-      if (isMovie) {
-        return `https://www.2embed.skin/embed/${tmdb}`;
-      }
-      return `https://www.2embed.skin/embedtv/${tmdb}&s=${season}&e=${episode}`;
-    },
-  },
-  {
-    id: 'multiembed',
-    name: 'MultiEmbed Cloud (Stream Failover)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '2317';
-      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
-      if (isMovie) {
-        return `https://multiembed.mov/?video_id=${tmdb}&tmdb=1`;
-      }
-      return `https://multiembed.mov/?video_id=${tmdb}&tmdb=1&s=${season}&e=${episode}`;
     },
   },
   {
@@ -172,23 +107,17 @@ const NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES = new Set([
   'fairly-oddparents',
   'jimmy-neutron',
   'dexters-laboratory',
-  'ed-edd-n-eddy',
   'fosters-home-for-imaginary-friends',
   'codename-kids-next-door',
   'invader-zim',
   'the-grim-adventures-of-billy-and-mandy',
-  'kick-buttowski',
   'generator-rex',
   'chowder',
   'the-marvelous-misadventures-of-flapjack',
   'ben-10',
   'phineas-and-ferb',
-  'gravity-falls',
-  'adventure-time',
-  'regular-show',
   'star-wars-clone-wars',
   'young-justice',
-  'malcolm-in-the-middle',
   'everybody-hates-chris',
   'fresh-prince',
   'george-lopez',
@@ -197,25 +126,12 @@ const NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES = new Set([
 export function getServersForItem(item: MediaItem, _season = 1, _episode = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
 
-  if (NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES.has(item.id)) {
-    return [
-      byId('vidsrc-pm'),
-      byId('vidnest'),
-      byId('2embed-cc'),
-      byId('2embed-skin'),
-      byId('multiembed'),
-      byId('vidlink'),
-    ].filter(Boolean) as StreamServer[];
-  }
-
   if (item.id === 'supah-ninjas') {
     return [
       byId('supah-direct-vault'),
       byId('vidlink'),
       byId('vidsrc-pm'),
-      byId('vidnest'),
       byId('2embed-cc'),
-      byId('multiembed'),
     ].filter(Boolean) as StreamServer[];
   }
 
@@ -223,23 +139,23 @@ export function getServersForItem(item: MediaItem, _season = 1, _episode = 1): S
     return [
       byId('vidlink-dub'),
       byId('vidnest-dub'),
-      byId('vidlink-sub'),
-      byId('vidnest-sub'),
+      byId('vidsrc-pm'),
+      byId('2embed-cc'),
+    ].filter(Boolean) as StreamServer[];
+  }
+
+  if (NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES.has(item.id)) {
+    return [
       byId('vidsrc-pm'),
       byId('vidlink'),
-      byId('vidnest'),
       byId('2embed-cc'),
-      byId('multiembed'),
     ].filter(Boolean) as StreamServer[];
   }
 
   return [
     byId('vidlink'),
     byId('vidsrc-pm'),
-    byId('vidnest'),
     byId('2embed-cc'),
-    byId('2embed-skin'),
-    byId('multiembed'),
   ].filter(Boolean) as StreamServer[];
 }
 
@@ -3242,21 +3158,7 @@ const CATALOG_DATA: MediaItem[] = [
     genres: ["Horror","Drama","Mystery","Series"],
     seasons: generateSeasons('The Haunting of Hill House', [{"season":1,"epCount":10}]),
   },
-  {
-    id: 'the-haunting-of-bly-manor',
-    tmdbId: '97800',
-    imdbId: 'tt10970552',
-    title: 'The Haunting of Bly Manor',
-    kind: 'Series',
-    year: 2020,
-    rating: 5,
-    poster: 'https://image.tmdb.org/t/p/w500/7yq3Be2DK2gohi2dwOMS1jwMZns.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/mNNVmE1oZQ5ycHySreFUu2qGP2h.jpg',
-    synopsis: "Mio has been telling her students at school that her breasts are so large because her step-brother, Keisuke, rubs them daily! Students Ayano and Rin visit Keisuke, eager to take advantage of this treatment for the sake of their own busts.",
-    genres: ["Horror","Drama","Mystery","Series"],
-    seasons: generateSeasons('The Haunting of Bly Manor', [{"season":1,"epCount":9}]),
-  },
-  {
+    {
     id: 'penny-dreadful',
     tmdbId: '46648',
     imdbId: 'tt2628232',
