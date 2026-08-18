@@ -113,6 +113,7 @@ export const STREAM_SERVERS: StreamServer[] = [
 ];
 
 const NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES = new Set([
+  'the-emperors-new-school',
   'avatar-the-last-airbender',
   'icarly-original',
   'zoey-101-original',
@@ -4707,6 +4708,24 @@ const CATALOG_DATA: MediaItem[] = [
       { season: 3, epCount: 21 },
     ]),
   },
+
+  {
+    id: 'the-emperors-new-school',
+    tmdbId: '4623',
+    imdbId: 'tt0450530',
+    title: "The Emperor's New School (The Emperor's New Groove Series)",
+    kind: 'Series',
+    year: 2006,
+    rating: 7.4,
+    poster: 'https://image.tmdb.org/t/p/w500/g1TlTdWPcofNIklBdInaJFp7NkF.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/hibm0a7FMZcVHfskLowF5xLuqtp.jpg',
+    synopsis: 'Before he can officially rule the empire, Emperor Kuzco must pass all his classes at Kuzco Academy while evil advisor Yzma tries to sabotage him.',
+    genres: ['Animation', 'Comedy', 'Family', 'Series', "Diggy's Favorites"],
+    seasons: generateSeasons("The Emperor's New School", [
+      { season: 1, epCount: 21 },
+      { season: 2, epCount: 31 },
+    ]),
+  },
 ];
 
 const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
@@ -4963,6 +4982,7 @@ export const DIGGYS_ANIME_FAVORITES_ORDER: string[] = [
 export const DIGGYS_TV_FAVORITES_ORDER: string[] = [
   'teen-titans',
   'avatar-the-last-airbender',
+  'the-emperors-new-school',
   'my-name-is-earl',
   'supah-ninjas',
   'american-dragon-jake-long',
