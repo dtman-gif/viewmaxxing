@@ -112,16 +112,58 @@ export const STREAM_SERVERS: StreamServer[] = [
   },
 ];
 
+const NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES = new Set([
+  'teen-titans',
+  'danny-phantom',
+  'penguins-of-madagascar',
+  'my-name-is-earl',
+  'kim-possible',
+  'american-dragon-jake-long',
+  'total-drama-island',
+  'dragon-ball-daima',
+  'jujutsu-kaisen-0-movie',
+  'suzume-movie',
+  'your-name-movie',
+  'samurai-jack',
+  'batman-the-animated-series',
+  'spectacular-spider-man',
+  'courage-the-cowardly-dog',
+  'fairly-oddparents',
+  'jimmy-neutron',
+  'dexters-laboratory',
+  'ed-edd-n-eddy',
+  'fosters-home-for-imaginary-friends',
+  'codename-kids-next-door',
+  'invader-zim',
+  'the-grim-adventures-of-billy-and-mandy',
+  'kick-buttowski',
+  'generator-rex',
+  'chowder',
+  'the-marvelous-misadventures-of-flapjack',
+  'ben-10',
+  'phineas-and-ferb',
+  'gravity-falls',
+  'adventure-time',
+  'regular-show',
+  'star-wars-clone-wars',
+  'young-justice',
+  'malcolm-in-the-middle',
+  'everybody-hates-chris',
+  'fresh-prince',
+  'george-lopez',
+]);
+
 export function getServersForItem(item: MediaItem, season = 1, _episode = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
 
-  if (item.id === 'danny-phantom' || item.id === 'dragon-ball-daima') {
+  if (NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES.has(item.id)) {
     return [
       byId('vidsrc-pm'),
       byId('vidnest'),
       byId('2embed-cc'),
       byId('2embed-skin'),
       byId('multiembed'),
+      byId('vidlink'),
     ].filter(Boolean) as StreamServer[];
   }
 
