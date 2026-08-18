@@ -333,23 +333,6 @@ export function generateSeasons(showTitle: string, seasonConfigs: { season: numb
 }
 
 const CATALOG_DATA: MediaItem[] = [
-
-  {
-    id: 'my-name-is-earl',
-    tmdbId: '2317',
-    imdbId: 'tt0460091',
-    title: 'My Name Is Earl',
-    kind: 'Series',
-    year: 2005,
-    rating: 7.8,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/5/14824.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/uAa1yYAMOfA9x55vf9erPzMyiiW.jpg',
-    synopsis: 'A lottery winner attempts to undo all the bad things he has done in the past in order to change his karma.',
-    genres: ['Comedy', 'Series'],
-    seasonsCount: 4,
-    episodesCount: 96,
-    seasons: generateSeasons('My Name Is Earl', []),
-  },
   {
     id: 'supah-ninjas',
     tmdbId: '35299',
@@ -383,6 +366,42 @@ const CATALOG_DATA: MediaItem[] = [
     ],
   },
   {
+    id: 're-zero',
+    tmdbId: '65942',
+    imdbId: 'tt5607616',
+    title: 'Re:ZERO - Starting Life in Another World',
+    kind: 'Anime',
+    year: 2024,
+    rating: 8.7,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21355-wRVUrGxpvIQQ.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
+    synopsis: 'Subaru Natsuki is transported to a fantasy world where he acquires the ability Return by Death to save those he loves.',
+    genres: ['Animation', 'Action', 'Fantasy', 'Anime', 'English Dub'],
+    seasonsCount: 3,
+    episodesCount: 66,
+    seasons: generateSeasons('Re:ZERO - Starting Life in Another World', [
+      { season: 1, epCount: 25 },
+      { season: 2, epCount: 25 },
+      { season: 3, epCount: 16 }
+    ]),
+  },
+  {
+    id: 'my-name-is-earl',
+    tmdbId: '2317',
+    imdbId: 'tt0460091',
+    title: 'My Name Is Earl',
+    kind: 'Series',
+    year: 2005,
+    rating: 7.8,
+    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/5/14824.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/uAa1yYAMOfA9x55vf9erPzMyiiW.jpg',
+    synopsis: 'A lottery winner attempts to undo all the bad things he has done in the past in order to change his karma.',
+    genres: ['Comedy', 'Series'],
+    seasonsCount: 4,
+    episodesCount: 96,
+    seasons: generateSeasons('My Name Is Earl', []),
+  },
+  {
     id: 'american-dragon-jake-long',
     tmdbId: '346',
     imdbId: 'tt0429305',
@@ -414,7 +433,6 @@ const CATALOG_DATA: MediaItem[] = [
     episodesCount: 132,
     seasons: generateSeasons('Total Drama Island', []),
   },
-
   {
     id: 'penguins-of-madagascar',
     tmdbId: '7869',
@@ -1049,7 +1067,6 @@ const CATALOG_DATA: MediaItem[] = [
     episodesCount: 38,
     seasons: generateSeasons('Classroom of the Elite', []),
   },
-
   {
     id: 'the-odyssey-2026',
     tmdbId: '1368337',
@@ -1123,22 +1140,6 @@ const CATALOG_DATA: MediaItem[] = [
     seasonsCount: 6,
     episodesCount: 120,
     seasons: generateSeasons('George Lopez', []),
-  },
-  {
-    id: 're-zero-starting-life-in-another-world',
-    tmdbId: '65942',
-    imdbId: 'tt5606474',
-    title: 'Re:ZERO - Starting Life in Another World',
-    kind: 'Anime',
-    year: 2024,
-    rating: 8.7,
-    poster: 'https://image.tmdb.org/t/p/w500/lsQEiWfw9s93V2YNjUcdecccZwO.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
-    synopsis: 'Subaru Natsuki is transported to a fantasy world where he acquires the ability Return by Death to save those he loves.',
-    genres: ['Animation', 'Action', 'Anime', 'English Dub'],
-    seasonsCount: 3,
-    episodesCount: 66,
-    seasons: generateSeasons('Re:ZERO - Starting Life in Another World', []),
   },
   {
     id: 'black-clover-series',
@@ -1247,7 +1248,6 @@ const CATALOG_DATA: MediaItem[] = [
     synopsis: 'Two high school strangers find themselves inexplicably linked when they begin swapping bodies across space and time.',
     genres: ['Animation', 'Drama', 'Anime', 'English Dub'],
   },
-  // --- 50 MOVIES ---
   {
     id: 'dune-part-two',
     tmdbId: '693134',
@@ -1825,8 +1825,6 @@ const CATALOG_DATA: MediaItem[] = [
     synopsis: 'Watch Constantine in Full HD on viewmaxxing.',
     genres: ['Action', 'Adventure', 'Movie'],
   },
-
-  // --- 50 TV SHOWS ---
   {
     id: 'rick-and-morty',
     tmdbId: '60625',
@@ -2681,8 +2679,6 @@ const CATALOG_DATA: MediaItem[] = [
       { season: 1, epCount: 10 }
     ]),
   },
-
-  // --- 30 ANIME ---
   {
     id: 'attack-on-titan',
     tmdbId: '1429',
@@ -3146,73 +3142,6 @@ const CATALOG_DATA: MediaItem[] = [
     ]),
   },
   {
-    id: 'haikyu',
-    tmdbId: '60863',
-    title: 'Haikyu!!',
-    kind: 'Anime',
-    year: 2014,
-    rating: 8.7,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/65/164065.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
-    synopsis: 'Watch Haikyu!! in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
-    seasonsCount: 4,
-    episodesCount: 85,
-    seasons: generateSeasons('Haikyu!!', [
-      { season: 1, epCount: 12 }
-    ]),
-  },
-  {
-    id: 'steins-gate',
-    tmdbId: '42509',
-    title: 'Steins;Gate',
-    kind: 'Anime',
-    year: 2011,
-    rating: 9,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/373/933178.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
-    synopsis: 'Watch Steins;Gate in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
-    seasonsCount: 1,
-    episodesCount: 24,
-    seasons: generateSeasons('Steins;Gate', [
-      { season: 1, epCount: 12 }
-    ]),
-  },
-  {
-    id: 'black-clover',
-    tmdbId: '73223',
-    title: 'Black Clover',
-    kind: 'Anime',
-    year: 2017,
-    rating: 8.3,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/564/1411801.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
-    synopsis: 'Watch Black Clover in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
-    seasonsCount: 4,
-    episodesCount: 170,
-    seasons: generateSeasons('Black Clover', [
-      { season: 1, epCount: 12 }
-    ]),
-  },
-
-  // --- EXPANDED BLOCKBUSTER CATALOG ---
-  // --- EXPANDED VAST CATALOG --- 
-  {
-    id: 'nosferatu-2024',
-    tmdbId: '426063',
-    imdbId: 'tt5040012',
-    title: 'Nosferatu',
-    kind: 'Movie',
-    year: 2024,
-    rating: 7.9,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/363/907905.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/xOMo8ScSu2236evRzudxN3m1d63.jpg',
-    synopsis: 'Watch Nosferatu in Full HD on viewmaxxing.',
-    genres: ['Horror', 'Drama', 'Movie'],
-  },
-  {
     id: 'sonic-3',
     tmdbId: '939243',
     imdbId: 'tt18259086',
@@ -3555,25 +3484,6 @@ const CATALOG_DATA: MediaItem[] = [
     ]),
   },
   {
-    id: 'squid-game-s2',
-    tmdbId: '93405',
-    imdbId: 'tt10919420',
-    title: 'Squid Game',
-    kind: 'Series',
-    year: 2024,
-    rating: 8,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/576/1440521.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/xOMo8ScSu2236evRzudxN3m1d63.jpg',
-    synopsis: 'Watch Squid Game in Full HD on viewmaxxing.',
-    genres: ['Action', 'Drama', 'Series'],
-    seasonsCount: 3,
-    episodesCount: 30,
-    seasons: generateSeasons('Squid Game', [
-      { season: 1, epCount: 12 },
-      { season: 2, epCount: 12 }
-    ]),
-  },
-  {
     id: 'white-lotus',
     tmdbId: '110534',
     imdbId: 'tt13406094',
@@ -3607,25 +3517,6 @@ const CATALOG_DATA: MediaItem[] = [
     seasonsCount: 3,
     episodesCount: 30,
     seasons: generateSeasons('The Night Of', [
-      { season: 1, epCount: 12 },
-      { season: 2, epCount: 12 }
-    ]),
-  },
-  {
-    id: 'true-detective-night-country',
-    tmdbId: '46952',
-    imdbId: 'tt2356777',
-    title: 'True Detective',
-    kind: 'Series',
-    year: 2024,
-    rating: 8.9,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/490/1226764.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/xOMo8ScSu2236evRzudxN3m1d63.jpg',
-    synopsis: 'Watch True Detective in Full HD on viewmaxxing.',
-    genres: ['Crime', 'Drama', 'Series'],
-    seasonsCount: 3,
-    episodesCount: 30,
-    seasons: generateSeasons('True Detective', [
       { season: 1, epCount: 12 },
       { season: 2, epCount: 12 }
     ]),
@@ -3745,82 +3636,6 @@ const CATALOG_DATA: MediaItem[] = [
     ]),
   },
   {
-    id: 'wind-breaker',
-    tmdbId: '223258',
-    imdbId: 'tt27357454',
-    title: 'Wind Breaker',
-    kind: 'Anime',
-    year: 2024,
-    rating: 8.2,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/571/1429397.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
-    synopsis: 'Watch Wind Breaker in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Action', 'Anime'],
-    seasonsCount: 2,
-    episodesCount: 24,
-    seasons: generateSeasons('Wind Breaker', [
-      { season: 1, epCount: 12 },
-      { season: 2, epCount: 12 }
-    ]),
-  },
-  {
-    id: 're-zero',
-    tmdbId: '65942',
-    imdbId: 'tt5607616',
-    title: 'Re:ZERO - Starting Life in Another World',
-    kind: 'Anime',
-    year: 2016,
-    rating: 8.2,
-    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21355-wRVUrGxpvIQQ.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
-    synopsis: 'Watch Re:ZERO - Starting Life in Another World in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Fantasy', 'Anime'],
-    seasonsCount: 2,
-    episodesCount: 24,
-    seasons: generateSeasons('Re:ZERO - Starting Life in Another World', [
-      { season: 1, epCount: 12 },
-      { season: 2, epCount: 12 }
-    ]),
-  },
-  {
-    id: 'overlord',
-    tmdbId: '63920',
-    imdbId: 'tt4868470',
-    title: 'Overlord',
-    kind: 'Anime',
-    year: 2015,
-    rating: 7.9,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/561/1403815.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
-    synopsis: 'Watch Overlord in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Fantasy', 'Anime'],
-    seasonsCount: 2,
-    episodesCount: 24,
-    seasons: generateSeasons('Overlord', [
-      { season: 1, epCount: 12 },
-      { season: 2, epCount: 12 }
-    ]),
-  },
-  {
-    id: 'mushoku-tensei',
-    tmdbId: '94664',
-    imdbId: 'tt11936302',
-    title: 'Jobless Reincarnation',
-    kind: 'Anime',
-    year: 2021,
-    rating: 8.4,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/631/1578229.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
-    synopsis: 'Watch Jobless Reincarnation in Full HD on viewmaxxing.',
-    genres: ['Animation', 'Fantasy', 'Anime'],
-    seasonsCount: 2,
-    episodesCount: 24,
-    seasons: generateSeasons('Jobless Reincarnation', [
-      { season: 1, epCount: 12 },
-      { season: 2, epCount: 12 }
-    ]),
-  },
-  {
     id: 'fatestay-night-unlimited-blade-works',
     tmdbId: '61520',
     imdbId: 'tt3888362',
@@ -3839,26 +3654,6 @@ const CATALOG_DATA: MediaItem[] = [
       { season: 2, epCount: 12 }
     ]),
   },
-  
-  
-  {
-    id: 'george-lopez',
-    tmdbId: '2693',
-    imdbId: 'tt0310460',
-    title: 'George Lopez',
-    kind: 'Series',
-    year: 2002,
-    rating: 7.2,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/20/50007.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/uAa1yYAMOfA9x55vf9erPzMyiiW.jpg',
-    synopsis: 'The hilarity and daily life of factory manager George Lopez, his passionate wife Angie, their children, and his overbearing mother Benny.',
-    genres: ['Comedy', 'Series'],
-    seasonsCount: 6,
-    episodesCount: 120,
-    seasons: generateSeasons('George Lopez', []),
-  },
-
-  // --- FAN-FAVORITE NOSTALGIA SHOWS ---
   {
     id: 'neds-declassified',
     tmdbId: '2163',
@@ -3983,14 +3778,9 @@ const CATALOG_DATA: MediaItem[] = [
       { season: 4, epCount: 13 },
       { season: 5, epCount: 13 },
     ]),
-  },
+  }
 ];
 
-/**
- * Canonical art and IDs verified against the current TMDb catalog. The raw
- * catalog is intentionally left intact for continuity with the earlier
- * generator scripts; the exported catalog is the corrected runtime view.
- */
 const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
   'dune-part-two': { poster: 'https://image.tmdb.org/t/p/w500/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg' },
   'oppenheimer': { poster: 'https://image.tmdb.org/t/p/w500/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg' },
