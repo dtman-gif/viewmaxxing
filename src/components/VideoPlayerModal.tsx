@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { MediaItem, StreamServer } from '../types/media';
 import { getServersForItem } from '../services/mediaService';
 
@@ -28,6 +28,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTheater, setIsTheater] = useState(false);
+  const [clickShieldActive, setClickShieldActive] = useState(true);
 
   const isSeries = item.kind !== 'Movie' && !!(item.seasons && item.seasons.length > 0);
   const currentSeason = isSeries ? item.seasons?.find(s => s.seasonNumber === seasonNumber) : undefined;
@@ -38,6 +39,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setActiveServer(availableServers[0]);
     setIsLoading(true);
     setHasTimeout(false);
+    setClickShieldActive(true);
   }, [item.id, seasonNumber, episodeNumber]);
 
   useEffect(() => {
@@ -60,39 +62,56 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     };
   }, []);
 
-  // Enhanced Anti-Ad Guard Trap: Overrides window.open, traps click-ads, and catches focus loss
+  // Enhanced Anti-Ad Guard: Override window.open to instantly close any popups,
+  // block _blank anchors, and refocus the main window if focus is stolen.
   useEffect(() => {
     const originalOpen = window.open;
-    window.open = function() {
-      console.warn('[Anti-Ad Guard] Blocked popup window.open attempt');
+    window.open = function(...args: Parameters<typeof window.open>) {
+      console.warn('[Anti-Ad Guard] Blocked popup attempt:', args[0]);
+      // If a popup somehow gets created, close it immediately
+      const popup = originalOpen.apply(window, args);
+      if (popup) {
+        try { popup.close(); } catch (_) { /* cross-origin, ignore */ }
+      }
       return null;
     };
 
+    // If the iframe steals focus (ad redirect), yank it back
     const handleBlur = () => {
       setTimeout(() => {
         window.focus();
-      }, 10);
+      }, 0);
     };
 
+    // Block any _blank anchor clicks in the parent document
     const handleClickCapture = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (target) {
         const anchor = target.tagName === 'A' ? (target as HTMLAnchorElement) : target.closest('a');
         if (anchor && anchor.target === '_blank') {
-          console.warn('[Anti-Ad Guard] Blocked target="_blank" click attempt');
           e.preventDefault();
           e.stopPropagation();
         }
       }
     };
 
+    // Block beforeunload navigation attempts from ads
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      // Only block if it looks like an ad redirect (not user-initiated)
+      if (document.activeElement?.tagName === 'IFRAME') {
+        e.preventDefault();
+      }
+    };
+
     window.addEventListener('blur', handleBlur);
     document.addEventListener('click', handleClickCapture, true);
+    window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
       window.open = originalOpen;
       window.removeEventListener('blur', handleBlur);
       document.removeEventListener('click', handleClickCapture, true);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, []);
 
@@ -115,13 +134,20 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setActiveServer(availableServers[nextIndex]);
     setIsLoading(true);
     setHasTimeout(false);
+    setClickShieldActive(true);
   };
 
   const handleReconnect = () => {
     setIsLoading(true);
     setHasTimeout(false);
+    setClickShieldActive(true);
     setReloadNonce(value => value + 1);
   };
+
+  // Click shield handler: absorb the first click (the ad trigger), then disappear
+  const handleShieldClick = useCallback(() => {
+    setClickShieldActive(false);
+  }, []);
 
   const embedUrl = activeServer.getEmbedUrl(item, seasonNumber, episodeNumber);
 
@@ -233,18 +259,27 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               className="w-full h-full object-contain bg-black"
             />
           ) : (
-            <iframe
-              key={`${activeServer.id}:${embedUrl}:${reloadNonce}`}
-              src={embedUrl}
-              title={`${item.title} Player`}
-              onLoad={() => setIsLoading(false)}
-              loading="eager"
-              className="w-full h-full border-0"
-              allowFullScreen
-              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-              referrerPolicy="origin"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
-            />
+            <>
+              <iframe
+                key={`${activeServer.id}:${embedUrl}:${reloadNonce}`}
+                src={embedUrl}
+                title={`${item.title} Player`}
+                onLoad={() => setIsLoading(false)}
+                loading="eager"
+                className="w-full h-full border-0"
+                allowFullScreen
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                referrerPolicy="origin"
+              />
+              {/* Click shield: absorbs the first click (ad trigger), then disappears */}
+              {clickShieldActive && !isLoading && (
+                <div
+                  onClick={handleShieldClick}
+                  className="absolute inset-0 z-10 cursor-pointer"
+                  style={{ background: 'transparent' }}
+                />
+              )}
+            </>
           )}
 
           {/* Fullscreen Overlay Controls */}
