@@ -4173,6 +4173,78 @@ const CATALOG_DATA: MediaItem[] = [
 ];
 
 const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
+  'dragons-race-to-the-edge-featured': {
+  'poster': 'https://image.tmdb.org/t/p/w500/y5sNfaTvWR3ObILyf9uV6deAcKT.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/yVcuoQNo36FlZTavqjjjpsaUJyL.jpg'
+},
+  'how-i-met-your-mother': {
+  'poster': 'https://image.tmdb.org/t/p/w500/b34jPzmB0wZy7EjUZoleXOl2RRI.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/3f8aW6vcYRP6mTZdgXm83BiuB9t.jpg'
+},
+  'punisher': {
+  'poster': 'https://image.tmdb.org/t/p/w500/tM6xqRKXoloH9UchaJEyyRE9O1w.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/jBGjbSDRxOEudW9rmQbWDzJUKq9.jpg'
+},
+  'kick-buttowski': {
+  'poster': 'https://image.tmdb.org/t/p/w500/fkkpMA6EBCxwVP7niDeJVlRACp3.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/gzoDeOxJ1mvtoBQdk94l5HzVil2.jpg'
+},
+  'supah-ninjas': {
+  'poster': 'https://image.tmdb.org/t/p/w500/3YwHFs4Z8fjKUQEkGTphp91z8jw.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/m7AzZKljPcvZON52vklAaAfCwa4.jpg'
+},
+  'american-dragon-jake-long': {
+  'poster': 'https://image.tmdb.org/t/p/w500/sAgoJOdvuMa3DD0JDpos9bdaF9S.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/5LU77x2BK2IFn0hhyA8GbqjzMt4.jpg'
+},
+  'penguins-of-madagascar': {
+  'poster': 'https://image.tmdb.org/t/p/w500/1fRG81M83HgwupmndtgZQOBHh8o.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/tdDRR3qnwwicr2DJbaaF8CDW168.jpg'
+},
+  'my-name-is-earl': {
+  'poster': 'https://image.tmdb.org/t/p/w500/57shLTTkHvhLUhyP1t0lNZPoAxD.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/9dTbuwQy6WoVNy9hqBAuwR1MoUU.jpg'
+},
+  'everybody-hates-chris-featured': {
+  'poster': 'https://image.tmdb.org/t/p/w500/zX0xZnyReJxtGAqDOS3WcsgpOgx.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/qji729gwCW88RpIIWidlaLTul3V.jpg'
+},
+  'george-lopez-featured': {
+  'poster': 'https://image.tmdb.org/t/p/w500/jV28WAGIqAKf4uoRK4IqJz4KMY0.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/iByBNlHQL1Z8Jn4hk9Pbw8U5V1d.jpg'
+},
+  'fresh-prince-of-bel-air': {
+  'poster': 'https://image.tmdb.org/t/p/w500/fJXzwxCVr2TEkhhKRKcih9o5DYK.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/uyB27Tx3KtczuSo4tDfmiXhfuCp.jpg'
+},
+  'the-boys': {
+  'poster': 'https://image.tmdb.org/t/p/w500/in1R2dDc421JxsoRWaIIAqVI2KE.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/n6vVs6z8obNbExdD3QHTr4Utu1Z.jpg'
+},
+  'kim-possible': {
+  'poster': 'https://image.tmdb.org/t/p/w500/qsDNX8DPwWydDn9oUIhe1WcTuUH.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/olYeeEi5aa197P0s8ETXyriP9Ih.jpg'
+},
+  'big-time-rush': {
+  'poster': 'https://image.tmdb.org/t/p/w500/34y5JjZYj2paoxA0RXEppU5LRpb.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/v8NIhg212wWoW4wb3Psqvjzbwfr.jpg'
+},
+  'neds-declassified': {
+  'poster': 'https://image.tmdb.org/t/p/w500/3kUXoJFmj6vOdmqMMoiYZj0eY2F.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/uxpYsuTkfSMdTzR2LIkkjMiaybv.jpg'
+},
+  'drake-and-josh': {
+  'poster': 'https://image.tmdb.org/t/p/w500/udCvGctktHvvf8w51XyTPfcmzDa.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/kxo1T84BTJESTtIw80N984EbmWu.jpg'
+},
+  'icarly-original': {
+  'poster': 'https://image.tmdb.org/t/p/w500/zswxst53aM8g2LysdVbtQNJAiKM.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/u3rph1KVUOKbOtrPIgCb27H08Fy.jpg'
+},
+  'zoey-101-original': {
+  'poster': 'https://image.tmdb.org/t/p/w500/3eOM57RTccTSvqcYFhWwm9DAba8.jpg',
+  'backdrop': 'https://image.tmdb.org/t/p/w1280/92adEq7w76pC5Lry50N0PTsjJ1.jpg'
+},
   'eminence-in-shadow-anime': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx130298-YMdcKHytpWNH.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/130298-9yxFlFvKMwRk.jpg' },
   'naruto-original': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20-dE6UHbFFg1A5.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/20-HHxhPj5JD13a.jpg' },
   'naruto-shippuden': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1735-kGfVm0YqCPcu.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/1735.jpg' },
