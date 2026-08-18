@@ -13,6 +13,7 @@ const DEFAULT_GENRES = [
   'All',
   "⭐ Diggy's Favorites",
   'Marvel & MCU',
+  'Fate Series',
   'Action',
   'Adventure',
   'Drama',
@@ -25,6 +26,7 @@ const DEFAULT_GENRES = [
 const ANIME_GENRES = [
   'All',
   "⭐ Diggy's Favorites",
+  'Fate Series',
   'English Dub',
   'Action',
   'Adventure',
