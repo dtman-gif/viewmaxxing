@@ -4508,6 +4508,30 @@ const CATALOG_DATA: MediaItem[] = [
     genres: ["Horror","Drama","Sci-Fi","Series"],
     seasons: generateSeasons('The Strain', [{"season":1,"epCount":13},{"season":2,"epCount":13},{"season":3,"epCount":10},{"season":4,"epCount":10}]),
   },
+
+  {
+    id: 'the-vampire-diaries',
+    tmdbId: '18165',
+    imdbId: 'tt1405406',
+    title: 'The Vampire Diaries',
+    kind: 'Series',
+    year: 2009,
+    rating: 8.3,
+    poster: 'https://image.tmdb.org/t/p/w500/b3vl6wV1W8PBezFfntKTrhrehCY.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/cJYLon9ejKJV7ua03ab8Tj9u067.jpg',
+    synopsis: 'The story of two vampire brothers obsessed with the same girl in a small town where supernatural beings live secretly amongst its residents.',
+    genres: ['Drama', 'Fantasy', 'Horror', 'Romance', 'Series'],
+    seasons: generateSeasons('The Vampire Diaries', [
+      { season: 1, epCount: 22 },
+      { season: 2, epCount: 22 },
+      { season: 3, epCount: 22 },
+      { season: 4, epCount: 23 },
+      { season: 5, epCount: 22 },
+      { season: 6, epCount: 22 },
+      { season: 7, epCount: 22 },
+      { season: 8, epCount: 16 },
+    ]),
+  },
 ];
 
 const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
