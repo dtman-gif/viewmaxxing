@@ -11,9 +11,6 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
   const [hasError, setHasError] = useState<boolean>(false);
 
   const handleImageError = () => {
-    // A TMDb ID is not an image path. Trying `${tmdbId}.jpg` creates a
-    // second guaranteed failure and leaves a broken-image flash; use the
-    // designed fallback artwork immediately instead.
     setImageSrc('');
     setHasError(true);
   };
@@ -21,10 +18,10 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
   return (
     <div
       onClick={() => onClick(item)}
-      className="group relative cursor-pointer flex flex-col transition-all duration-300 transform hover:-translate-y-1.5"
+      className="group relative cursor-pointer flex flex-col transition-all duration-300 transform hover:-translate-y-2"
     >
       {/* Poster Image Container */}
-      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-panel border border-border group-hover:border-magenta/50 group-hover:shadow-lg group-hover:shadow-magenta/20 transition-all duration-300">
+      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-2xl bg-panel border border-white/[0.08] group-hover:border-magenta/60 group-hover:shadow-2xl group-hover:shadow-magenta/25 transition-all duration-300">
         {!hasError ? (
           <>
             <img
@@ -32,33 +29,33 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
               alt={item.title}
               onError={handleImageError}
               referrerPolicy="no-referrer"
-              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+              className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
               loading="lazy"
             />
-            {/* Gradient Overlay for real posters */}
-            <div className="absolute inset-0 bg-gradient-to-t from-bg via-transparent to-black/30 opacity-60 group-hover:opacity-80 transition-opacity" />
-            
+            {/* Cinematic Gradient Vignette */}
+            <div className="absolute inset-0 bg-gradient-to-t from-[#090514] via-transparent to-black/30 opacity-70 group-hover:opacity-85 transition-opacity" />
+
             {/* Offline / Lost Media Badge */}
             {item.status === 'offline' && (
-              <div className="absolute top-2 right-2 bg-red-600/90 text-white text-[10px] font-bold px-2 py-1 rounded shadow border border-red-400 z-20">
+              <div className="absolute top-2.5 right-2.5 bg-red-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-lg shadow-lg border border-red-400 z-20">
                 SERVERS DOWN
               </div>
             )}
           </>
         ) : (
-          /* Vibrant Fallback Poster Art when image URL fails or is blocked */
-          <div className="h-full w-full flex flex-col justify-between p-4 bg-gradient-to-br from-panel via-purple-950/80 to-black border border-magenta/40">
+          /* Vibrant Fallback Poster Art */
+          <div className="h-full w-full flex flex-col justify-between p-4 bg-gradient-to-br from-panel via-purple-950/90 to-[#090514] border border-magenta/40">
             <div className="flex items-center justify-between z-10">
               <span className="w-2.5 h-2.5 rounded-full bg-magenta animate-pulse" />
-              <span className="px-2 py-0.5 rounded bg-magenta/20 text-magenta text-[10px] font-bold tracking-wider uppercase border border-magenta/30">
+              <span className="px-2 py-0.5 rounded-lg bg-magenta/20 text-magenta text-[10px] font-extrabold tracking-wider uppercase border border-magenta/30">
                 {item.kind}
               </span>
             </div>
-            <div className="flex flex-col items-center justify-center my-auto text-center space-y-2 z-10">
-              <div className="w-12 h-12 rounded-full bg-magenta/20 border border-magenta/50 flex items-center justify-center text-magenta font-display font-extrabold text-xl shadow-lg shadow-magenta/30">
+            <div className="flex flex-col items-center justify-center my-auto text-center space-y-2.5 z-10">
+              <div className="w-14 h-14 rounded-2xl bg-magenta/20 border border-magenta/50 flex items-center justify-center text-magenta font-display font-extrabold text-2xl shadow-xl shadow-magenta/30">
                 {item.title.charAt(0)}
               </div>
-              <h4 className="font-display font-bold text-sm text-white leading-tight px-1">
+              <h4 className="font-display font-bold text-sm text-white leading-tight px-1 line-clamp-2">
                 {item.title}
               </h4>
             </div>
@@ -71,7 +68,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
 
         {/* Rating Badge (on top of real poster) */}
         {!hasError && item.rating && (
-          <div className="absolute top-2.5 right-2.5 flex items-center space-x-1 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-md border border-white/10 text-[11px] font-bold text-yellow-400 z-10">
+          <div className="absolute top-2.5 right-2.5 flex items-center space-x-1 px-2 py-0.5 rounded-lg bg-black/80 backdrop-blur-md border border-white/10 text-[11px] font-extrabold text-yellow-400 z-10 shadow-md">
             <span>★</span>
             <span>{item.rating}</span>
           </div>
@@ -79,15 +76,22 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
 
         {/* Media Kind Badge (on top of real poster) */}
         {!hasError && (
-          <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-md border border-white/10 text-[10px] font-semibold text-gray-200 z-10">
+          <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-lg bg-black/80 backdrop-blur-md border border-white/10 text-[10px] font-bold text-gray-200 z-10 shadow-md">
             {item.kind}
           </div>
         )}
 
-        {/* Play Icon on Hover */}
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-20">
-          <div className="flex items-center justify-center w-12 h-12 rounded-full bg-magenta text-white shadow-lg shadow-magenta/50 transform scale-75 group-hover:scale-100 transition-transform duration-300">
-            <svg className="w-6 h-6 ml-1" fill="currentColor" viewBox="0 0 24 24">
+        {/* 4K Stream Tag (bottom right) */}
+        {!hasError && (
+          <div className="absolute bottom-2.5 right-2.5 px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-md border border-white/10 text-[9px] font-mono font-bold text-cyan opacity-90 z-10">
+            4K UHD
+          </div>
+        )}
+
+        {/* Glowing Play Icon Button on Hover */}
+        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-20 bg-black/20 backdrop-blur-[2px]">
+          <div className="relative flex items-center justify-center w-14 h-14 rounded-full bg-gradient-to-tr from-magenta to-fuchsia-500 text-white shadow-2xl shadow-magenta/60 transform scale-75 group-hover:scale-100 transition-all duration-300 ring-4 ring-white/20">
+            <svg className="w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
               <path d="M8 5v14l11-7z" />
             </svg>
           </div>
@@ -96,15 +100,15 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
 
       {/* Title & Metadata below card */}
       <div className="mt-2.5 px-1">
-        <h3 className="font-display font-semibold text-sm text-white truncate group-hover:text-magenta transition-colors">
+        <h3 className="font-display font-bold text-sm text-white truncate group-hover:text-magenta transition-colors">
           {item.title}
         </h3>
-        <div className="flex items-center space-x-2 text-xs text-gray-400 mt-0.5">
+        <div className="flex items-center space-x-2 text-xs text-gray-400 mt-1 font-mono">
           <span>{item.year}</span>
           {item.seasonsCount && (
             <>
-              <span>•</span>
-              <span>{item.seasonsCount} {item.seasonsCount === 1 ? 'Season' : 'Seasons'}</span>
+              <span className="text-gray-600">•</span>
+              <span className="text-gray-300">{item.seasonsCount} {item.seasonsCount === 1 ? 'Season' : 'Seasons'}</span>
             </>
           )}
         </div>
