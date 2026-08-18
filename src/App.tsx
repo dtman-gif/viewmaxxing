@@ -71,6 +71,7 @@ export default function App() {
   const handleCategoryChange = (cat: string) => {
     setActiveCategory(cat);
     setSelectedGenre('All');
+    if (sortBy === 'diggys-favorites') setSortBy('popular');
     if (cat === 'Movies') setActiveTab('movies');
     else if (cat === 'TV Shows') setActiveTab('tv');
     else if (cat === 'Anime') setActiveTab('anime');
@@ -80,6 +81,7 @@ export default function App() {
   const handleTabChange = (tab: string) => {
     setActiveTab(tab);
     setSelectedGenre('All');
+    if (sortBy === 'diggys-favorites') setSortBy('popular');
     if (tab === 'movies') setActiveCategory('Movies');
     else if (tab === 'tv') setActiveCategory('TV Shows');
     else if (tab === 'anime') setActiveCategory('Anime');

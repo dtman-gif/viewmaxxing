@@ -113,6 +113,7 @@ export const STREAM_SERVERS: StreamServer[] = [
 ];
 
 const NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES = new Set([
+  'avatar-the-last-airbender',
   'icarly-original',
   'zoey-101-original',
   'cabinet-of-curiosities',
@@ -4701,6 +4702,25 @@ const CATALOG_DATA: MediaItem[] = [
     synopsis: 'With the help of a mysterious pill that enables the user to access 100 percent of his brain abilities, a struggling writer becomes a financial wizard.',
     genres: ['Sci-Fi', 'Thriller', 'Mystery', 'Movie', "Diggy's Favorites"],
   },
+
+  {
+    id: 'avatar-the-last-airbender',
+    tmdbId: '246',
+    imdbId: 'tt0417299',
+    title: 'Avatar: The Last Airbender (Animated Series)',
+    kind: 'Series',
+    year: 2005,
+    rating: 9.3,
+    poster: 'https://image.tmdb.org/t/p/w500/yaGt4GIutpbXHsv48tWceWg6s56.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/7oBGhqJIghRBvOwo5Qe0yM0cnMc.jpg',
+    synopsis: 'In a war-torn world of elemental magic, a young boy named Aang reawakens to undertake a dangerous mystic quest to fulfill his destiny as the Avatar.',
+    genres: ['Action', 'Adventure', 'Animation', 'Fantasy', 'Family', 'Series', "Diggy's Favorites"],
+    seasons: generateSeasons('Avatar: The Last Airbender (Animated Series)', [
+      { season: 1, epCount: 20 },
+      { season: 2, epCount: 20 },
+      { season: 3, epCount: 21 },
+    ]),
+  },
 ];
 
 const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
@@ -4956,6 +4976,7 @@ export const DIGGYS_ANIME_FAVORITES_ORDER: string[] = [
 
 export const DIGGYS_TV_FAVORITES_ORDER: string[] = [
   'teen-titans',
+  'avatar-the-last-airbender',
   'my-name-is-earl',
   'supah-ninjas',
   'american-dragon-jake-long',
