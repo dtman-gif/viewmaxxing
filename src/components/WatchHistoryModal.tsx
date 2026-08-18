@@ -14,9 +14,29 @@ export const WatchHistoryModal: React.FC<WatchHistoryModalProps> = ({
   onClear,
   onResume,
 }) => {
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.target === e.currentTarget) {
+      onClose();
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-end p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className="w-full max-w-md h-full glass-panel rounded-2xl border border-magenta/30 shadow-2xl flex flex-col overflow-hidden">
+    <div
+      onClick={handleBackdropClick}
+      className="fixed inset-0 z-50 flex items-center justify-end p-4 bg-black/70 backdrop-blur-sm animate-fade-in cursor-pointer"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md h-full glass-panel rounded-2xl border border-magenta/30 shadow-2xl flex flex-col overflow-hidden cursor-default"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-panel/80">
           <div className="flex items-center space-x-2">

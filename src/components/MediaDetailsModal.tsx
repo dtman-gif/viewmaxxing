@@ -34,13 +34,45 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     return () => { cancelled = true; };
   }, [item]);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.target === e.currentTarget) {
+      onClose();
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto">
+    <div
+      onClick={handleBackdropClick}
+      className="fixed inset-0 z-40 flex items-start justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto cursor-pointer"
+    >
+      {/* Floating Persistent Close Button (Stays Visible On Scroll) */}
+      <button
+        onClick={onClose}
+        aria-label="Close details"
+        title="Close (Esc or click outside)"
+        className="fixed top-4 right-4 sm:top-6 sm:right-8 z-50 p-2.5 sm:p-3 rounded-full bg-panel/90 text-white border border-white/20 hover:bg-magenta hover:border-magenta hover:scale-110 shadow-2xl backdrop-blur-md transition-all cursor-pointer group"
+      >
+        <svg className="w-5 h-5 sm:w-6 sm:h-6 group-hover:rotate-90 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`${item.title} details`}
-        className="relative w-full max-w-4xl glass-panel rounded-2xl border border-magenta/30 shadow-2xl overflow-hidden my-4 sm:my-8"
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-4xl glass-panel rounded-2xl border border-magenta/30 shadow-2xl overflow-hidden my-4 sm:my-8 cursor-default"
       >
         {/* Backdrop Header */}
         <div className="relative h-72 md:h-96 w-full overflow-hidden">
@@ -53,11 +85,11 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           <div className="absolute inset-0 bg-gradient-to-t from-panel via-panel/60 to-transparent" />
           <div className="absolute inset-0 bg-gradient-to-r from-panel via-panel/40 to-transparent" />
 
-          {/* Close Button */}
+          {/* Header Close Button */}
           <button
             onClick={onClose}
             aria-label="Close details"
-            className="absolute top-4 right-4 z-10 p-2 rounded-full bg-black/60 text-white hover:bg-magenta transition-colors"
+            className="absolute top-4 right-4 z-10 p-2 rounded-full bg-black/60 text-white hover:bg-magenta transition-colors sm:hidden"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
