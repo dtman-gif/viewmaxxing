@@ -115,6 +115,16 @@ export const STREAM_SERVERS: StreamServer[] = [
 export function getServersForItem(item: MediaItem, season = 1, _episode = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
 
+  if (item.id === 'danny-phantom' || item.id === 'dragon-ball-daima') {
+    return [
+      byId('vidsrc-pm'),
+      byId('vidnest'),
+      byId('2embed-cc'),
+      byId('2embed-skin'),
+      byId('multiembed'),
+    ].filter(Boolean) as StreamServer[];
+  }
+
   if (item.id === 'supah-ninjas') {
     return [
       byId('supah-direct-vault'),
@@ -856,7 +866,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'star-wars-empire-strikes-back',
-    tmdbId: '1678283',
+    tmdbId: '1891',
     imdbId: 'tt0080684',
     title: 'Star Wars: The Empire Strikes Back',
     kind: 'Movie',
@@ -1234,20 +1244,20 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'suzume-movie',
-    tmdbId: '260823',
+    tmdbId: '916224',
     imdbId: 'tt16428256',
     title: 'Suzume (English Dub)',
     kind: 'Anime',
     year: 2022,
     rating: 8.8,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/115/288794.jpg',
+    poster: 'https://image.tmdb.org/t/p/w500/vIeu8WysZrTS7H2ND0BMFm60Zvo.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'A 17-year-old girl named Suzume helps a mysterious young man close doors from the other side that are releasing disasters.',
-    genres: ['Animation', 'Adventure', 'Anime', 'English Dub'],
+    genres: ['Animation', 'Adventure', 'Anime', 'English Dub', 'Movie'],
   },
   {
     id: 'your-name-movie',
-    tmdbId: '9860',
+    tmdbId: '372058',
     imdbId: 'tt5311514',
     title: 'Your Name (English Dub)',
     kind: 'Anime',
@@ -1256,7 +1266,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://image.tmdb.org/t/p/w500/q719jXXEzOoYaps6babgKnONONX.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: 'Two high school strangers find themselves inexplicably linked when they begin swapping bodies across space and time.',
-    genres: ['Animation', 'Drama', 'Anime', 'English Dub'],
+    genres: ['Animation', 'Drama', 'Anime', 'English Dub', 'Movie'],
   },
   {
     id: 'dune-part-two',
@@ -1279,10 +1289,10 @@ const CATALOG_DATA: MediaItem[] = [
     kind: 'Movie',
     year: 2023,
     rating: 8.9,
-    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/280/700901.jpg',
+    poster: 'https://image.tmdb.org/t/p/w500/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/xOMo8ScSu2236evRzudxN3m1d63.jpg',
     synopsis: 'Watch Oppenheimer in Full HD on viewmaxxing.',
-    genres: ['Action', 'Adventure', 'Movie'],
+    genres: ['Biography', 'Drama', 'History', 'Movie'],
   },
   {
     id: 'deadpool-and-wolverine',
