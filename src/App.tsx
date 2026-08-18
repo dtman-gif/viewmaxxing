@@ -7,7 +7,7 @@ import { MediaDetailsModal } from './components/MediaDetailsModal';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { WatchHistoryModal } from './components/WatchHistoryModal';
 import { MediaItem, Episode, WatchProgress } from './types/media';
-import { searchCatalog, getFeaturedItems, getMediaById } from './services/mediaService';
+import { searchCatalog, getFeaturedItems, getMediaById, DIGGYS_FAVORITES_ORDER } from './services/mediaService';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('home');
@@ -85,13 +85,29 @@ export default function App() {
   let mediaItems = searchCatalog(searchQuery, activeCategory);
 
   if (selectedGenre !== 'All') {
-    const g = selectedGenre.toLowerCase();
-    mediaItems = mediaItems.filter(item =>
-      item.genres.some(genre => genre.toLowerCase().includes(g))
-    );
+    if (selectedGenre.includes("Diggy's Favorites")) {
+      mediaItems = mediaItems.filter(item =>
+        DIGGYS_FAVORITES_ORDER.includes(item.id) ||
+        item.genres.some(g => g.toLowerCase().includes("diggy's favorites"))
+      );
+    } else {
+      const g = selectedGenre.toLowerCase();
+      mediaItems = mediaItems.filter(item =>
+        item.genres.some(genre => genre.toLowerCase().includes(g))
+      );
+    }
   }
 
   mediaItems = [...mediaItems].sort((a, b) => {
+    if (sortBy === 'diggys-favorites' || selectedGenre.includes("Diggy's Favorites")) {
+      const indexA = DIGGYS_FAVORITES_ORDER.indexOf(a.id);
+      const indexB = DIGGYS_FAVORITES_ORDER.indexOf(b.id);
+      if (indexA !== -1 && indexB !== -1) {
+        return indexA - indexB;
+      }
+      if (indexA !== -1) return -1;
+      if (indexB !== -1) return 1;
+    }
     if (sortBy === 'newest') {
       return b.year - a.year;
     } else if (sortBy === 'oldest') {
@@ -305,6 +321,7 @@ export default function App() {
               selectedGenre={selectedGenre}
               onGenreChange={setSelectedGenre}
               totalCount={mediaItems.length}
+              activeCategory={activeCategory}
             />
 
             {mediaItems.length === 0 ? (

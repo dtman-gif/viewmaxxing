@@ -158,6 +158,16 @@ export function getServersForItem(item: MediaItem, season = 1, _episode = 1): St
 }
 
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {
+  'Soul Eater': [ { season: 1, epCount: 51 } ],
+  '91 Days': [ { season: 1, epCount: 12 } ],
+  'The Rising of the Shield Hero': [ { season: 1, epCount: 25 }, { season: 2, epCount: 13 }, { season: 3, epCount: 12 } ],
+  'The Seven Deadly Sins': [ { season: 1, epCount: 24 } ],
+  'SAKAMOTO DAYS': [ { season: 1, epCount: 11 } ],
+  'Gachiakuta': [ { season: 1, epCount: 24 } ],
+  'Chivalry of a Failed Knight': [ { season: 1, epCount: 12 } ],
+  'MASHLE: MAGIC AND MUSCLES': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 } ],
+  'Vermeil in Gold': [ { season: 1, epCount: 12 } ],
+
   "Ned's Declassified School Survival Guide": [ { season: 1, epCount: 13 }, { season: 2, epCount: 20 }, { season: 3, epCount: 22 } ],
   'Danny Phantom': [ { season: 1, epCount: 20 }, { season: 2, epCount: 20 }, { season: 3, epCount: 13 } ],
   'Drake & Josh': [ { season: 1, epCount: 6 }, { season: 2, epCount: 14 }, { season: 3, epCount: 17 }, { season: 4, epCount: 19 } ],
@@ -3778,7 +3788,212 @@ const CATALOG_DATA: MediaItem[] = [
       { season: 4, epCount: 13 },
       { season: 5, epCount: 13 },
     ]),
-  }
+  },
+
+// --- DIGGY'S FAVORITES & NEW HIGH-DEMAND ANIME ---
+  {
+    id: 'soul-eater',
+    tmdbId: '31913',
+    imdbId: 'tt1214085',
+    title: 'Soul Eater',
+    kind: 'Anime',
+    year: 2008,
+    rating: 8.0,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx3588-VdO9yD6Qe8tP.png',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/3588-cwt5FkIHzpG7.jpg',
+    synopsis: 'Set in the Shinigami technical school for weapon meisters, the series revolves around 3 groups of each a weapon meister and a human weapon.',
+    genres: ['Action', 'Comedy', 'Fantasy', 'Supernatural', 'Anime', 'English Dub', "Diggy's Favorites"],
+    seasonsCount: 1,
+    episodesCount: 51,
+    seasons: generateSeasons('Soul Eater', [
+      { season: 1, epCount: 51 }
+    ]),
+  },
+  {
+    id: '91-days',
+    tmdbId: '66795',
+    imdbId: 'tt5808796',
+    title: '91 Days',
+    kind: 'Anime',
+    year: 2016,
+    rating: 7.7,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21679-eUeD8JgL0L9d.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21679-11sWz1x1bXzJ.jpg',
+    synopsis: 'During Prohibition, the law held no power and the mafia ruled the town. Avilio Bruno returns to seek vengeance against the Vanetti family.',
+    genres: ['Action', 'Drama', 'Psychological', 'Anime', 'English Dub', "Diggy's Favorites"],
+    seasonsCount: 1,
+    episodesCount: 12,
+    seasons: generateSeasons('91 Days', [
+      { season: 1, epCount: 12 }
+    ]),
+  },
+  {
+    id: 'rising-of-the-shield-hero',
+    tmdbId: '83095',
+    imdbId: 'tt8401392',
+    title: 'The Rising of the Shield Hero',
+    kind: 'Anime',
+    year: 2019,
+    rating: 7.9,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx99263-eI8tqG0zH2qB.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/99263-K8QG3j1kK9xK.jpg',
+    synopsis: 'Naofumi Iwatani is summoned to a parallel world to become the Shield Hero. Betrayed and falsely accused, he rises from the bottom to save the kingdom.',
+    genres: ['Action', 'Adventure', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    seasonsCount: 3,
+    episodesCount: 50,
+    seasons: generateSeasons('The Rising of the Shield Hero', [
+      { season: 1, epCount: 25 },
+      { season: 2, epCount: 13 },
+      { season: 3, epCount: 12 }
+    ]),
+  },
+  {
+    id: 'akame-ga-kill',
+    tmdbId: '61414',
+    imdbId: 'tt3862708',
+    title: 'Akame ga Kill!',
+    kind: 'Anime',
+    year: 2014,
+    rating: 7.8,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20613-2o9L9z4e0Z6Q.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/20613-xX1yZ0w1vV2u.jpg',
+    synopsis: 'Tatsumi travels to the Capital to raise money for his home, only to discover brutal corruption and join Night Raid, an assassin group revolting against the Empire.',
+    genres: ['Action', 'Adventure', 'Drama', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    seasonsCount: 1,
+    episodesCount: 24,
+    seasons: generateSeasons('Akame ga Kill!', [
+      { season: 1, epCount: 24 }
+    ]),
+  },
+  {
+    id: 'seven-deadly-sins',
+    tmdbId: '61582',
+    imdbId: 'tt3909224',
+    title: 'The Seven Deadly Sins',
+    kind: 'Anime',
+    year: 2014,
+    rating: 7.7,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20789-fDk4l1G9bE2z.png',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/20789-qwG9GcxIrmVE.jpg',
+    synopsis: 'Princess Elizabeth seeks the legendary Seven Deadly Sins to help reclaim her kingdom from the corrupt Holy Knights.',
+    genres: ['Action', 'Adventure', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    seasonsCount: 1,
+    episodesCount: 24,
+    seasons: generateSeasons('The Seven Deadly Sins', [
+      { season: 1, epCount: 24 }
+    ]),
+  },
+  {
+    id: 'sakamoto-days',
+    tmdbId: '254838',
+    imdbId: 'tt32479420',
+    title: 'SAKAMOTO DAYS',
+    kind: 'Anime',
+    year: 2025,
+    rating: 8.5,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx177709-e5Qx6RlsBgD5.png',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/177709-yeZ7ciQULJRx.jpg',
+    synopsis: 'Taro Sakamoto, a legendary ex-hitman who retired for love, must protect his peaceful family convenience store from a wave of assassins.',
+    genres: ['Action', 'Comedy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    seasonsCount: 1,
+    episodesCount: 11,
+    seasons: generateSeasons('SAKAMOTO DAYS', [
+      { season: 1, epCount: 11 }
+    ]),
+  },
+  {
+    id: 'gachiakuta',
+    tmdbId: '256860',
+    imdbId: 'tt32675681',
+    title: 'Gachiakuta',
+    kind: 'Anime',
+    year: 2025,
+    rating: 8.6,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx178025-cWJKEsZynkil.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/178025-WvcXi1J2SGRa.jpg',
+    synopsis: 'Falsely accused of murder and thrown into the Abyss where humanity dumps its trash, Rudo awakens a deadly power to seek vengeance against those who exiled him.',
+    genres: ['Action', 'Drama', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    seasonsCount: 1,
+    episodesCount: 24,
+    seasons: generateSeasons('Gachiakuta', [
+      { season: 1, epCount: 24 }
+    ]),
+  },
+  {
+    id: 'chivalry-of-a-failed-knight',
+    tmdbId: '64259',
+    imdbId: 'tt5030278',
+    title: 'Chivalry of a Failed Knight',
+    kind: 'Anime',
+    year: 2015,
+    rating: 7.6,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/nx21092-1NML6TdngmBq.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/n21092-WTe5Lx5sLQy1.jpg',
+    synopsis: 'Ikki Kurogane, the Worst One with no magical aptitude, aims to rise to the top of the Seven Star Sword Art Festival by mastering pure sword technique.',
+    genres: ['Action', 'Fantasy', 'Romance', 'Anime', 'English Dub', "Diggy's Favorites"],
+    seasonsCount: 1,
+    episodesCount: 12,
+    seasons: generateSeasons('Chivalry of a Failed Knight', [
+      { season: 1, epCount: 12 }
+    ]),
+  },
+  {
+    id: 'mashle-magic-and-muscles',
+    tmdbId: '205424',
+    imdbId: 'tt21209876',
+    title: 'MASHLE: MAGIC AND MUSCLES',
+    kind: 'Anime',
+    year: 2023,
+    rating: 7.7,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx151801-XxVf22Le6C8o.png',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/151801-zBFaJMIJFWfS.jpg',
+    synopsis: 'In a world where magic is everything, Mash Burnedead has no magic at all. Armed only with superhuman muscles, he enrolls in Easton Magic Academy to become a Divine Visionary.',
+    genres: ['Action', 'Comedy', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    seasonsCount: 2,
+    episodesCount: 24,
+    seasons: generateSeasons('MASHLE: MAGIC AND MUSCLES', [
+      { season: 1, epCount: 12 },
+      { season: 2, epCount: 12 }
+    ]),
+  },
+  {
+    id: 'vermeil-in-gold',
+    tmdbId: '198132',
+    imdbId: 'tt18563820',
+    title: 'Vermeil in Gold',
+    kind: 'Anime',
+    year: 2022,
+    rating: 7.2,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx146210-ZnIithxFLLHn.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/146210-JtUyWvjL0PMz.jpg',
+    synopsis: 'Failing student Alto summons the sealed legendary she-devil Vermeil as his familiar, discovering her immense demonic power is replenished with a kiss.',
+    genres: ['Fantasy', 'Romance', 'Ecchi', 'Anime', 'English Dub', "Diggy's Favorites"],
+    seasonsCount: 1,
+    episodesCount: 12,
+    seasons: generateSeasons('Vermeil in Gold', [
+      { season: 1, epCount: 12 }
+    ]),
+  },
+  {
+    id: 'psycho-pass',
+    tmdbId: '43865',
+    imdbId: 'tt2379308',
+    title: 'PSYCHO-PASS',
+    kind: 'Anime',
+    year: 2012,
+    rating: 8.2,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx13601-i42VFuHpqEOJ.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/13601-YrCmS1oY4uBZ.jpg',
+    synopsis: 'In a futuristic Japan governed by the Sibyl System which measures criminal intent, Inspector Akane Tsunemori and Enforcer Shinya Kougami investigate brutal cyber crimes.',
+    genres: ['Action', 'Sci-Fi', 'Psychological', 'Thriller', 'Anime', 'English Dub', "Diggy's Favorites"],
+    seasonsCount: 3,
+    episodesCount: 41,
+    seasons: generateSeasons('PSYCHO-PASS', [
+      { season: 1, epCount: 22 },
+      { season: 2, epCount: 11 },
+      { season: 3, epCount: 8 }
+    ]),
+  },
 ];
 
 const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
@@ -3966,3 +4181,31 @@ export function searchCatalog(query: string, category: string = 'All'): MediaIte
 export function getMediaById(id: string): MediaItem | undefined {
   return CATALOG.find(item => item.id === id);
 }
+
+export const DIGGYS_FAVORITES_ORDER: string[] = [
+  'eminence-in-shadow-anime',
+  'classroom-of-the-elite-anime',
+  're-zero',
+  'black-clover-series',
+  'demon-slayer',
+  'attack-on-titan',
+  'solo-leveling',
+  'solo-leveling-s2',
+  'naruto-original',
+  'naruto-shippuden',
+  'death-note',
+  'hunter-x-hunter',
+  'psycho-pass',
+  'blue-lock',
+  'kaiju-no-8',
+  'soul-eater',
+  '91-days',
+  'rising-of-the-shield-hero',
+  'akame-ga-kill',
+  'seven-deadly-sins',
+  'sakamoto-days',
+  'gachiakuta',
+  'chivalry-of-a-failed-knight',
+  'mashle-magic-and-muscles',
+  'vermeil-in-gold',
+];
