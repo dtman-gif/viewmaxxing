@@ -3,9 +3,25 @@ import React from 'react';
 interface SidebarProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
+  catalogCounts: {
+    total: number;
+    movies: number;
+    series: number;
+    anime: number;
+  };
+  hiddenCount: number;
+  showHidden: boolean;
+  onToggleShowHidden: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
+export const Sidebar: React.FC<SidebarProps> = ({
+  activeTab,
+  onTabChange,
+  catalogCounts,
+  hiddenCount,
+  showHidden,
+  onToggleShowHidden,
+}) => {
   const navItems = [
     {
       id: 'home',
@@ -16,19 +32,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
     {
       id: 'movies',
       label: 'Movies',
-      badge: '115+',
+      badge: String(catalogCounts.movies),
       icon: 'M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z',
     },
     {
       id: 'tv',
       label: 'TV Shows',
-      badge: '95+',
+      badge: String(catalogCounts.series),
       icon: 'M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z',
     },
     {
       id: 'anime',
       label: 'Anime',
-      badge: '75+',
+      badge: String(catalogCounts.anime),
       icon: 'M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
     },
     {
@@ -49,7 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
               Explore Catalog
             </span>
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-gray-400 font-mono">
-              287 Titles
+              {catalogCounts.total} Titles
             </span>
           </div>
 
@@ -129,9 +145,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
           </span>
         </div>
         <p className="text-[11px] text-gray-400 leading-relaxed">
-          Embed isolation enabled. 4K fast multi-server mirrors ready with zero intrusive popups.
+          Popup guard enabled. Verified playback routes only; failed providers are removed from the picker.
         </p>
       </div>
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          onClick={onToggleShowHidden}
+          aria-pressed={showHidden}
+          className="mt-3 w-full px-3 py-2 rounded-xl text-xs font-bold text-gray-300 border border-white/[0.08] hover:border-magenta/40 hover:text-white transition"
+        >
+          {showHidden ? 'Hide marked titles' : `Show hidden titles (${hiddenCount})`}
+        </button>
+      )}
     </aside>
   );
 };

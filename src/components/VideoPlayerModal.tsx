@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MediaItem, StreamServer } from '../types/media';
+import { MediaItem, StreamServer, Episode } from '../types/media';
 import { getServersForItem } from '../services/mediaService';
 
 interface VideoPlayerModalProps {
   item: MediaItem;
   seasonNumber?: number;
   episodeNumber?: number;
-  episode?: any;
+  episode?: Episode;
   onClose: () => void;
   onPrevEpisode?: () => void;
   onNextEpisode?: () => void;
@@ -16,28 +16,38 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   item,
   seasonNumber = 1,
   episodeNumber = 1,
+  episode,
   onClose,
   onPrevEpisode,
   onNextEpisode,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const availableServers = getServersForItem(item, seasonNumber, episodeNumber);
-  const [activeServer, setActiveServer] = useState<StreamServer>(availableServers[0]);
+  const [activeServer, setActiveServer] = useState<StreamServer | null>(availableServers[0] ?? null);
   const [isLoading, setIsLoading] = useState(true);
   const [hasTimeout, setHasTimeout] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [failedServerIds, setFailedServerIds] = useState<string[]>([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTheater, setIsTheater] = useState(false);
 
   const isSeries = item.kind !== 'Movie' && !!(item.seasons && item.seasons.length > 0);
   const currentSeason = isSeries ? item.seasons?.find(s => s.seasonNumber === seasonNumber) : undefined;
-  const currentEpisode = isSeries ? currentSeason?.episodes?.find(e => e.episodeNumber === episodeNumber) : undefined;
+  const currentEpisode = isSeries
+    ? episode || currentSeason?.episodes?.find(e => e.episodeNumber === episodeNumber)
+    : undefined;
   const episodeTitle = currentEpisode?.title || `Episode ${episodeNumber}`;
+  const playbackSubtitle = item.kind === 'Movie'
+    ? `Movie (${item.year})`
+    : isSeries
+    ? `Season ${seasonNumber} · Episode ${episodeNumber} · ${episodeTitle}`
+    : `Anime special (${item.year})`;
 
   useEffect(() => {
-    setActiveServer(availableServers[0]);
+    setActiveServer(availableServers[0] ?? null);
     setIsLoading(true);
     setHasTimeout(false);
+    setFailedServerIds([]);
   }, [item.id, seasonNumber, episodeNumber]);
 
   useEffect(() => {
@@ -48,7 +58,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     }, 15000);
 
     return () => clearTimeout(timer);
-  }, [activeServer.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading]);
+  }, [activeServer?.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -65,10 +75,6 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     const originalOpen = window.open;
     window.open = function(...args: Parameters<typeof window.open>) {
       console.warn('[AdGuard] Blocked popup window.open attempt:', args[0]);
-      const popup = originalOpen.apply(window, args);
-      if (popup) {
-        try { popup.close(); } catch (_) { /* cross-origin */ }
-      }
       return null;
     };
 
@@ -113,9 +119,16 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   };
 
   const handleNextServer = () => {
-    const currentIndex = availableServers.findIndex(s => s.id === activeServer.id);
-    const nextIndex = (currentIndex + 1) % availableServers.length;
-    setActiveServer(availableServers[nextIndex]);
+    if (!activeServer || availableServers.length < 2) return;
+    const nextServer = availableServers.find(server =>
+      server.id !== activeServer.id && !failedServerIds.includes(server.id)
+    );
+    if (!nextServer) return;
+    setFailedServerIds(previous => previous.includes(activeServer.id)
+      ? previous
+      : [...previous, activeServer.id]
+    );
+    setActiveServer(nextServer);
     setIsLoading(true);
     setHasTimeout(false);
   };
@@ -126,7 +139,36 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setReloadNonce(value => value + 1);
   };
 
-  const embedUrl = activeServer.getEmbedUrl(item, seasonNumber, episodeNumber);
+  const markActiveServerFailed = () => {
+    if (!activeServer) return;
+    setFailedServerIds(previous => previous.includes(activeServer.id)
+      ? previous
+      : [...previous, activeServer.id]
+    );
+    setIsLoading(true);
+    setHasTimeout(true);
+  };
+
+  const embedUrl = activeServer?.getEmbedUrl(item, seasonNumber, episodeNumber) || '';
+  const visibleServers = availableServers.filter(server => !failedServerIds.includes(server.id));
+
+  if (!activeServer || !embedUrl) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4">
+        <div className="w-full max-w-md rounded-2xl border border-yellow-500/30 bg-panel p-6 text-center shadow-2xl">
+          <p className="text-sm font-bold text-yellow-300">No verified playback route is available for this episode.</p>
+          <p className="mt-2 text-xs leading-relaxed text-gray-400">The title stays visible, but the player will not guess at an unrelated source.</p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="mt-5 rounded-xl bg-magenta px-5 py-2.5 text-xs font-bold text-white transition hover:brightness-110"
+          >
+            Close Player
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/90 animate-fade-in">
@@ -150,9 +192,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                   {item.title}
                 </h2>
                 <p className="text-xs text-gray-400 font-mono">
-                  {item.kind === 'Movie'
-                    ? `Movie (${item.year})`
-                    : `Season ${seasonNumber} · Episode ${episodeNumber} · ${episodeTitle}`}
+                  {playbackSubtitle}
                 </p>
               </div>
             </div>
@@ -200,7 +240,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               {hasTimeout && (
                 <div className="mt-2 flex flex-col items-center space-y-2 animate-fade-in">
                   <p className="text-xs text-yellow-400">Stream taking longer than usual?</p>
-                  {availableServers.length > 1 && (
+                  {availableServers.length > 1 && visibleServers.some(server => server.id !== activeServer.id) && (
                     <button
                       onClick={handleNextServer}
                       className="px-4 py-2 rounded-xl text-xs font-bold bg-magenta text-white shadow-lg shadow-magenta/40 hover:brightness-110 transition"
@@ -208,7 +248,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                       Switch to Next Server ▶
                     </button>
                   )}
-                  {availableServers.length === 1 && (
+                  {(availableServers.length === 1 || !visibleServers.some(server => server.id !== activeServer.id)) && (
                     <button
                       onClick={handleReconnect}
                       className="px-4 py-2 rounded-xl text-xs font-bold bg-magenta text-white shadow-lg shadow-magenta/40 hover:brightness-110 transition"
@@ -230,6 +270,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               onCanPlay={() => setIsLoading(false)}
               onLoadedData={() => setIsLoading(false)}
               onPlay={() => setIsLoading(false)}
+              onError={markActiveServerFailed}
               onLoadStart={() => {
                 setTimeout(() => setIsLoading(false), 800);
               }}
@@ -241,6 +282,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               src={embedUrl}
               title={`${item.title} Player`}
               onLoad={() => setIsLoading(false)}
+              onError={markActiveServerFailed}
               loading="eager"
               className="w-full h-full border-0"
               allowFullScreen
@@ -290,9 +332,10 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             {/* Server Mirror Tabs */}
             <div className="flex items-center space-x-2 overflow-x-auto max-w-full pb-1 sm:pb-0">
               <span className="text-xs text-gray-400 font-medium shrink-0">Server:</span>
-              {availableServers.map(server => (
+              {visibleServers.map(server => (
                 <button
                   key={server.id}
+                  aria-pressed={activeServer.id === server.id}
                   onClick={() => {
                     if (activeServer.id !== server.id) {
                       setActiveServer(server);
@@ -306,9 +349,12 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                       : 'bg-panel border border-border text-gray-300 hover:text-white hover:border-magenta/40'
                   }`}
                 >
-                  {server.name} {server.audio ? `(${server.audio.toUpperCase()})` : ''}
+                  {server.name}
                 </button>
               ))}
+              {visibleServers.length === 0 && (
+                <span className="text-xs text-yellow-300">No route left this session</span>
+              )}
             </div>
 
             {/* Episode Navigation Buttons */}

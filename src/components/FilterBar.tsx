@@ -7,6 +7,9 @@ interface FilterBarProps {
   onGenreChange: (genre: string) => void;
   totalCount: number;
   activeCategory?: string;
+  hiddenCount: number;
+  showHidden: boolean;
+  onToggleShowHidden: () => void;
 }
 
 const DEFAULT_GENRES = [
@@ -44,6 +47,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onGenreChange,
   totalCount,
   activeCategory,
+  hiddenCount,
+  showHidden,
+  onToggleShowHidden,
 }) => {
   const genres = activeCategory === 'Anime' ? ANIME_GENRES : DEFAULT_GENRES;
 
@@ -79,6 +85,21 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
       {/* Sort Selector & Total Library Counter */}
       <div className="flex items-center space-x-3 ml-auto shrink-0">
+        {hiddenCount > 0 && (
+          <button
+            type="button"
+            onClick={onToggleShowHidden}
+            aria-pressed={showHidden}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+              showHidden
+                ? 'bg-magenta/20 border-magenta/40 text-magenta'
+                : 'bg-black/30 border-white/[0.08] text-gray-400 hover:text-white hover:border-magenta/40'
+            }`}
+            title={showHidden ? 'Hide titles you marked hidden' : 'Show titles you marked hidden'}
+          >
+            {showHidden ? 'Hide hidden' : `Hidden (${hiddenCount})`}
+          </button>
+        )}
         <div className="flex items-center space-x-2">
           <label htmlFor="sort-select" className="text-xs font-bold text-gray-400 uppercase tracking-wider font-mono">
             Sort:

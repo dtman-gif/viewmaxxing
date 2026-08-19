@@ -48,7 +48,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </span>
           </div>
           <p className="text-[10px] text-gray-400 font-mono tracking-wider uppercase hidden sm:block">
-            4K Multi-Server Stream Suite
+            Multi-Server Playback Suite
           </p>
         </div>
       </div>

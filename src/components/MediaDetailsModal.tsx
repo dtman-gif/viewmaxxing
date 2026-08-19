@@ -7,12 +7,16 @@ interface MediaDetailsModalProps {
   item: MediaItem;
   onClose: () => void;
   onPlay: (seasonNum?: number, episodeNum?: number, episode?: Episode) => void;
+  isHidden: boolean;
+  onToggleHidden: () => void;
 }
 
 export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   item,
   onClose,
   onPlay,
+  isHidden,
+  onToggleHidden,
 }) => {
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [selectedEpisode, setSelectedEpisode] = useState<number>(1);
@@ -140,6 +144,15 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               <p className="text-sm text-gray-300 leading-relaxed max-w-2xl">
                 {item.synopsis}
               </p>
+
+              <button
+                type="button"
+                onClick={onToggleHidden}
+                aria-pressed={isHidden}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold text-gray-300 border border-white/15 hover:text-white hover:border-magenta/50 transition"
+              >
+                {isHidden ? 'Show in catalog' : 'Hide from catalog'}
+              </button>
 
               {/* Play Button for Movies or Standalone Anime / Specials */}
               {(item.kind === 'Movie' || displaySeasons.length === 0) && (

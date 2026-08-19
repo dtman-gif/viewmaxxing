@@ -46,6 +46,15 @@ export default function App() {
     }
   });
   const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
+  const [hiddenMediaIds, setHiddenMediaIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('vm_pc_hidden_media');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [showHidden, setShowHidden] = useState<boolean>(false);
 
   useEffect(() => {
     try {
@@ -55,13 +64,33 @@ export default function App() {
     }
   }, [history]);
 
-  const featuredItems = getFeaturedItems(activeCategory);
+  useEffect(() => {
+    try {
+      localStorage.setItem('vm_pc_hidden_media', JSON.stringify(hiddenMediaIds));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [hiddenMediaIds]);
+
+  const catalogCounts = {
+    total: searchCatalog('', 'All').length,
+    movies: searchCatalog('', 'Movies').length,
+    series: searchCatalog('', 'TV Shows').length,
+    anime: searchCatalog('', 'Anime').length,
+  };
+  const hiddenIdSet = new Set(hiddenMediaIds);
+  const featuredItems = getFeaturedItems(activeCategory)
+    .filter(item => showHidden || !hiddenIdSet.has(item.id));
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
 
   // Reset featured index when category changes
   useEffect(() => {
     setFeaturedIndex(0);
   }, [activeCategory]);
+
+  useEffect(() => {
+    setFeaturedIndex(previous => featuredItems.length ? Math.min(previous, featuredItems.length - 1) : 0);
+  }, [featuredItems.length]);
 
   useEffect(() => {
     if (featuredItems.length <= 1) return;
@@ -99,6 +128,7 @@ export default function App() {
 
   // Filtered and Sorted media items
   let mediaItems = searchCatalog(searchQuery, activeCategory);
+  mediaItems = mediaItems.filter(item => showHidden || !hiddenIdSet.has(item.id));
 
   // Enforce strict category boundary
   if (activeCategory === 'Movies') {
@@ -201,6 +231,17 @@ export default function App() {
     });
   };
 
+  const handleToggleHidden = (item: MediaItem) => {
+    const isCurrentlyHidden = hiddenIdSet.has(item.id);
+    setHiddenMediaIds(previous => isCurrentlyHidden
+      ? previous.filter(id => id !== item.id)
+      : [...previous, item.id]
+    );
+    if (!isCurrentlyHidden && !showHidden && selectedMedia?.id === item.id) {
+      setSelectedMedia(null);
+    }
+  };
+
   // Handle Next Episode
   const handleNextEpisode = () => {
     if (!playingState || !playingState.item.seasons) return;
@@ -254,7 +295,14 @@ export default function App() {
 
       <div className="flex flex-1 overflow-hidden">
         {/* Left Sidebar */}
-        <Sidebar activeTab={activeTab} onTabChange={handleTabChange} />
+        <Sidebar
+          activeTab={activeTab}
+          onTabChange={handleTabChange}
+          catalogCounts={catalogCounts}
+          hiddenCount={hiddenMediaIds.length}
+          showHidden={showHidden}
+          onToggleShowHidden={() => setShowHidden(previous => !previous)}
+        />
 
         {/* Main Content Area */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-8">
@@ -379,6 +427,9 @@ export default function App() {
               onGenreChange={setSelectedGenre}
               totalCount={mediaItems.length}
               activeCategory={activeCategory}
+              hiddenCount={hiddenMediaIds.length}
+              showHidden={showHidden}
+              onToggleShowHidden={() => setShowHidden(previous => !previous)}
             />
 
             {mediaItems.length === 0 ? (
@@ -407,6 +458,8 @@ export default function App() {
                     key={item.id}
                     item={item}
                     onClick={selected => setSelectedMedia(selected)}
+                    isHidden={hiddenIdSet.has(item.id)}
+                    onToggleHidden={handleToggleHidden}
                   />
                 ))}
               </div>
@@ -423,6 +476,8 @@ export default function App() {
           onPlay={(sNum = 1, eNum = 1, ep) => {
             handlePlayMedia(selectedMedia, sNum, eNum, ep);
           }}
+          isHidden={hiddenIdSet.has(selectedMedia.id)}
+          onToggleHidden={() => handleToggleHidden(selectedMedia)}
         />
       )}
 

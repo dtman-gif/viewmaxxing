@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Season, Episode } from '../types/media';
 
 interface SeasonEpisodePickerProps {
@@ -15,6 +15,10 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
   activeEpisode = 1,
 }) => {
   const [selectedSeasonNum, setSelectedSeasonNum] = useState<number>(activeSeason);
+
+  useEffect(() => {
+    setSelectedSeasonNum(activeSeason);
+  }, [activeSeason]);
 
   const currentSeason = seasons.find(s => s.seasonNumber === selectedSeasonNum) || seasons[0];
 

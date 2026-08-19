@@ -4,159 +4,91 @@ const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
   's1e1': 'https://ia600407.us.archive.org/24/items/nicktoons-airings-2014-2018/Nicktoons%20Airing%20Supah%20Ninjas%20June%208%2C%202014%20at%20402am%20%28SD%20X2%20Version%29%20%28RECREATION%29.mp4',
 };
 
+export function normalizeSearchText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function getTmdbEmbedUrl(item: MediaItem, season = 1, episode = 1): string {
+  const tmdb = item.tmdbId || '';
+  if (!tmdb) return '';
+  const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
+  return isMovie
+    ? `https://vidnest.fun/movie/${tmdb}`
+    : `https://vidnest.fun/tv/${tmdb}/${season}/${episode}`;
+}
+
 export const STREAM_SERVERS: StreamServer[] = [
   {
-    id: 'vidlink-dub',
-    name: 'VidLink HD (English Dub)',
+    id: 'vidnest-standard',
+    name: 'VidNest · Verified Mirror',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      return getTmdbEmbedUrl(item, season, episode);
+    },
+  },
+  {
+    id: 'vidnest-english',
+    name: 'VidNest · English Audio',
     audio: 'dub',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1];
-      if (item.kind === 'Anime' && anilistId) {
-        return `https://vidlink.pro/anime/${anilistId}/${episode}/dub?fallback=true`;
-      }
-      const tmdb = item.tmdbId || '2317';
-      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
-      if (isMovie) {
-        return `https://vidlink.pro/movie/${tmdb}`;
-      }
-      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
+      return getTmdbEmbedUrl(item, season, episode);
     },
   },
   {
     id: 'vidnest-dub',
-    name: 'VidNest (English Dub)',
+    name: 'VidNest · English Dub',
     audio: 'dub',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
-      return `https://vidnest.fun/anime/${anilistId}/${episode}/dub`;
+      return anilistId ? `https://vidnest.fun/animepahe/${anilistId}/${episode}/dub` : '';
     },
   },
   {
-    id: 'vidlink',
-    name: 'VidLink HD (Ultra Fast CDN)',
+    id: 'vidnest-sub',
+    name: 'VidNest · Japanese / Subtitles',
+    audio: 'sub',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '2317';
-      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
-      if (isMovie) {
-        return `https://vidlink.pro/movie/${tmdb}`;
-      }
-      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
-    id: 'vidsrc-pm',
-    name: 'VidSrc.pm (Primary Cinema Vault)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '2317';
-      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
-      if (isMovie) {
-        return `https://vidsrc.pm/embed/movie/${tmdb}`;
-      }
-      return `https://vidsrc.pm/embed/tv/${tmdb}/${season}/${episode}`;
-    },
-  },
-  {
-    id: '2embed-cc',
-    name: '2Embed HD (Global Mirror)',
-    getEmbedUrl: (item, season = 1, episode = 1) => {
-      const tmdb = item.tmdbId || '2317';
-      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
-      if (isMovie) {
-        return `https://www.2embed.cc/embed/${tmdb}`;
-      }
-      return `https://www.2embed.cc/embedtv/${tmdb}&s=${season}&e=${episode}`;
+      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
+      return anilistId ? `https://vidnest.fun/animepahe/${anilistId}/${episode}/sub` : '';
     },
   },
   {
     id: 'supah-direct-vault',
-    name: 'Internet Archive Direct HD (Zero Ads)',
+    name: 'Internet Archive · Direct Playback',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const key = `s${season}e${episode}`;
       if (item.id === 'supah-ninjas' && SUPAH_NINJAS_DIRECT_VAULT[key]) {
         return SUPAH_NINJAS_DIRECT_VAULT[key];
       }
-      const tmdb = item.tmdbId || '35299';
-      return `https://vidlink.pro/tv/${tmdb}/${season}/${episode}`;
+      return '';
     },
   },
 ];
 
-const NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES = new Set([
-  'ed-edd-n-eddy',
-  'kick-buttowski',
-  'gravity-falls',
-  'adventure-time',
-  'regular-show',
-  'malcolm-in-the-middle',
-  'the-emperors-new-school',
-  'avatar-the-last-airbender',
-  'icarly-original',
-  'zoey-101-original',
-  'cabinet-of-curiosities',
-  'teen-titans',
-  'danny-phantom',
-  'penguins-of-madagascar',
-  'my-name-is-earl',
-  'kim-possible',
-  'american-dragon-jake-long',
-  'total-drama-island',
-  'samurai-jack',
-  'batman-the-animated-series',
-  'spectacular-spider-man',
-  'courage-the-cowardly-dog',
-  'fairly-oddparents',
-  'jimmy-neutron',
-  'dexters-laboratory',
-  'fosters-home-for-imaginary-friends',
-  'codename-kids-next-door',
-  'invader-zim',
-  'the-grim-adventures-of-billy-and-mandy',
-  'generator-rex',
-  'chowder',
-  'the-marvelous-misadventures-of-flapjack',
-  'ben-10',
-  'phineas-and-ferb',
-  'star-wars-clone-wars',
-  'young-justice',
-  'everybody-hates-chris',
-  'fresh-prince',
-  'george-lopez',
-]);
-
-export function getServersForItem(item: MediaItem, _season = 1, _episode = 1): StreamServer[] {
+export function getServersForItem(item: MediaItem, season = 1, episode = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
+  const hasEnglishAudio = item.genres.some(genre => normalizeSearchText(genre) === 'english dub');
+  const isAnimeSeries = item.kind === 'Anime' && !!item.seasons?.length && !!item.anilistSeasonIds;
 
   if (item.id === 'supah-ninjas') {
-    return [
-      byId('supah-direct-vault'),
-      byId('vidlink'),
-      byId('vidsrc-pm'),
-      byId('2embed-cc'),
-    ].filter(Boolean) as StreamServer[];
+    const directUrl = SUPAH_NINJAS_DIRECT_VAULT[`s${season}e${episode}`];
+    return directUrl ? [byId('supah-direct-vault')].filter(Boolean) as StreamServer[] : [];
   }
 
-  if (item.kind === 'Anime') {
-    return [
-      byId('vidlink-dub'),
-      byId('vidnest-dub'),
-      byId('vidsrc-pm'),
-      byId('2embed-cc'),
-    ].filter(Boolean) as StreamServer[];
+  if (isAnimeSeries) {
+    // Solo Leveling S1E1 is currently absent from the English-Dub source;
+    // exposing that dead route only creates a misleading first click.
+    const dubServer = item.id === 'solo-leveling' && season === 1 ? undefined : byId('vidnest-dub');
+    return [dubServer, byId('vidnest-sub')].filter(Boolean) as StreamServer[];
   }
 
-  if (NOSTALGIA_AND_SPECIAL_PRIORITY_TITLES.has(item.id)) {
-    return [
-      byId('vidsrc-pm'),
-      byId('vidlink'),
-      byId('2embed-cc'),
-    ].filter(Boolean) as StreamServer[];
-  }
-
-  return [
-    byId('vidlink'),
-    byId('vidsrc-pm'),
-    byId('2embed-cc'),
-  ].filter(Boolean) as StreamServer[];
+  const preferredServer = byId(hasEnglishAudio ? 'vidnest-english' : 'vidnest-standard');
+  return preferredServer ? [preferredServer] : [];
 }
 
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {
@@ -317,10 +249,9 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
 };
 
 export function generateSeasons(showTitle: string, seasonConfigs: { season: number; epCount: number }[]): Season[] {
-  const normalizedTitle = showTitle.toLowerCase();
+  const normalizedTitle = normalizeSearchText(showTitle);
   const lookupKey = Object.keys(LATEST_SHOW_SEASONS)
-    .filter(k => normalizedTitle.includes(k.toLowerCase()) || k.toLowerCase().includes(normalizedTitle))
-    .sort((a, b) => b.length - a.length)[0];
+    .find(k => normalizeSearchText(k) === normalizedTitle);
   const configs = (lookupKey && LATEST_SHOW_SEASONS[lookupKey]) ? LATEST_SHOW_SEASONS[lookupKey] : seasonConfigs;
   return configs.map(({ season, epCount }) => {
     const episodes: Episode[] = Array.from({ length: epCount }, (_, i) => {
@@ -330,7 +261,7 @@ export function generateSeasons(showTitle: string, seasonConfigs: { season: numb
         seasonNumber: season,
         episodeNumber: epNum,
         title: `Episode ${epNum}`,
-        synopsis: "`Season ${season}, Episode ${epNum} of ${showTitle}.`",
+        synopsis: `Season ${season}, Episode ${epNum} of ${showTitle}.`,
         runtimeSeconds: 1440 + (epNum * 37) % 600,
       };
     });
@@ -1195,14 +1126,14 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'demon-slayer-mugen-train-movie',
-    tmdbId: '85937',
+    tmdbId: '635302',
     imdbId: 'tt11032374',
     title: 'Demon Slayer: Mugen Train (English Dub)',
     kind: 'Anime',
     year: 2020,
     rating: 9.0,
-    poster: 'https://image.tmdb.org/t/p/w500/xUfRZu2mi8jH6SzQEJGP6tjBuYj.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/3GQKYh6Trm8pxd2AypovoYQf4Ay.jpg',
+    poster: 'https://image.tmdb.org/t/p/w500/h8Rb9gBr48ODIwYUttZNYeMWeUU.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/qjGrUmKW78MCFG8PTLDBp67S27p.jpg',
     synopsis: "Tanjiro and the Flame Hashira Kyojuro Rengoku board the Mugen Train to investigate a series of mysterious disappearances.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub'],
     anilistSeasonIds: {'1':'112151'},
@@ -2093,6 +2024,7 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'drive-movie',
+    tmdbId: '242582',
     imdbId: 'tt2872718',
     title: 'Nightcrawler',
     kind: 'Movie',
@@ -2307,11 +2239,10 @@ const CATALOG_DATA: MediaItem[] = [
     synopsis: "Watch Solo Leveling Season 2 in Full HD on viewmaxxing.",
     genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
     anilistSeasonIds: {'1':'176496'},
-    seasonsCount: 2,
-    episodesCount: 24,
+    seasonsCount: 1,
+    episodesCount: 13,
     seasons: generateSeasons('Solo Leveling Season 2', [
-      { season: 1, epCount: 12 },
-      { season: 2, epCount: 12 }
+      { season: 2, epCount: 13 }
     ]),
   },
   {
@@ -4239,6 +4170,56 @@ const CATALOG_DATA: MediaItem[] = [
     synopsis: "A listless Wade Wilson toils away in civilian life with his days as the morally flexible mercenary, Deadpool, behind him. But when his homeworld faces an existential threat, Wade must reluctantly suit-up again with an even more reluctant Wolverine.",
     genres: ['Action', 'Adventure', 'Sci-Fi', 'Movie', 'MCU', 'Marvel'],
   },
+  {
+    id: 'weak-hero',
+    tmdbId: '200709',
+    imdbId: 'tt20234568',
+    title: 'Weak Hero',
+    kind: 'Series',
+    year: 2022,
+    rating: 8.5,
+    poster: 'https://image.tmdb.org/t/p/w500/5Sd01WeraL2oA3Vv6O4rcRxockn.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/q5mJ4oKfGc6Cr9reIHFzD0pQzre.jpg',
+    synopsis: 'With the aid of unexpected friends, a gifted but introverted student confronts bullies and violent foes, unaware of how dangerous his world will become.',
+    genres: ['Action', 'Drama', 'K-Drama', 'Netflix', 'English Dub'],
+    seasons: generateSeasons('Weak Hero', [
+      { season: 1, epCount: 8 },
+      { season: 2, epCount: 8 },
+    ]),
+  },
+  {
+    id: 'bloodhounds',
+    tmdbId: '127529',
+    imdbId: 'tt26315487',
+    title: 'Bloodhounds',
+    kind: 'Series',
+    year: 2023,
+    rating: 8.0,
+    poster: 'https://image.tmdb.org/t/p/w500/uSQzD7TXsL96J5ggDrJFdUs8uXU.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/zhsEnDNCQX5dlI2wbKzV90pV0B9.jpg',
+    synopsis: 'Two young boxers band together to bring justice to ruthless foes while protecting the people they love.',
+    genres: ['Action', 'Crime', 'Drama', 'K-Drama', 'Netflix', 'English Dub'],
+    seasons: generateSeasons('Bloodhounds', [
+      { season: 1, epCount: 8 },
+      { season: 2, epCount: 7 },
+    ]),
+  },
+  {
+    id: 'if-wishes-could-kill',
+    tmdbId: '285838',
+    imdbId: 'tt36104233',
+    title: 'If Wishes Could Kill',
+    kind: 'Series',
+    year: 2026,
+    rating: 7.6,
+    poster: 'https://image.tmdb.org/t/p/w500/2CfTNVaR8kZQkWtWWE3Cntaiq33.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/zV9WYOfFr4MAnzXXD8PR5J6JnN3.jpg',
+    synopsis: 'A mysterious app promises wishes, then starts a countdown to death. A group of teens must break the deadly chain to survive.',
+    genres: ['Horror', 'Drama', 'K-Drama', 'Netflix', 'English Dub'],
+    seasons: generateSeasons('If Wishes Could Kill', [
+      { season: 1, epCount: 8 },
+    ]),
+  },
 ];
 
 const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
@@ -4615,8 +4596,16 @@ export function getFeaturedItems(category: string = 'All'): MediaItem[] {
     .filter(Boolean) as MediaItem[];
 }
 
+const SEARCH_ALIASES: Record<string, string[]> = {
+  'dune-part-two': ['Dune Part Two', 'Dune Part 2'],
+  'weak-hero': ['Weak Hero Class 1', 'Weak Hero Class 2'],
+  'bloodhounds': ['Bloodhound'],
+  'if-wishes-could-kill': ['Girigo', 'Wish Your Death', 'Wish Your Death Korean Drama'],
+  'demon-slayer-mugen-train-movie': ['Mugen Train', 'Demon Slayer Mugen Train'],
+};
+
 export function searchCatalog(query: string, category: string = 'All'): MediaItem[] {
-  const q = query.toLowerCase().trim();
+  const q = normalizeSearchText(query);
 
   const filtered = CATALOG.filter(item => {
     const matchesCategory =
@@ -4628,41 +4617,16 @@ export function searchCatalog(query: string, category: string = 'All'): MediaIte
     if (!matchesCategory) return false;
     if (!q) return true;
 
+    const searchableTitles = [item.title, ...(SEARCH_ALIASES[item.id] || [])]
+      .map(normalizeSearchText);
+    const searchableGenres = item.genres.map(normalizeSearchText);
+
     return (
-      item.title.toLowerCase().includes(q) ||
-      item.genres.some(g => g.toLowerCase().includes(q)) ||
+      searchableTitles.some(title => title.includes(q)) ||
+      searchableGenres.some(genre => genre.includes(q)) ||
       item.year.toString().includes(q)
     );
   });
-
-  if (q && filtered.length === 0) {
-    const isAnime = category === 'Anime' || q.includes('anime') || q.includes('naruto') || q.includes('piece') || q.includes('dragon');
-    const isMovie = category === 'Movies' || q.includes('movie');
-    const kind = isAnime ? 'Anime' : isMovie ? 'Movie' : 'Series';
-
-    const titleFormatted = query.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-    const dynamicItem: MediaItem = {
-      id: `dynamic-${q.replace(/[^a-z0-9]/g, '-')}`,
-      title: titleFormatted,
-      kind: kind,
-      year: 2024,
-      rating: 8.5,
-      poster: 'https://image.tmdb.org/t/p/w500/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg',
-      backdrop: 'https://image.tmdb.org/t/p/w1280/56v2KjBlU4XaOv9rVYEQypROD7P.jpg',
-      synopsis: "`Stream ${titleFormatted} on viewmaxxing. Full HD stream available.`",
-      genres: [kind, 'Stream'],
-      seasonsCount: kind === 'Movie' ? undefined : 5,
-      episodesCount: kind === 'Movie' ? undefined : 50,
-      seasons: kind === 'Movie' ? undefined : generateSeasons(titleFormatted, [
-        { season: 1, epCount: 10 },
-        { season: 2, epCount: 10 },
-        { season: 3, epCount: 10 },
-        { season: 4, epCount: 10 },
-        { season: 5, epCount: 10 },
-      ]),
-    };
-    return [dynamicItem];
-  }
 
   return filtered;
 }

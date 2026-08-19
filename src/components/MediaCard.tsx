@@ -4,9 +4,11 @@ import { MediaItem } from '../types/media';
 interface MediaCardProps {
   item: MediaItem;
   onClick: (item: MediaItem) => void;
+  isHidden: boolean;
+  onToggleHidden: (item: MediaItem) => void;
 }
 
-export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
+export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick, isHidden, onToggleHidden }) => {
   const [imageSrc, setImageSrc] = useState<string>(item.poster);
   const [hasError, setHasError] = useState<boolean>(false);
 
@@ -18,7 +20,15 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
   return (
     <div
       onClick={() => onClick(item)}
-      className="group relative cursor-pointer flex flex-col transition-all duration-300 transform hover:-translate-y-2"
+      role="button"
+      tabIndex={0}
+      onKeyDown={event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onClick(item);
+        }
+      }}
+      className="group relative cursor-pointer flex flex-col transition-all duration-300 transform hover:-translate-y-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-magenta focus-visible:ring-offset-2 focus-visible:ring-offset-[#090514]"
     >
       {/* Poster Image Container */}
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-2xl bg-panel border border-white/[0.08] group-hover:border-magenta/60 group-hover:shadow-2xl group-hover:shadow-magenta/25 transition-all duration-300">
@@ -81,12 +91,19 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick }) => {
           </div>
         )}
 
-        {/* 4K Stream Tag (bottom right) */}
-        {!hasError && (
-          <div className="absolute bottom-2.5 right-2.5 px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-md border border-white/10 text-[9px] font-mono font-bold text-cyan opacity-90 z-10">
-            4K UHD
-          </div>
-        )}
+        {/* Per-device visibility control. It never opens the title details. */}
+        <button
+          type="button"
+          onClick={event => {
+            event.stopPropagation();
+            onToggleHidden(item);
+          }}
+          aria-label={isHidden ? `Show ${item.title}` : `Hide ${item.title}`}
+          title={isHidden ? 'Show this title in the catalog' : 'Hide this title from the catalog'}
+          className="absolute bottom-2.5 left-2.5 z-30 px-2 py-1 rounded-lg bg-black/75 backdrop-blur-md border border-white/20 text-[10px] font-bold text-gray-200 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 hover:bg-magenta hover:border-magenta transition"
+        >
+          {isHidden ? 'Show' : 'Hide'}
+        </button>
 
         {/* Glowing Play Icon Button on Hover */}
         <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-20 bg-black/20 backdrop-blur-[2px]">

@@ -3,6 +3,47 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Release audit checkpoint (2026-08-18)
+
+- The catalog now contains 259 identity-bound titles: 141 movies, 78 series,
+  and 40 anime. All 518 poster/backdrop URLs returned an image response in the
+  release audit. Search normalizes punctuation and aliases, and an unknown
+  query returns an honest empty state instead of fabricating a poster, season
+  list, or playback route.
+- The visible server pool is intentionally short. Current browser checks found
+  playable media and duration on VidNest movie, TV, and AnimePahe routes. The
+  old VidLink route returned an unavailable-content screen, VidSrc.pm returned
+  no usable media, and 2Embed exposed a sandbox error, so those routes are no
+  longer offered. Supah Ninjas exposes only its verified Internet Archive MP4;
+  the remaining episodes are still not available from a verified source.
+- Anime order is English Dub first and Japanese/Subtitles last when both routes
+  are available. A title/season with no verified Dub route does not get a fake
+  Dub button; Solo Leveling season 1 currently falls back to the verified
+  subtitle route, while season 2 exposes both choices.
+- The player now fails closed when a route is missing, blocks `window.open`
+  without opening then closing a popup, removes a failed route for the current
+  session, and offers reconnect/next-route controls. Iframes remain unsandboxed
+  because the tested provider explicitly refuses sandboxed playback; the
+  parent still keeps the single-window guard and does not silently redirect.
+
+### Prioritized safeguard backlog
+
+1. **P0:** Re-run the movie, TV, anime-Dub, anime-subtitle, and Supah smoke
+   checks after each provider or catalog release. A cross-origin iframe load is
+   not proof of playable duration.
+2. **P1:** Add a small reviewed provider-status manifest if the static site ever
+   needs to retire a provider without a full catalog edit. Until then, the
+   release itself is the kill switch: removing a route from `getServersForItem`
+   is deterministic and does not depend on a third-party control plane.
+3. **P1:** Add a real-device/long-play check for fullscreen, audio-track choice,
+   seeking, and next-episode handoff. Desktop browser media readiness does not
+   prove Android TV or every network path.
+
+The current release has no remote runtime kill switch or server-side proxy. That
+is deliberate: a remote switch would add another dependency and could hide a
+provider identity failure. If a provider-wide outage appears, ship a reviewed
+static route removal and leave an explicit unavailable state.
+
 | Risk | Signal | Immediate response | Durable safeguard |
 | --- | --- | --- | --- |
 | EVERYONE: the primary stream provider changes, rate-limits, or goes down | The player frame does not load, stays on a loader, or has no duration after the normal load window | Keep VidNest as the first current PC choice and use the in-player reconnect action; remove a mirror from the picker when a repeatable failure is confirmed | Keep the provider list short and manually verified; never treat a provider label as proof of health |
