@@ -17,9 +17,18 @@ checklist, not a promise that third-party providers will remain available.
   iframes, absence of the old pulse/Hub copy, live-ranked catalog ordering, and
   explicit alphabetical-sort precedence.
 
-Current live state: unchanged. This UI-only pass is ready for the focused Git
-release; production deployment remains a separate gate and must be rechecked
-on the custom domain independently.
+Production state: Pages deployment `0b74e5c2` from Git commit `ac4173e` is live
+on `main` at `https://view.maxxtopia.com/`. The custom-domain browser check
+served the new bundle, showed the Quick Start sidebar, omitted the old Hub and
+pulse shelf, kept the live-ranked catalog in the main grid, and used zero
+initial iframes. `/api/catalog?source=trending` returned HTTP 200 with
+`englishOnly: true`.
+
+The latest `provider-health` check remains HTTP 503 with service status `down`:
+Lamda, Prime, MovieBox, Videasy, and Zeta each returned HTTP 403. This is an
+upstream provider condition, not a deployment failure; the app remains
+fail-closed and no unapproved route was enabled. A fresh native playback check
+must wait for a healthy approved provider response.
 
 ## APKBox parity pass and focused web release - 2026-08-21
 
