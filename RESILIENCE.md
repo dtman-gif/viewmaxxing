@@ -3,6 +3,35 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## VidNest contract sync and playback closure - 2026-08-26
+
+- The current VidNest front end was rechecked against its live provider map.
+  Prime now uses the `vidrock` TV/movie handlers and returns its media records
+  under `sources`; the relay previously called the retired Prime
+  `hollymoviehd` handler and only understood `streams`.
+- A shared provider-route registry now feeds both the native relay and the
+  health canary. Resolver and media fetches use `cache: no-store`, so signed
+  media URLs and short-lived provider responses cannot be reused from a stale
+  Cloudflare cache entry.
+- The repair is committed as `8593352`, pushed to the release branch, and is
+  live in Pages deployment `ab75deb8`. The custom domain serves the new bundle
+  `index-BMvY7x82.js`.
+- Live health checks for all five rotating canaries report service `healthy`
+  with Videasy as the approved native fallback. Browser checks of Drake & Josh,
+  Zoey 101, Teen Titans, and Avatar: The Last Airbender each reached
+  `readyState 4`, advanced beyond two seconds, had no media error, and used
+  zero iframes.
+- The remaining provider-specific failures are upstream and were reproduced
+  after the repair: Lamda `allmovies` and corrected Prime `vidrock` return
+  Cloudflare HTTP 502; MovieBox returns an English MP4 URL but its media edge
+  returns HTTP 427 to the Pages relay. Current unapproved VidNest alternatives
+  also returned upstream 502s. No unsafe or unapproved route was enabled.
+
+The site is therefore playable for the reported titles through the approved
+native fallback, but Lamda, Prime, and MovieBox are not individually healthy.
+Their recovery remains visible to the canary and must be revalidated through
+resolver, media, and advancing-playback checks before being called restored.
+
 ## Release closure and live verification - 2026-08-26
 
 - Viewmaxxing source commit `7eea643` is pushed to `main`. The verified build
