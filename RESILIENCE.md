@@ -3,6 +3,30 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Release closure and live verification - 2026-08-26
+
+- Viewmaxxing source commit `7eea643` is pushed to `main`. The verified build
+  is live in the production Pages deployment `40d602d7` and the custom domain
+  serves the new bundle `index-C7FYcVoT.js`.
+- The production `VIEWMAXXING_RUNTIME` KV namespace is initialized with an
+  empty provider policy, so no approved route is intentionally disabled. The
+  suite-monitor source is pushed as `7f31b6b` and the live Worker version is
+  `12908db2-86dc-4fec-948a-5ccfe3a58697`.
+- Cache-busted live checks returned site HTTP 200, provider telemetry HTTP 200,
+  and a JSON provider-health response. The provider-health response is still
+  HTTP 503 with all five approved routes returning 403 and
+  `incident.scope=provider-network` / `reason=rate_limited`; the same result
+  persisted after a 22-second cooldown recheck. This is the upstream condition
+  the release now surfaces and contains, not a failed Pages deployment.
+- The live monitor returned valid JSON (HTTP 503 because the provider canary is
+  genuinely down), included both Viewmaxxing checks, and did not reproduce the
+  prior Worker exception. Telemetry was quiet at the verification moment, with
+  no synthetic production failures injected.
+
+The remaining playback gate is a real browser/device long-play check after the
+approved provider edge recovers. No unverified APKBox iframe or mirror route
+was enabled to make the current 403 look healthy.
+
 ## Provider edge rate-limit hardening - 2026-08-26
 
 The 403 incident exposed an availability gap rather than a route-safety gap:
