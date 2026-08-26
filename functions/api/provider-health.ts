@@ -1,3 +1,5 @@
+import { readEdgeJson, writeEdgeJson } from '../_shared/edgeCache';
+
 type ProviderHealthContext = {
   request: Request;
 };
@@ -10,12 +12,12 @@ type Canary = {
   episode: number;
 };
 
-const UPSTREAM_BASE = 'https://new.vidnest.fun';
 const REQUEST_TIMEOUT_MS = 7000;
 const PROBE_DEADLINE_MS = 7000;
 const PROBE_MAX_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 150;
 const ROTATION_MS = 15 * 60 * 1000;
+const HEALTH_CACHE_TTL_MS = 15_000;
 const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const VIDNEST_ALPHABET = 'RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/=';
 const MOVIEBOX_MEDIA_HOST = 'bcdn.hakunaymatata.com';
@@ -48,12 +50,12 @@ const PROVIDERS = [
   { id: 'zeta', route: 'nextgencloudfabric' },
 ] as const;
 
-function json(body: Record<string, unknown>, status: number): Response {
+function json(body: Record<string, unknown>, status: number, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
+      ...extraHeaders,
     },
   });
 }
@@ -145,6 +147,7 @@ async function isApprovedMediaReachable(
   provider: typeof PROVIDERS[number],
   payload: any,
   timeoutMs: number,
+  origin: string,
 ): Promise<boolean> {
   let source: string | null = null;
   let headers: Record<string, string> = {};
@@ -173,10 +176,13 @@ async function isApprovedMediaReachable(
   }
 
   if (!source) return false;
+  const relayUrl = new URL('/api/vidnest/stream', origin);
+  relayUrl.searchParams.set('source', source);
+  relayUrl.searchParams.set('headers', JSON.stringify(headers));
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(source, {
+    const response = await fetch(relayUrl.toString(), {
       headers: {
         Accept: headers.Accept || (provider.id === 'moviebox' ? 'video/mp4,*/*' : 'application/vnd.apple.mpegurl,*/*'),
         Range: 'bytes=0-1023',
@@ -205,12 +211,14 @@ function safeDetail(body: unknown, status: number): string {
   return status >= 200 && status < 300 ? 'payload received' : `HTTP ${status}`;
 }
 
-async function probe(provider: typeof PROVIDERS[number], canary: Canary) {
-  const path = `${provider.route}/tv/${canary.tmdbId}/${canary.season}/${canary.episode}`;
+async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin: string) {
+  const path = `tv/${canary.tmdbId}/${canary.season}/${canary.episode}`;
   const startedAt = Date.now();
   let attempts = 0;
   let lastStatus = 0;
   let lastDetail = 'provider unavailable';
+  let rateLimited = false;
+  let circuitOpen = false;
 
   while (attempts < PROBE_MAX_ATTEMPTS) {
     const remainingMs = PROBE_DEADLINE_MS - (Date.now() - startedAt);
@@ -224,10 +232,11 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary) {
     const timeout = setTimeout(() => controller.abort(), Math.min(REQUEST_TIMEOUT_MS, remainingMs));
 
     try {
-      const response = await fetch(`${UPSTREAM_BASE}/${path}`, {
+      const resolverUrl = new URL(`/api/vidnest/${path}`, origin);
+      resolverUrl.searchParams.set('server', provider.id);
+      const response = await fetch(resolverUrl.toString(), {
         headers: {
           Accept: 'application/json',
-          Referer: 'https://vidnest.fun/',
           'User-Agent': 'viewmaxxing-provider-health',
         },
         signal: controller.signal,
@@ -239,13 +248,18 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary) {
       } catch {
         body = null;
       }
+      const code = body && typeof body === 'object' && typeof (body as Record<string, unknown>).code === 'string'
+        ? String((body as Record<string, unknown>).code)
+        : '';
+      rateLimited = rateLimited || response.status === 403 || response.status === 429 || code === 'provider_rate_limited' || code === 'provider_circuit_open';
+      circuitOpen = circuitOpen || code === 'provider_circuit_open';
       const payload = response.ok ? decodeVidNestPayload(body) : null;
       const approvedRoute = response.ok
         && payload !== null
         && !(payload && typeof payload === 'object' && 'error' in payload)
         && hasApprovedRoute(provider, payload);
       const mediaReachable = approvedRoute
-        ? await isApprovedMediaReachable(provider, payload, Math.max(500, Math.min(REQUEST_TIMEOUT_MS, remainingMs)))
+        ? await isApprovedMediaReachable(provider, payload, Math.max(500, Math.min(REQUEST_TIMEOUT_MS, remainingMs)), origin)
         : false;
       const ok = approvedRoute && mediaReachable;
       if (ok) {
@@ -256,6 +270,8 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary) {
           status: response.status,
           elapsedMs: Date.now() - startedAt,
           detail: approvedRouteDetail(provider, payload),
+          rateLimited: false,
+          circuitOpen: false,
         };
       }
 
@@ -267,7 +283,7 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary) {
             ? 'no approved English route'
             : 'approved media route unavailable from this edge'
         : safeDetail(body, response.status);
-      if (!RETRYABLE_STATUSES.has(response.status) || attempts >= PROBE_MAX_ATTEMPTS) break;
+      if (!RETRYABLE_STATUSES.has(response.status) || rateLimited || attempts >= PROBE_MAX_ATTEMPTS) break;
     } catch (error) {
       lastStatus = 0;
       lastDetail = error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'provider unavailable';
@@ -288,6 +304,8 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary) {
     status: lastStatus,
     elapsedMs: Date.now() - startedAt,
     detail: attempts > 1 ? `${lastDetail} after ${attempts} attempts` : lastDetail,
+    rateLimited,
+    circuitOpen,
   };
 }
 
@@ -296,7 +314,19 @@ export const onRequest = async ({ request }: ProviderHealthContext): Promise<Res
   const requestedKey = url.searchParams.get('canary')?.toLowerCase();
   const rotationIndex = Math.floor(Date.now() / ROTATION_MS) % CANARIES.length;
   const canary = CANARIES.find(candidate => candidate.key === requestedKey) || CANARIES[rotationIndex];
-  const providers = await Promise.all(PROVIDERS.map(provider => probe(provider, canary)));
+  const cacheKey = `canary:${canary.key}`;
+  const cached = await readEdgeJson<Record<string, any>>('provider-health', cacheKey);
+  const healthHeaders = {
+    'cache-control': 'public, max-age=15, stale-while-revalidate=45',
+  };
+  if (cached) {
+    return json(cached, cached.status === 'healthy' ? 200 : 503, {
+      ...healthHeaders,
+      'x-viewmaxxing-health-cache': 'hit',
+    });
+  }
+
+  const providers = await Promise.all(PROVIDERS.map(provider => probe(provider, canary, url.origin)));
   const legacyProviders = providers.filter(provider => provider.id === 'lamda' || provider.id === 'prime');
   const legacyHealthy = legacyProviders.every(provider => provider.ok);
   const legacyStatus = legacyHealthy
@@ -310,8 +340,10 @@ export const onRequest = async ({ request }: ProviderHealthContext): Promise<Res
   // but do not page while the English MovieBox fallback is serving users.
   const healthy = providers.some(provider => provider.ok);
   const status = healthy ? 'healthy' : 'down';
+  const rateLimitedProviders = providers.filter(provider => provider.rateLimited).length;
+  const providerNetworkIncident = rateLimitedProviders >= 2 || providers.some(provider => provider.circuitOpen);
 
-  return json({
+  const health = {
     service: 'viewmaxxing',
     status,
     checkedAt: new Date().toISOString(),
@@ -323,7 +355,15 @@ export const onRequest = async ({ request }: ProviderHealthContext): Promise<Res
     },
     legacyStatus,
     approvedFallback: fallback?.id || null,
+    incident: {
+      scope: providerNetworkIncident ? 'provider-network' : healthy ? 'none' : 'canary',
+      reason: providerNetworkIncident ? 'rate_limited' : healthy ? null : 'no-approved-route',
+      retryAfterSeconds: providerNetworkIncident ? 20 : null,
+    },
     providers,
     nextRotationInMs: ROTATION_MS - (Date.now() % ROTATION_MS),
-  }, healthy ? 200 : 503);
+  };
+
+  await writeEdgeJson('provider-health', cacheKey, health, HEALTH_CACHE_TTL_MS);
+  return json(health, healthy ? 200 : 503, healthHeaders);
 };

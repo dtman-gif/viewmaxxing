@@ -3,6 +3,48 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Provider edge rate-limit hardening - 2026-08-26
+
+The 403 incident exposed an availability gap rather than a route-safety gap:
+all five logical providers share the `new.vidnest.fun` resolver edge, so an
+IP-level rate-limit block could remove every native route at once.
+
+- The native relay now keeps a short, best-effort edge circuit state in the
+  Cloudflare Cache API. Two provider paths showing 403/429 responses open a
+  20-second shared cooldown; later requests return a safe circuit response
+  without calling the upstream again. Cache failures are fail-open and leave
+  the existing approved-route checks in charge.
+- The health canary now exercises the same `/api/vidnest` resolver and media
+  relay path used by the browser, rather than validating only a separate direct
+  Worker-to-upstream path. Health responses are edge-cached for 15 seconds so
+  the status panel cannot create a probe storm.
+- The web app polls the status channel without making it a startup dependency.
+  It shows a clear provider-network incident or approved backup-route notice;
+  browsing and local progress remain available while playback recovers.
+- The player keeps its English-only, exact-host, no-CAM, no-watermark,
+  popup-free, fail-closed rules. A status banner or circuit is not proof that
+  every title or physical TV device is playable.
+
+### Current risk register
+
+| Risk | Blast radius | Detection | Fix class | Plan B |
+| --- | --- | --- | --- | --- |
+| Shared provider edge rate-limits the native resolver | EVERYONE | Two relay paths return 403/429; canary marks `provider-network` | HOT | Open the short edge circuit, show the incident state, and retry after cooldown |
+| One title/provider has a route-specific miss | SOME users | Canary has no approved route but no provider-network incident | REBUILD | Keep the title fail-closed and revalidate another approved route |
+| Health endpoint becomes unavailable | EVERYONE for status visibility | App receives no valid health payload | HOT | Fail open to normal playback logic; do not block browsing or startup |
+| A provider response changes after health is green | SOME users | Native media preflight/player error | REBUILD | Use the approved in-player fallback and retain the unavailable state |
+
+### Remaining safeguard backlog
+
+1. Add anonymous, bounded provider/status failure aggregation and an alert when
+   real browser 403 rates rise. The current canary remains the backstop; it is
+   not user telemetry.
+2. Research a genuinely independent approved native playback origin or egress
+   path. A new label under the same VidNest resolver is not independence.
+3. Keep the full acceptance chain for provider changes: resolver, manifest,
+   first segment, and advancing native playhead. Do not promote an HTTP 200 or
+   metadata-only response to healthy playback.
+
 ## Catalog-first live ranking and sidebar utility - 2026-08-26
 
 - The live catalog service remains active as a cache-first ranking signal, but

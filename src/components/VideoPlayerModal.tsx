@@ -16,6 +16,14 @@ interface DirectVideoPlayerProps {
   onEnded?: () => void;
 }
 
+function playbackErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  if (/rate.?limit|cooling down|provider_(?:rate_limited|circuit_open)/i.test(message)) {
+    return 'Playback routes are cooling down after a provider rate limit. Try again in a few seconds.';
+  }
+  return message || 'Direct playback could not be resolved.';
+}
+
 const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady, onError, onEnded }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const onReadyRef = useRef(onReady);
@@ -282,7 +290,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       })
       .catch(error => {
         if (cancelled) return;
-        setDirectPlaybackError(error instanceof Error ? error.message : 'Direct playback could not be resolved.');
+        setDirectPlaybackError(playbackErrorMessage(error));
         markActiveServerFailed();
         setIsLoading(false);
       });

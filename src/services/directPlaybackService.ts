@@ -37,6 +37,7 @@ const MOVIEBOX_REQUEST_HEADERS = {
 };
 const LOW_QUALITY_MARKERS = /\b(?:cam|hdcam|camrip|telesync|telecine|hdts|tsrip|watermark)\b/i;
 const TRANSIENT_PROVIDER_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+const NON_RETRYABLE_PROVIDER_CODES = new Set(['provider_rate_limited', 'provider_circuit_open']);
 const PROVIDER_REQUEST_TIMEOUT_MS = 6500;
 const PROVIDER_MAX_ATTEMPTS = 2;
 const PROVIDER_COOLDOWN_MS = 45_000;
@@ -246,10 +247,11 @@ async function fetchProviderPayload(endpoint: string, provider: string, deadline
       if (response.ok) return decryptVidNestPayload(body);
 
       const detail = typeof body?.error === 'string' ? ` ${body.error}` : '';
+      const code = typeof body?.code === 'string' ? body.code : '';
       const requestError = new ProviderRequestError(
         `Provider request failed (${response.status}).${detail}`,
         response.status,
-        TRANSIENT_PROVIDER_STATUSES.has(response.status),
+        TRANSIENT_PROVIDER_STATUSES.has(response.status) && !NON_RETRYABLE_PROVIDER_CODES.has(code),
       );
       lastError = requestError;
       if (!requestError.retryable || attempt === PROVIDER_MAX_ATTEMPTS - 1) throw requestError;

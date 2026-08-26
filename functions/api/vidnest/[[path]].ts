@@ -1,9 +1,14 @@
+import { readEdgeJson, writeEdgeJson } from '../../_shared/edgeCache';
+
 type PagesRequestContext = {
   request: Request;
   params: Record<string, string | string[]>;
 };
 
 const UPSTREAM_BASE = 'https://new.vidnest.fun';
+const PROVIDER_IDS = ['lamda', 'prime', 'moviebox', 'videasy', 'zeta'] as const;
+const PROVIDER_MARKER_TTL_MS = 45_000;
+const GLOBAL_CIRCUIT_TTL_MS = 20_000;
 const MEDIA_PROXY_HOST = 'megacloud.animanga.fun';
 const ANIME_PROXY_HOST = 'upcloud.animanga.fun';
 const ANIME_MEDIA_HOST = 'cdn.watching.onl';
@@ -11,14 +16,46 @@ const APPROVED_MEDIA_HOSTS = ['i-arch-400.rasta428jem.com'];
 const DIRECT_MEDIA_HOSTS = ['bcdn.hakunaymatata.com'];
 const HLS_MEDIA_HOSTS = ['tiktoks.animanga.fun', 'authenticbrandbuilders.site', 'streamvaultsrc.click'];
 
-function json(body: Record<string, string>, status: number): Response {
+function json(body: Record<string, unknown>, status: number, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
+      ...extraHeaders,
     },
   });
+}
+
+type CircuitState = { until: number };
+
+async function readGlobalCircuit(): Promise<number | null> {
+  const state = await readEdgeJson<CircuitState>('provider-circuit', 'global');
+  return state && Number.isFinite(state.until) && state.until > Date.now() ? state.until : null;
+}
+
+async function noteProviderRateLimit(provider: string): Promise<number | null> {
+  const now = Date.now();
+  await writeEdgeJson<CircuitState>('provider-circuit', `provider:${provider}`, {
+    until: now + PROVIDER_MARKER_TTL_MS,
+  }, PROVIDER_MARKER_TTL_MS);
+
+  // Two independent provider paths returning a forbidden response is the
+  // useful signal here: all five paths share the VidNest edge, so continuing
+  // to fan out requests would amplify the same IP-level block.
+  const markers = await Promise.all(PROVIDER_IDS.map(id =>
+    readEdgeJson<CircuitState>('provider-circuit', `provider:${id}`),
+  ));
+  const blockedProviders = markers.filter(state => state && state.until > now).length;
+  if (blockedProviders < 2) return null;
+
+  const until = now + GLOBAL_CIRCUIT_TTL_MS;
+  await writeEdgeJson<CircuitState>('provider-circuit', 'global', { until }, GLOBAL_CIRCUIT_TTL_MS);
+  return until;
+}
+
+function retryAfterSeconds(until: number): number {
+  return Math.max(1, Math.ceil((until - Date.now()) / 1000));
 }
 
 function routeParts(value: string | string[] | undefined): string[] {
@@ -200,6 +237,19 @@ export const onRequest = async ({ request, params }: PagesRequestContext): Promi
     return json({ error: 'Unsupported direct playback route.' }, 404);
   }
 
+  const circuitUntil = await readGlobalCircuit();
+  if (circuitUntil) {
+    const retryAfter = retryAfterSeconds(circuitUntil);
+    return json({
+      error: 'Provider network is cooling down after a rate-limit response.',
+      code: 'provider_circuit_open',
+      retryAfterSeconds: retryAfter,
+    }, 503, {
+      'retry-after': String(retryAfter),
+      'x-viewmaxxing-provider-state': 'circuit-open',
+    });
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
 
@@ -214,6 +264,19 @@ export const onRequest = async ({ request, params }: PagesRequestContext): Promi
       },
       signal: controller.signal,
     });
+
+    if (upstream.status === 403 || upstream.status === 429) {
+      const circuit = await noteProviderRateLimit(provider);
+      const retryAfter = circuit ? retryAfterSeconds(circuit) : Math.ceil(GLOBAL_CIRCUIT_TTL_MS / 1000);
+      return json({
+        error: 'Provider access is temporarily rate limited.',
+        code: 'provider_rate_limited',
+        retryAfterSeconds: retryAfter,
+      }, upstream.status, {
+        'retry-after': String(retryAfter),
+        'x-viewmaxxing-provider-state': circuit ? 'circuit-open' : 'rate-limited',
+      });
+    }
 
     return new Response(upstream.body, {
       status: upstream.status,
