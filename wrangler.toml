@@ -1,0 +1,7 @@
+name = "viewmaxxing"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-08-18"
+
+[[kv_namespaces]]
+binding = "VIEWMAXXING_ACCOUNTS"
+id = "3ff0f86db1064592a61059ea183f3248"

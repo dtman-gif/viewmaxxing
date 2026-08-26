@@ -9,6 +9,7 @@ interface SidebarProps {
     series: number;
     anime: number;
   };
+  historyCount: number;
   hiddenCount: number;
   showHidden: boolean;
   onToggleShowHidden: () => void;
@@ -18,6 +19,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onTabChange,
   catalogCounts,
+  historyCount,
   hiddenCount,
   showHidden,
   onToggleShowHidden,
@@ -112,40 +114,73 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Feature Highlights */}
+        {/* Useful shortcuts */}
         <div className="px-1">
-          <div className="p-3.5 rounded-xl bg-gradient-to-br from-magenta/10 via-purple-950/20 to-cyan/10 border border-white/[0.08] shadow-inner space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-white flex items-center gap-1.5">
-                <span>⭐</span> Diggy's Hub
-              </span>
-              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-magenta/20 text-magenta border border-magenta/30 uppercase tracking-wider">
-                Ranked #1
-              </span>
+          <div className="w-full rounded-2xl bg-gradient-to-br from-magenta/10 via-purple-950/25 to-cyan/10 border border-magenta/20 p-3.5 shadow-inner space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan font-mono">Quick start</p>
+                <h2 className="mt-1 text-sm font-display font-extrabold text-white">Pick up where you left off</h2>
+              </div>
+              <span className="rounded-full border border-white/10 bg-black/20 px-2 py-0.5 text-[9px] font-mono text-gray-400">LOCAL</span>
             </div>
-            <p className="text-[11px] text-gray-300 leading-snug">
-              Curated TV favorites (<span className="text-magenta font-semibold">Teen Titans #1</span>) and top anime & blockbusters.
+            <p className="text-[11px] text-gray-400 leading-relaxed">
+              Resume a title or jump straight into movie night.
             </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onTabChange('history')}
+                className="flex min-w-0 items-center justify-between gap-1.5 rounded-xl border border-white/[0.08] bg-black/25 px-2.5 py-2 text-left text-[11px] font-bold text-gray-200 transition hover:border-magenta/50 hover:bg-magenta/10 hover:text-white"
+                title="Open watch history"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <svg className="h-3.5 w-3.5 shrink-0 text-magenta" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span className="truncate">{historyCount > 0 ? 'Resume' : 'History'}</span>
+                </span>
+                {historyCount > 0 && <span className="rounded-full bg-magenta/20 px-1.5 py-0.5 text-[9px] text-magenta">{historyCount}</span>}
+              </button>
+              <button
+                type="button"
+                onClick={() => onTabChange('movies')}
+                className="flex min-w-0 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-black/25 px-2.5 py-2 text-left text-[11px] font-bold text-gray-200 transition hover:border-cyan/50 hover:bg-cyan/10 hover:text-white"
+                title="Browse movies"
+              >
+                <svg className="h-3.5 w-3.5 shrink-0 text-cyan" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z" />
+                </svg>
+                <span className="truncate">Movie night</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Stream Shield Engine Guard */}
-      <div className="p-3.5 glass-panel rounded-2xl border border-cyan/20 bg-gradient-to-br from-panel/90 to-[#0d071b] shadow-xl space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-2 text-xs font-bold text-cyan">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan" />
+      {/* Honest playback guard */}
+      <div className="space-y-3">
+        <div className="p-3.5 glass-panel rounded-2xl border border-cyan/20 bg-gradient-to-br from-panel/90 to-[#0d071b] shadow-xl space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2 text-xs font-bold text-cyan">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan" />
+              </span>
+              <span>Playback guard</span>
+            </div>
+            <span className="text-[9px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+              IN APP
             </span>
-            <span>AdShield Guard</span>
           </div>
-          <span className="text-[9px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-1.5 py-0.5 rounded">
-            ACTIVE
-          </span>
+          <div className="space-y-1.5 text-[10px] text-gray-400">
+            <div className="flex items-center gap-2"><span className="text-emerald-400">✓</span><span>Approved routes only</span></div>
+            <div className="flex items-center gap-2"><span className="text-emerald-400">✓</span><span>English-first source selection</span></div>
+            <div className="flex items-center gap-2"><span className="text-emerald-400">✓</span><span>Failed routes stay closed</span></div>
+          </div>
         </div>
-        <p className="text-[11px] text-gray-400 leading-relaxed">
-          Popup guard enabled. Verified playback routes only; failed providers are removed from the picker.
+        <p className="px-1 text-[10px] leading-relaxed text-gray-500">
+          A route can still be unavailable when its upstream server is down.
         </p>
       </div>
       {hiddenCount > 0 && (

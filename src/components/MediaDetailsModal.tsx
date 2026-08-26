@@ -7,6 +7,8 @@ interface MediaDetailsModalProps {
   item: MediaItem;
   onClose: () => void;
   onPlay: (seasonNum?: number, episodeNum?: number, episode?: Episode) => void;
+  watchedKeys: ReadonlySet<string>;
+  onToggleWatched: (seasonNumber: number, episodeNumber: number) => void;
   isHidden: boolean;
   onToggleHidden: () => void;
 }
@@ -15,6 +17,8 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   item,
   onClose,
   onPlay,
+  watchedKeys,
+  onToggleWatched,
   isHidden,
   onToggleHidden,
 }) => {
@@ -126,9 +130,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
 
               <h1 className="font-display font-extrabold text-3xl md:text-4xl text-white flex items-center gap-3">
                 {item.title}
-                {item.status === 'offline' && (
-                  <span className="bg-red-600/90 text-white text-xs font-bold px-2 py-1 rounded border border-red-400 whitespace-nowrap">
-                    SERVERS DOWN
+                {item.status && (
+                  <span className={`${item.status === 'cam' ? 'bg-amber-600/90 border-amber-300' : 'bg-red-600/90 border-red-400'} text-white text-xs font-bold px-2 py-1 rounded border whitespace-nowrap`}>
+                    {item.status === 'cam' ? 'CAM ONLY' : 'SERVERS DOWN'}
                   </span>
                 )}
               </h1>
@@ -145,6 +149,12 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 {item.synopsis}
               </p>
 
+              {item.status && (
+                <p className="max-w-2xl rounded-xl border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs leading-relaxed text-yellow-200">
+                  {item.statusNote || 'Playback is paused because no verified route is available right now. The title stays searchable, but the app will not redirect you to an unreviewed source.'}
+                </p>
+              )}
+
               <button
                 type="button"
                 onClick={onToggleHidden}
@@ -155,7 +165,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               </button>
 
               {/* Play Button for Movies or Standalone Anime / Specials */}
-              {(item.kind === 'Movie' || displaySeasons.length === 0) && (
+              {!item.status && (item.kind === 'Movie' || displaySeasons.length === 0) && (
                 <div className="pt-2">
                   <button
                     onClick={() => onPlay(1, 1)}
@@ -174,13 +184,21 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           {/* TV Shows / Multi-Season Anime Season & Episode Selector */}
           {displaySeasons.length > 0 && (
             <div className="pt-4 border-t border-border/80">
-              <h3 className="font-display font-bold text-lg text-white mb-3">
-                Episodes & Seasons
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 className="font-display font-bold text-lg text-white">
+                  Episodes & Seasons
+                </h3>
+                <span className="text-[11px] font-mono text-gray-400">
+                  Green marks are saved on this device
+                </span>
+              </div>
               <SeasonEpisodePicker
                 seasons={displaySeasons}
+                mediaId={item.id}
+                watchedKeys={watchedKeys}
                 activeSeason={selectedSeason}
                 activeEpisode={selectedEpisode}
+                onToggleWatched={onToggleWatched}
                 onSelectEpisode={(sNum, eNum, ep) => {
                   setSelectedSeason(sNum);
                   setSelectedEpisode(eNum);

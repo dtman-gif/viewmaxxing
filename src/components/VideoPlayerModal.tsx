@@ -1,6 +1,111 @@
 import React, { useState, useEffect, useRef } from 'react';
+import Hls from 'hls.js';
 import { MediaItem, StreamServer, Episode } from '../types/media';
 import { getServersForItem } from '../services/mediaService';
+import {
+  DirectPlayback,
+  isDirectVidNestRoute,
+  recordDirectPlaybackOutcome,
+  resolveDirectVidNestPlayback,
+} from '../services/directPlaybackService';
+
+interface DirectVideoPlayerProps {
+  playback: DirectPlayback;
+  onReady: () => void;
+  onError: () => void;
+  onEnded?: () => void;
+}
+
+const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady, onError, onEnded }) => {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const onReadyRef = useRef(onReady);
+  const onErrorRef = useRef(onError);
+  const readyReportedRef = useRef(false);
+
+  useEffect(() => {
+    onReadyRef.current = onReady;
+    onErrorRef.current = onError;
+  }, [onError, onReady]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    let hls: Hls | null = null;
+    const reportReady = () => {
+      if (readyReportedRef.current) return;
+      readyReportedRef.current = true;
+      onReadyRef.current();
+    };
+    const handleCanPlay = reportReady;
+    const handleError = () => onErrorRef.current();
+    const disableCaptions = () => {
+      Array.from(video.textTracks).forEach(track => {
+        track.mode = 'disabled';
+      });
+    };
+    video.addEventListener('canplay', handleCanPlay);
+    video.addEventListener('error', handleError);
+    video.addEventListener('loadedmetadata', disableCaptions);
+
+    if (playback.type === 'hls' && Hls.isSupported()) {
+      hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (data.fatal) onErrorRef.current();
+      });
+      hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+        hls?.loadSource(playback.url);
+      });
+      hls.attachMedia(video);
+    } else {
+      video.src = playback.url;
+      video.load();
+    }
+
+    const playTimer = window.setTimeout(() => {
+      video.play().catch(() => {
+        // Browsers may require the user's first click before autoplay. The
+        // native controls remain available and the provider page is avoided.
+      });
+    }, 150);
+
+    return () => {
+      window.clearTimeout(playTimer);
+      video.removeEventListener('canplay', handleCanPlay);
+      video.removeEventListener('error', handleError);
+      video.removeEventListener('loadedmetadata', disableCaptions);
+      hls?.destroy();
+      video.removeAttribute('src');
+      video.load();
+    };
+  }, [playback.url, playback.type]);
+
+  return (
+    <video
+      ref={videoRef}
+      controls
+      autoPlay
+      playsInline
+      onPlay={() => {
+        if (readyReportedRef.current) return;
+        readyReportedRef.current = true;
+        onReady();
+      }}
+      onEnded={onEnded}
+      className="w-full h-full object-contain bg-black"
+    >
+      {playback.subtitles?.map((subtitle, index) => (
+        <track
+          key={`${subtitle.url}:${index}`}
+          kind="subtitles"
+          src={subtitle.url}
+          srcLang={subtitle.language}
+          label={subtitle.label}
+        />
+      ))}
+    </video>
+  );
+};
 
 interface VideoPlayerModalProps {
   item: MediaItem;
@@ -8,6 +113,8 @@ interface VideoPlayerModalProps {
   episodeNumber?: number;
   episode?: Episode;
   onClose: () => void;
+  isMarkedWatched?: boolean;
+  onToggleWatched?: () => void;
   onPrevEpisode?: () => void;
   onNextEpisode?: () => void;
 }
@@ -18,6 +125,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   episodeNumber = 1,
   episode,
   onClose,
+  isMarkedWatched = false,
+  onToggleWatched,
   onPrevEpisode,
   onNextEpisode,
 }) => {
@@ -124,10 +233,6 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       server.id !== activeServer.id && !failedServerIds.includes(server.id)
     );
     if (!nextServer) return;
-    setFailedServerIds(previous => previous.includes(activeServer.id)
-      ? previous
-      : [...previous, activeServer.id]
-    );
     setActiveServer(nextServer);
     setIsLoading(true);
     setHasTimeout(false);
@@ -150,7 +255,40 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   };
 
   const embedUrl = activeServer?.getEmbedUrl(item, seasonNumber, episodeNumber) || '';
+  const directRoute = isDirectVidNestRoute(embedUrl);
+  const [directPlayback, setDirectPlayback] = useState<DirectPlayback | null>(null);
+  const [directPlaybackError, setDirectPlaybackError] = useState<string | null>(null);
   const visibleServers = availableServers.filter(server => !failedServerIds.includes(server.id));
+
+  useEffect(() => {
+    let cancelled = false;
+    setDirectPlayback(null);
+    setDirectPlaybackError(null);
+
+    if (!directRoute) return () => { cancelled = true; };
+
+    setIsLoading(true);
+    resolveDirectVidNestPlayback(embedUrl)
+      .then(playback => {
+        if (cancelled) return;
+        if (!playback) {
+          setDirectPlaybackError('No popup-safe English stream was returned by this route.');
+          markActiveServerFailed();
+          setIsLoading(false);
+          return;
+        }
+        setDirectPlayback(playback);
+        setIsLoading(true);
+      })
+      .catch(error => {
+        if (cancelled) return;
+        setDirectPlaybackError(error instanceof Error ? error.message : 'Direct playback could not be resolved.');
+        markActiveServerFailed();
+        setIsLoading(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [directRoute, embedUrl, reloadNonce]);
 
   if (!activeServer || !embedUrl) {
     return (
@@ -261,7 +399,52 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             </div>
           )}
 
-          {embedUrl.endsWith('.mp4') || embedUrl.includes('.archive.org/') || embedUrl.includes('/download/') ? (
+          {directPlayback ? (
+            <DirectVideoPlayer
+              key={`${activeServer.id}:${directPlayback.url}:${reloadNonce}`}
+              playback={directPlayback}
+              onReady={() => {
+                recordDirectPlaybackOutcome(directPlayback, true);
+                setIsLoading(false);
+              }}
+              onError={() => {
+                recordDirectPlaybackOutcome(directPlayback, false);
+                setDirectPlayback(null);
+                setDirectPlaybackError('The direct stream failed before playback could start.');
+                setIsLoading(false);
+                markActiveServerFailed();
+              }}
+              onEnded={onToggleWatched}
+            />
+          ) : directRoute ? (
+            <div className="flex h-full items-center justify-center bg-black p-6 text-center">
+              <div className="max-w-md space-y-3">
+                <p className="text-sm font-bold text-yellow-300">
+                  {directPlaybackError || 'Resolving a popup-free English stream...'}
+                </p>
+                {directPlaybackError && (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {availableServers.length > 1 && visibleServers.some(server => server.id !== activeServer.id) && (
+                      <button
+                        type="button"
+                        onClick={handleNextServer}
+                        className="rounded-xl bg-magenta px-4 py-2 text-xs font-bold text-white transition hover:brightness-110"
+                      >
+                        Try next verified audio route
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleReconnect}
+                      className="rounded-xl border border-border bg-panel px-4 py-2 text-xs font-bold text-gray-200 transition hover:border-magenta/50 hover:text-white"
+                    >
+                      Retry direct playback
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : embedUrl.endsWith('.mp4') || embedUrl.includes('.archive.org/') || embedUrl.includes('/download/') ? (
             <video
               key={`${activeServer.id}:${embedUrl}:${reloadNonce}:${seasonNumber}:${episodeNumber}`}
               src={embedUrl}
@@ -270,10 +453,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               onCanPlay={() => setIsLoading(false)}
               onLoadedData={() => setIsLoading(false)}
               onPlay={() => setIsLoading(false)}
+              onEnded={() => onToggleWatched?.()}
               onError={markActiveServerFailed}
-              onLoadStart={() => {
-                setTimeout(() => setIsLoading(false), 800);
-              }}
+              onLoadStart={() => setIsLoading(true)}
               className="w-full h-full object-contain bg-black"
             />
           ) : (
@@ -355,11 +537,31 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               {visibleServers.length === 0 && (
                 <span className="text-xs text-yellow-300">No route left this session</span>
               )}
+              <span className="text-[10px] font-mono text-gray-500 shrink-0 border-l border-border pl-2" title="The provider frame owns its own caption control; the app does not turn captions on automatically.">
+                {activeServer.audio === 'sub'
+                  ? 'Japanese audio · CC available'
+                  : activeServer.audio === 'original'
+                  ? 'English original audio · captions off'
+                  : activeServer.id === 'vidnest-standard'
+                  ? 'Original audio · captions off'
+                  : 'English audio · CC off by default'}
+              </span>
             </div>
 
             {/* Episode Navigation Buttons */}
-            {isSeries && (
-              <div className="flex items-center space-x-2 shrink-0 ml-auto sm:ml-0">
+            <div className="flex items-center space-x-2 shrink-0 ml-auto sm:ml-0">
+              {onToggleWatched && (
+                <button
+                  type="button"
+                  onClick={onToggleWatched}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${isMarkedWatched ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300' : 'bg-panel border-border text-gray-300 hover:text-white hover:border-emerald-400/50'}`}
+                  title="Save watched state on this device"
+                >
+                  {isMarkedWatched ? '✓ Watched' : 'Mark watched'}
+                </button>
+              )}
+              {isSeries && (
+                <>
                 <button
                   disabled={!onPrevEpisode}
                   onClick={onPrevEpisode}
@@ -374,9 +576,10 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 >
                   Next ▶|
                 </button>
+                </>
+              )}
               </div>
-            )}
-          </div>
+            </div>
         )}
       </div>
     </div>

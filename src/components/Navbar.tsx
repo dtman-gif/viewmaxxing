@@ -1,4 +1,5 @@
 import React from 'react';
+import { AccountUser } from '../services/accountService';
 
 interface NavbarProps {
   searchQuery: string;
@@ -7,6 +8,8 @@ interface NavbarProps {
   onCategoryChange: (cat: string) => void;
   historyCount: number;
   onOpenHistory: () => void;
+  accountUser: AccountUser | null;
+  onOpenAccount: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -16,6 +19,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onCategoryChange,
   historyCount,
   onOpenHistory,
+  accountUser,
+  onOpenAccount,
 }) => {
   const categories = [
     { id: 'All', label: 'All Library', icon: '🌌' },
@@ -25,12 +30,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   ];
 
   return (
-    <header className="sticky top-0 z-40 flex items-center justify-between px-4 sm:px-6 py-3.5 glass-nav border-b border-white/[0.08]">
+    <header className="sticky top-0 z-40 flex flex-col gap-3 px-3 sm:px-6 py-3.5 glass-nav border-b border-white/[0.08] md:flex-row md:items-center md:justify-between">
       {/* Brand Logo */}
-      <div className="flex items-center space-x-3.5">
+      <div className="flex min-w-0 items-center space-x-2.5 sm:space-x-3.5">
         <div className="relative group cursor-pointer flex items-center">
           <div className="absolute -inset-1 bg-gradient-to-r from-magenta to-cyan rounded-2xl blur-sm opacity-50 group-hover:opacity-100 transition duration-300" />
-          <div className="relative flex items-center justify-center w-11 h-11 rounded-2xl bg-black/40 border border-white/15 p-1 backdrop-blur-md shadow-xl overflow-hidden group-hover:scale-105 transition-transform duration-200">
+          <div className="relative flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-black/40 border border-white/15 p-1 backdrop-blur-md shadow-xl overflow-hidden group-hover:scale-105 transition-transform duration-200">
             <img
               src="/viewmaxxing-icon.png"
               alt="viewmaxxing logo"
@@ -40,7 +45,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
         <div>
           <div className="flex items-center space-x-2">
-            <h1 className="font-display font-extrabold text-xl sm:text-2xl tracking-tight bg-gradient-to-r from-white via-gray-100 to-magenta bg-clip-text text-transparent">
+            <h1 className="font-display font-extrabold text-lg sm:text-2xl tracking-tight bg-gradient-to-r from-white via-gray-100 to-magenta bg-clip-text text-transparent truncate">
               viewmaxxing
             </h1>
             <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-magenta/20 text-magenta border border-magenta/30 font-mono">
@@ -75,8 +80,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       {/* Search Input & Actions */}
-      <div className="flex items-center space-x-3">
-        <div className="relative w-48 sm:w-64 md:w-80">
+      <div className="flex w-full min-w-0 items-center space-x-2 sm:space-x-3 md:w-auto">
+        <div className="relative min-w-0 flex-1 md:w-48 md:flex-none sm:w-64 md:w-80">
           <input
             type="text"
             value={searchQuery}
@@ -115,7 +120,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Watch History Drawer Trigger */}
         <button
           onClick={onOpenHistory}
-          className="relative p-2 sm:p-2.5 rounded-xl glass-panel border border-white/[0.1] text-gray-300 hover:text-white hover:border-magenta/50 transition duration-200 shadow-md group"
+          className="relative shrink-0 p-2 sm:p-2.5 rounded-xl glass-panel border border-white/[0.1] text-gray-300 hover:text-white hover:border-magenta/50 transition duration-200 shadow-md group touch-manipulation"
           title="Watch History"
           aria-label="Open Watch History"
         >
@@ -128,7 +133,45 @@ export const Navbar: React.FC<NavbarProps> = ({
             </span>
           )}
         </button>
+        <button
+          onClick={onOpenAccount}
+          className="flex shrink-0 items-center gap-2 p-2 sm:px-3 sm:py-2 rounded-xl glass-panel border border-white/[0.1] text-gray-300 hover:text-white hover:border-cyan/50 transition duration-200 shadow-md touch-manipulation"
+          title={accountUser ? `Account @${accountUser.handle}` : 'Guest mode — sign in to sync'}
+          aria-label={accountUser ? `Open account @${accountUser.handle}` : 'Open account'}
+        >
+          <span className="flex items-center justify-center w-5 h-5 rounded-full bg-gradient-to-br from-cyan to-magenta text-[10px] font-extrabold text-white">
+            {accountUser ? accountUser.handle.slice(0, 1).toUpperCase() : '◉'}
+          </span>
+          <span className="hidden xl:inline text-xs font-bold max-w-24 truncate">{accountUser ? `@${accountUser.handle}` : 'Account'}</span>
+        </button>
       </div>
+
+      {/* Mobile catalog sections. The desktop capsule is hidden on small screens,
+          so keep the same navigation one thumb-swipe away on phones. */}
+      <nav
+        aria-label="Mobile catalog sections"
+        className="-mx-1 grid w-[calc(100%+0.5rem)] grid-cols-4 gap-1 rounded-2xl border border-white/[0.08] bg-black/30 p-1 md:hidden"
+      >
+        {categories.map(cat => {
+          const isActive = activeCategory === cat.id;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => onCategoryChange(cat.id)}
+              aria-pressed={isActive}
+              className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-bold leading-tight transition-all touch-manipulation sm:flex-row sm:gap-1.5 sm:px-3 sm:text-xs ${
+                isActive
+                  ? 'bg-gradient-to-r from-magenta to-purple-600 text-white shadow-lg shadow-magenta/25 border border-magenta/40'
+                  : 'border border-transparent text-gray-400 hover:bg-white/[0.06] hover:text-white'
+              }`}
+            >
+              <span aria-hidden="true" className="text-base leading-none">{cat.icon}</span>
+              <span className="max-w-full truncate">{cat.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </header>
   );
 };

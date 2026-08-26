@@ -3,28 +3,477 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Catalog-first live ranking and sidebar utility - 2026-08-26
+
+- The live catalog service remains active as a cache-first ranking signal, but
+  the UI no longer renders a separate Live catalog pulse shelf. On the default
+  Popular view, approved live matches are moved into the first catalog groups;
+  search, genre filters, and explicit sort choices remain authoritative.
+- The former Hub/support slot in the desktop sidebar is now a Quick start card
+  with working History/Resume and Movie night shortcuts. The playback note is
+  reduced to concrete approved-route, English-first, and fail-closed signals.
+- Local verification passed `npm run build`, `git diff --check`, the local Pages
+  preview, the live catalog endpoint, desktop sidebar visibility, zero initial
+  iframes, absence of the old pulse/Hub copy, live-ranked catalog ordering, and
+  explicit alphabetical-sort precedence.
+
+Current live state: unchanged. This UI-only pass is ready for the focused Git
+release; production deployment remains a separate gate and must be rechecked
+on the custom domain independently.
+
+## APKBox parity pass and focused web release - 2026-08-21
+
+- APKBox's strongest catalog trait is its live TMDB browse feed: it filters
+  `original_language != en` before rendering Movies/TV rows, labels the source
+  categories, and refreshes from a remote source while retaining cached data.
+  The web app now mirrors that behavior with a short-lived cache-first
+  `/api/catalog` pulse for trending, popular movies, and popular TV.
+- The pulse is deliberately intersected with the compiled 368-title web
+  catalog. Live TMDB data can reorder a reviewed title, but it cannot add a
+  new card or playback identity before its route has been audited.
+- APKBox's learned `ServerStatsStore` pattern is now applied to native web
+  playback: accepted provider routes record real browser outcomes in a capped
+  local Bayesian score, and Lamda/Prime/MovieBox are ranked by that evidence
+  without mixing audio variants or opening provider pages.
+- The web resolver now adds a bounded `dt_retry` key on retry attempts, which
+  reaches the upstream route through the same-origin function. Existing
+  English-only, exact-host, MP4, no-CAM, no-watermark, popup-free, and
+  fail-closed rules remain unchanged.
+- The release also adopts two live VidNest native HLS backends exposed by the
+  APKBox/player route audit: Videasy and NextGenCloudFabric (Zeta). They are
+  accepted only from exact allow-listed hosts, relayed same-origin, and
+  preflighted through the media edge before the player accepts them. Videasy's
+  exact segment host and MPEG-TS content type are normalized by the relay.
+- APKBox's VidSrc/WebView mirror chain was not ported: it is a weaker security
+  and language boundary for this web product. The native VidNest relay remains
+  the only automatic web playback surface.
+
+Local verification passed `npm run build`, the application and function
+TypeScript checks, catalog endpoint probes, provider-health probes, and a
+browser playback test. The local catalog returned an English-only feed; the
+local Teen Titans canary returned HTTP 200 with MovieBox as the approved
+fallback while Lamda/Prime remained down; native Teen Titans playback reached
+readyState 4 with an advancing playhead, zero iframes, and no media error.
+
+Production publication completed from the isolated tree as Pages deployment
+`f91c4c0b` on the `main` production branch. The custom domain now reports
+healthy user-facing service with Lamda/Prime down, MovieBox rejected at the
+Cloudflare edge, and Videasy selected as the approved native fallback. All
+five rotating canaries returned healthy; the custom-domain Teen Titans browser
+test reached readyState 4, advanced beyond 24 seconds, had no media error, and
+used zero iframes. The live catalog pulse returned HTTP 200 with
+`englishOnly: true`; the release tree intentionally contained the clean
+259-title catalog rather than unrelated dirty catalog/account work.
+
+The APKBox physical-device playback gate is separate and remains human-owned.
+Third-party provider health can still change, so keep the canary monitor and
+the 13 title-level no-route manual-review items active.
+
+## MovieBox fallback audit and local repair - 2026-08-21
+
+- A first-available-episode audit covered all 92 catalog series. Lamda/Prime
+  had a strict English result for 24 titles and no safe current-policy route
+  for 55 titles; 32 titles had no decoded Lamda/Prime payload at all in the
+  sampled episode. These are title-level canary counts, not a claim that every
+  episode in a series has the same status.
+- VidNest's documented backend list includes additional native API routes. The
+  MovieBox route returned an explicit English MP4 for 68 of the 92 sampled
+  series. The remaining five tested backends did not rescue any of the 13
+  titles that still had no safe route after the four-route audit.
+- Teen Titans S1E1 was validated beyond metadata: MovieBox returned an
+  English 1080p MP4; ffprobe identified H.264 video and AAC stereo audio; a
+  sampled frame showed program content without a visible watermark. Avatar
+  S1E1 and Breaking Bad S1E1 also returned English 1080p MP4 metadata and
+  range-readable media.
+- Local repair adds MovieBox as an internal, popup-free fallback only. It
+  accepts explicit English MP4 from the exact `bcdn.hakunaymatata.com` host,
+  relays it same-origin with byte-range headers, and keeps unknown-language,
+  HLS-only, CAM, and watermark-marked responses fail-closed. The health check
+  now distinguishes user-facing health from legacy Lamda/Prime health and
+  reports the approved fallback without exposing provider response bodies.
+- Local verification passed the provider/function TypeScript checks,
+  `npm run build`, `node --check src/worker.js`, and a browser playback test:
+  the local native player reached readyState 4, advanced to 14.4 seconds with
+  no media error, and used zero iframes. Local range probes returned HTTP 206
+  with an MP4 `ftyp` header.
+
+Current live state: unchanged. The new fallback and health semantics are local
+only; no production deployment was made from the dirty catalog worktree. The
+live endpoint must not be called repaired until an isolated release is
+reviewed, deployed, and rechecked on the custom domain.
+
+Remaining gates: deploy the focused fallback from an isolated/reviewed tree,
+verify the live Teen Titans route and rotating canary, then test a second
+title in a fresh browser. Keep the 13 title-level no-route results visible as
+manual-review items rather than adding arbitrary or unknown-language servers.
+
+## Provider canary incident and transient retry - 2026-08-21
+
+- The suite monitor alert was valid. The live rotating canary returned HTTP 503
+  because Avatar: The Last Airbender S1E2 had Lamda HTTP 502 while Prime returned
+  HTTP 200 with a valid encrypted payload. The named Teen Titans S1E1 canary
+  returned HTTP 502 from both approved providers.
+- Direct upstream checks matched the live endpoint: Lamda returned 502 for both
+  tested canaries and for a known TV route, while Prime was title-dependent. The
+  catalog identities are correct (Teen Titans TMDb 604; Avatar TMDb 246); this
+  is upstream route instability, not an ID mismatch. At that point no alternate
+  route had yet been proven safe; the later MovieBox audit is recorded above.
+- `functions/api/provider-health.ts` now retries only transient 408/425/429/
+  5xx failures within a seven-second per-provider deadline. A persistent failure
+  remains degraded/down and is labeled with the bounded attempt count.
+- `suite-monitor/src/worker.js` now includes the canary title/key and each
+  Lamda/Prime HTTP result in the alert detail, while retaining change-only
+  notification behavior.
+- Local verification passed: provider-health TypeScript check, `npm run build`,
+  `node --check src/worker.js`, `git diff --check`, and a local Pages Function
+  probe reproduced the expected degraded/down states after retries.
+
+Current live state: the new retry and alert-detail code is local only. The live
+endpoint still reports the upstream 503/502 condition and the native resolver
+continues to fail closed. No replacement route was enabled, no non-English
+source was accepted, and no production deployment was made from the dirty
+catalog worktree.
+
+Remaining gate: publish only from an isolated/reviewed release tree, then
+recheck the live canary and one approved native Prime fallback after upstream
+recovery. A physical Android TV/VSeeBox test remains separate and is not
+replaced by this provider-health check.
+
+## Reported TV provider failures and bounded recovery - 2026-08-20
+
+- A live browser check reproduced the reported Teen Titans provider 502 and a
+  second live check reproduced Avatar: The Last Airbender failing after its
+  resolver window. Direct checks also found 502s across the tested Teen Titans,
+  Ed, Edd n Eddy, Kick Buttowski, and The Emperor's New School routes. Avatar
+  returned inconsistent provider statuses, and the upstream later reported an
+  IP rate-limit message. This is upstream route instability, not a catalog
+  identity mismatch.
+- `src/services/directPlaybackService.ts` now gives every movie/TV route a
+  bounded Lamda/Prime fallback, stops retrying non-transient 403 responses,
+  caps provider requests at a deadline, and briefly cools a provider after a
+  confirmed 403/429/5xx/timeout. The UI remains native and popup-free; it does
+  not silently switch to a Sub route or accept CAM/watermarked media.
+- `functions/api/provider-health.ts` exposes a rotating, allow-listed canary
+  across the reported TV titles. It checks both approved upstream paths and
+  returns healthy, degraded, or down without exposing provider response bodies.
+  `suite-monitor` now checks this endpoint every 15 minutes and uses its
+  existing change-only Maxx bot DM path when a canary degrades or recovers.
+- The sidebar's former Diggy's Hub card is now an honest beta/support card that
+  tells users that third-party routes can fail and asks them to DM Diggy with
+  the title and episode.
+
+### Safeguard boundary
+
+| Failure | Signal | Immediate response | Durable safeguard |
+| --- | --- | --- | --- |
+| Provider-wide 403/429/5xx or timeout | Direct resolver error or rotating canary not healthy | Cool the provider, try the approved alternate, and fail closed if both fail | Suite monitor DM; never keep a spinner or add an unreviewed route automatically |
+| One title/episode is missing upstream | One canary or playback route fails while another provider responds | Keep the catalog identity, show an unavailable/retry state, and record the exact episode | Rotate canaries; revalidate an alternate provider before enabling it |
+| Captions are forced by a provider | Native player receives a subtitle track or browser enables one | Disable text tracks by default; keep caption choice in the native controls | Prefer direct media over provider pages; do not use a page with unremovable captions as the default |
+| New server discovery is unsafe | Candidate route has popups, unknown language, CAM markers, or no duration | Do not expose it | Manual review and playback proof remain required before adding a provider |
+
+Production state: the Viewmaxxing bundle is deployed at
+`20e26cf7.viewmaxxing.pages.dev` behind `https://view.maxxtopia.com/`. The live
+`/api/provider-health` endpoint returns structured JSON and currently reports
+`down` because both approved upstream probes returned HTTP 502; it no longer
+falls through to the SPA HTML. The suite monitor is deployed as version
+`248d5d81-8e51-47ed-9200-8c5b9cbe5e67` and its on-demand status check reports
+the Viewmaxxing canary as the failing check while the other monitored checks
+pass. Maxxtopia's public release note and distinct update accent are live from
+commit `cc76994` / Pages workflow `32422298548`.
+
+The remaining gate is a fresh physical VSeeBox/Android TV playback test after
+the provider recovers. This release proves bounded failure handling and
+change-only monitoring; it cannot turn an upstream 502 into guaranteed
+playback or authorize an unreviewed replacement server.
+
+## Mobile catalog navigation and verified movie expansion - 2026-08-19
+
+- Mobile navigation now presents All Library, Movies, TV Shows, and Anime as
+  four equal, touch-sized controls in a responsive grid. The active control
+  exposes `aria-pressed`, and the selected section heading/card set changes
+  without relying on the desktop capsule or a horizontal drag gesture. Movie
+  cards intentionally include anime films; the Movies-only Anime Movies genre
+  remains the precise film collection, while Anime remains the series shelf.
+- Added the 2026 films Obsession and Backrooms, plus Sinners, One Battle After
+  Another, and A Minecraft Movie. Added adjacent Venom entries (2018, Let
+  There Be Carnage, and The Last Dance) and adjacent Teenage Mutant Ninja
+  Turtles entries (2014, Out of the Shadows, and Mutant Mayhem). Each record
+  uses a title-specific TMDB identity and image URLs that returned HTTP 200.
+- New movie routes are English-only at the resolver boundary: Lamda accepts
+  only an explicitly English stream, while the selected Prime fallback is
+  limited to English-original MAIN media for titles whose original language is
+  English. CAM/TS/telesync/watermark labels remain rejected. One Battle After
+  Another uses the Prime English-original fallback because Lamda was returning
+  a transient provider 502 during this release check.
+- Local phone-sized browser verification passed all four category controls;
+  Movies, TV Shows, and Anime each showed the matching card kind with no
+  wrong-kind cards. Obsession, Backrooms, Venom, TMNT (2014), and the Prime
+  fallbacks for One Battle After Another and Venom: The Last Dance reached
+  native readyState 4 with advancing playheads, zero iframes, the app origin
+  unchanged, and English/original-English caption defaults off. The direct
+  provider audit also returned healthy manifest, variant, and segment responses
+  for the other newly added Lamda titles during the same release window.
+- Published deployment `438f4447.viewmaxxing.pages.dev` is live behind
+  `https://view.maxxtopia.com/`; the live custom domain rendered the new cards,
+  mobile section controls, and the Obsession playback check described above.
+- Failure boundary: provider availability, stream quality, and URLs can change
+  after this check. The player retries transient resolver errors, keeps the
+  fallback inside the native player, and fails closed instead of exposing a
+  popup-bearing provider page or guessing at a non-English route. If a title's
+  English route later fails, hide/remove that route after revalidation rather
+  than labeling a foreign or CAM source as working.
+
+## Optional accounts and progress sync - 2026-08-19
+
+- Guest mode remains the default. The browser keeps a local copy of history,
+  watched episodes, hidden titles, and resume state without requiring a login.
+  An optional Viewmaxxing account adds cross-browser/device sync without making
+  catalog browsing or playback depend on authentication.
+- Added a dedicated Cloudflare KV namespace (`VIEWMAXXING_ACCOUNTS`) for this
+  product only. Account records store a PBKDF2 password hash and salts, not raw
+  passwords. Sessions are random HttpOnly, SameSite cookies with Secure enabled
+  on HTTPS and a bounded 30-day lifetime.
+- Added server-side payload caps and sanitization, login/signup/reset rate
+  limiting, password recovery codes, explicit password confirmation for account
+  deletion, guest-to-account state merging, account logout cache cleanup, and
+  JSON export/import backups. Sync stores only the progress fields needed by the
+  app; it does not collect a watch-history feed for anonymous visitors.
+- Risk register:
+
+  | Failure | Blast radius | Detection | Fix class | Plan B |
+  | --- | --- | --- | --- | --- |
+  | KV or account API outage | Signed-in users | `/api/account/*` 5xx/network error | HOT | Keep local progress, show Local copy, retry later, and retain backup export/import |
+  | Expired or invalid session | One user | `/me` returns no user or sync returns 401 | HOT | Fall back to guest/local state and allow sign-in again |
+  | Bad sync payload or oversized history | One request | API validation returns 400 | HOT | Reject the payload; preserve the browser copy |
+  | Forgotten password | One user | Login fails; recovery flow selected | HOT | Recovery code resets the password; user must save the code because email recovery is not configured |
+  | Account deletion mistake | One account | Password-confirmed DELETE request | REBUILD/irreversible | Require the current password and encourage a downloaded backup before deletion |
+  | Cloudflare binding/config drift | All signed-in sync | Deployment/API smoke test shows 503 | REBUILD | Guest playback remains available; fix the binding and redeploy |
+
+- The account layer is intentionally optional and outside the playback critical
+  path. If the account service fails, the site must still browse, play, mark
+  episodes, and retain local progress. A future safeguard is a small cached
+  remote account-config switch so account creation/sync can be disabled without
+  a full catalog release if the auth layer ever needs containment.
+- Live verification on `https://view.maxxtopia.com/` passed: account creation,
+  session recognition, sync upload/download, logout/login persistence, recovery
+  code password reset, new-password login, and password-confirmed deletion. All
+  disposable QA accounts were deleted after testing. The live guest UI showed
+  the account control, “Guest mode still works,” and backup-independent browsing.
+
+## Popular TV and anime expansion - 2026-08-18
+
+- Researched current streaming demand using Nielsen's 2025 streaming rankings,
+  the current Crunchyroll popular-anime shelf, and title-specific TMDB/AniList
+  identities. Added 10 TV series: The Sopranos, Severance, The Mandalorian,
+  Peaky Blinders, Dexter, Reacher, Fallout, Ted Lasso, The Bear, and Euphoria.
+- Added 8 anime series with explicit AniList season identities and English-dub
+  first routing: One Piece, Dragon Ball Z, Fullmetal Alchemist: Brotherhood,
+  Frieren: Beyond Journey's End, Cowboy Bebop, Vinland Saga, Cyberpunk:
+  Edgerunners, and Steins;Gate. One Piece is capped at released episode 1173
+  for its currently airing season rather than showing future placeholder
+  episodes; its 23 season chips remain directly accessible.
+- The local rendered counters are 357 unique catalog titles, 92 TV series, 49
+  anime entries, and 218 Movies-filter results. The category totals can overlap
+  because Anime Movies intentionally appear in both Movies and Anime.
+- Provider health is a gate, not a promise: The Office, The Wire, Succession,
+  Ozark, Bluey, Bridgerton, Black Mirror, and The Handmaid's Tale were kept out
+  of the runtime shelf when the current English route returned 502s, no English
+  stream, or only a non-English stream. Jujutsu Kaisen's second season and
+  Dragon Ball Super likewise remain deferred after repeated English-dub 502s;
+  no Japanese route was used to make either title look healthy.
+- Direct VidNest resolution retries transient 408/425/429/5xx responses three
+  times, keeps the fallback inside the app's native player, and removes a route
+  from the current session after a confirmed failure. A Lamda TV route may use
+  Prime's explicitly labelled MAIN MP4 as a silent English-original fallback;
+  the UI does not expose a dead extra server button or load the provider page.
+- Local browser playback explicitly passed for The Sopranos, One Piece, and
+  Fullmetal Alchemist: Brotherhood. Each reached readyState 4 with an advancing
+  playhead, stayed on the app origin/native player, reported English audio, and
+  kept captions off by default. These checks validate the current release
+  window only; upstream provider availability can still change by title, region,
+  or time.
+- Published deployment `c811d188.viewmaxxing.pages.dev` is live behind
+  `https://view.maxxtopia.com/`. The live browser repeated The Sopranos English
+  playback and One Piece English Dub playback with advancing playheads,
+  readyState 4, zero iframes, and no observed playback redirect. The custom
+  domain and preview both returned HTTP 200. This is a release-window check,
+  not a permanent availability guarantee for third-party providers.
+
+## Animation and comedy catalog expansion (2026-08-18)
+
+- The Movies filter audit found 22 Animation titles and only 8 Comedy titles.
+  The catalog now contains 45 Animation results and 51 Comedy results after
+  adding 21 mainstream animated films and 27 comedy films.
+- Added recognizable animated films including Toy Story, Shrek, Finding Nemo,
+  The Incredibles, WALL-E, Up, The Lion King, Frozen, Moana, Coco, Inside Out,
+  Zootopia, How to Train Your Dragon, Puss in Boots: The Last Wish, The Super
+  Mario Bros. Movie, The Wild Robot, and The Lego Movie.
+- Added Kevin Hart-led and adjacent comedy picks including Ride Along, Ride
+  Along 2, Central Intelligence, Night School, The Wedding Ringer, Think Like
+  a Man, Jumanji: Welcome to the Jungle, Jumanji: The Next Level, 21/22 Jump
+  Street, White Chicks, Game Night, Horrible Bosses, Grown Ups, and more.
+- Corrected the existing Spider-Man: Into the Spider-Verse and Spider-Man:
+  Across the Spider-Verse records so both are tagged as Animation. Every new
+  entry uses a title-specific TMDB identity, matching poster/backdrop URLs,
+  English-Dub metadata, and the native popup-safe movie route.
+- Local browser checks rendered all 45 Animation and 51 Comedy cards and all
+  loaded catalog images reported non-zero dimensions. Toy Story was explicitly
+  opened and played through the native player with readyState 4, an advancing
+  playhead, and no extra browser tab. Central Intelligence and Ride Along were
+  also explicitly tested, but the upstream provider returned 502 responses;
+  those routes remain fail-closed rather than being presented as guaranteed
+  working. This is a provider-health caveat, not a catalog identity failure.
+- Published deployment: `76a41dc2.viewmaxxing.pages.dev`. The custom domain
+  `https://view.maxxtopia.com/` returned 200 and reproduced 45 Animation and
+  51 Comedy results. Live Toy Story playback reached readyState 4, advanced
+  its playhead, and created no extra browser tab.
+
+## Movie genre cleanup (2026-08-19)
+
+- Removed `Adventure` from the Movies-only genre list because the rendered
+  catalog showed 109 overlapping titles out of 114 Adventure results (about
+  96% of Adventure was already in Action). This avoids presenting two pills
+  that appear to produce the same collection.
+- `Adventure` remains available in TV Shows and Anime, where it is still a
+  useful category. Movie-specific genres such as Anime Movies, Fate Series,
+  Marvel & MCU, Action, Drama, Sci-Fi, Comedy, Animation, and Horror remain.
+- Local build and browser checks passed. The live custom domain shows Action
+  and no Adventure in Movies, while TV Shows and Anime still show Adventure.
+- Published deployment: `262676d9.viewmaxxing.pages.dev`.
+
+## Genre boundary follow-up (2026-08-19)
+
+- Removed `Fate Series` from the shared non-anime filter list. TV Shows no
+  longer presents that anime-only genre; Anime continues to present it along
+  with English Dub.
+- No catalog records or playback routes changed. Local build and browser
+  checks passed, and the live custom domain confirmed TV Shows has no Fate pill
+  while Anime still has one. Live deployment:
+  `77bf4710.viewmaxxing.pages.dev`.
+
+## Anime movie collection follow-up (2026-08-19)
+
+- Added a Movies-only `Anime Movies` genre. `Fate Series` remains available in
+  Movies because those entries are films, while TV Shows exposes neither
+  anime-only genre. Anime still exposes `Fate Series` and `English Dub`.
+- Added all 11 Naruto/Boruto films, Black Clover: Sword of the Wizard King,
+  and a curated set of popular anime films: A Silent Voice, Weathering with
+  You, One Piece Film Red, Dragon Ball Super: Broly, Dragon Ball Super: Super
+  Hero, My Hero Academia: Heroes Rising, and Howl's Moving Castle. Existing
+  Jujutsu Kaisen 0, Mugen Train, Suzume, Your Name, Spirited Away, and the
+  Fate Heaven's Feel trilogy were normalized into the same genre.
+- Every addition uses a title-specific TMDB identity and poster, carries the
+  English-Dub metadata, and keeps Naruto/Boruto films together through their
+  related-title grouping. Anime series with stale movie markers were removed
+  from the genre so the filter contains films only.
+- Movie resolver fallback is hidden from the server picker: a Lamda failure
+  may try a Prime route, but only an explicitly English-labelled stream is
+  accepted. The app never silently turns a failed English route into Japanese
+  audio or a popup-bearing provider page.
+- Local build and browser checks passed. Movies -> Anime Movies showed 25
+  film cards, TV Shows showed no Anime Movies/Fate pills, Anime retained Fate
+  Series/English Dub, and Black Clover native playback reached readyState 4,
+  advanced its playhead, and kept the browser on one tab.
+- Published deployment: `74f3fcf6.viewmaxxing.pages.dev`; the custom domain
+  `https://view.maxxtopia.com/` returned 200 and the live browser reproduced
+  the 25-card filter and Black Clover English playback.
+- Third-party availability remains variable: a live sample of the 20 movie
+  identities across Lamda/Prime returned a mix of usable payloads, provider
+  403/502 responses, and payloads without an English stream. The release is
+  therefore fail-closed and playback-tested representative, not a permanent
+  guarantee that every upstream route will remain healthy.
+
+## Popup-free playback checkpoint (2026-08-19)
+
+- Root cause confirmed: the VidNest page installs a cross-origin click handler
+  that calls `window.open` to an ad destination. The parent app could block its
+  own `window.open`, but it could not reliably control that provider iframe.
+- Movie and TV routes now resolve through a same-origin `/api/vidnest` Pages
+  Function (with an equivalent Vite development relay), decrypt the provider
+  envelope in the app, and play the media in a native HTML5/HLS player. The
+  provider page is not loaded, so there is no provider-page ad hook and no
+  sandbox attribute to trigger a "Please Disable Sandbox" error.
+- Lamda selection remains English-only: the resolver accepts only the provider
+  stream whose declared language is `English`. Prime is used only for catalog
+  entries whose metadata is English-original and selects its `MAIN` MP4.
+- AnimePahe routes now resolve through VidNest's Hianime API and the same-origin
+  HLS relay. English Dub stays first; Japanese/Subtitles remains the manual
+  second option. English subtitle tracks are attached to the native player with
+  captions disabled by default, so the browser's caption control can still
+  enable them.
+- The HLS relay rewrites variant, segment, and subtitle URLs onto the app origin,
+  validates approved media hosts, forwards range requests, and fails closed on
+  unknown sources. Stream metadata marked CAM/TS/telesync/watermark is rejected.
+- Browser verification on the local app: Thunderbolts* Prime advanced from a
+  40.15-second playhead to 44.17 seconds with no iframe; Captain America:
+  Brave New World Lamda advanced from 5.95 to 10.38 seconds through the
+  English HLS relay with no iframe; Solo Leveling Season 2 English Dub
+  advanced to 16.02 seconds with one disabled English subtitle track and no
+  iframe. No new browser tab appeared during those playback clicks.
+- `wrangler pages dev dist --compatibility-date=2026-05-14` served the Pages
+  Function locally. Movie, TV, anime, playlist, variant, segment, and VTT
+  requests returned successfully. The same build was published to the
+  `viewmaxxing` Pages project and then checked on the custom domain.
+- Live browser verification on `https://view.maxxtopia.com` passed Prime MP4,
+  Lamda English HLS, and Solo Leveling Season 2 English Dub playback with
+  advancing playheads, ready media, zero iframes, and no new playback tab.
+  Lamda initially returned a transient provider 429; the player's Retry action
+  recovered the route without leaving the player. This remains a provider
+  health caveat, not a guarantee of permanent upstream availability.
+- Spider-Man: Brand New Day remains explicitly `CAM ONLY` and has no Play
+  button. The tested routes showed burned-in 4RABET/HDHub4u watermarks, so the
+  app does not guess at a cleaner source.
+
 ## Release audit checkpoint (2026-08-18)
 
-- The catalog now contains 259 identity-bound titles: 141 movies, 78 series,
-  and 40 anime. All 518 poster/backdrop URLs returned an image response in the
+- The catalog now contains 271 identity-bound titles: 148 movies, 82 series,
+  and 41 anime. The catalog runtime derives season and episode totals from the
+  actual generated episode arrays, and the current structural audit found no
+  count mismatches. All 518 unique poster/backdrop URLs returned an image response in
   release audit. Search normalizes punctuation and aliases, and an unknown
   query returns an honest empty state instead of fabricating a poster, season
   list, or playback route.
+- Solo Leveling and Solo Leveling Season 2 remain separate adjacent cards, each
+  with its own Season 1 list and cover. SAKAMOTO DAYS remains one 22-episode
+  season; Seven Deadly Sins remains intentionally capped at Seasons 1-4.
+  Dandadan now exposes both 12-episode seasons. Teen Titans keeps all five
+  13-episode seasons while its provider-confirmed S5E13 404 is visibly disabled
+  instead of opening a dead player. If Wishes Could Kill / Girigo remains
+  searchable but fail-closed because its current route returns a provider 404.
+- The Originals was added as a verified five-season, 92-episode TV entry with
+  canonical artwork and a Vampire Diaries Universe adjacency grouping. Its
+  first and final VidNest TV routes reached readyState 4 with media duration,
+  and click-to-play advanced currentTime in the local browser smoke check.
+- Anime route identity was audited against AniList search results. Incorrect
+  records for Overlord III, Eminence Season 2, Classroom Season 3, Fate
+  Apocrypha, 91 Days, and Seven Deadly Sins Season 3 were corrected. Split-cour
+  routing now maps visible episodes to the correct underlying AniList cour for
+  Jobless Reincarnation, Slime Season 2, and Demon Slayer Season 2; when those
+  dub endpoints are unhealthy, only the tested original-audio TMDB fallback is
+  offered. The fallback is labeled original audio and is not represented as an
+  English dub.
 - The visible server pool is intentionally short. Current browser checks found
-  playable media and duration on VidNest movie, TV, and AnimePahe routes. The
-  old VidLink route returned an unavailable-content screen, VidSrc.pm returned
-  no usable media, and 2Embed exposed a sandbox error, so those routes are no
-  longer offered. Supah Ninjas exposes only its verified Internet Archive MP4;
-  the remaining episodes are still not available from a verified source.
+  playable media and duration on the native VidNest movie, TV, and AnimePahe
+  routes. The old VidLink route returned an unavailable-content screen,
+  VidSrc.pm returned no usable media, and 2Embed exposed a sandbox error, so
+  those routes are no longer offered. Supah Ninjas exposes only its verified
+  Internet Archive MP4; the remaining episodes are still not available from a
+  verified source.
 - Anime order is English Dub first and Japanese/Subtitles last when both routes
   are available. A title/season with no verified Dub route does not get a fake
   Dub button; Solo Leveling season 1 currently falls back to the verified
   subtitle route, while season 2 exposes both choices.
-- The player now fails closed when a route is missing, blocks `window.open`
-  without opening then closing a popup, removes a failed route for the current
-  session, and offers reconnect/next-route controls. Iframes remain unsandboxed
-  because the tested provider explicitly refuses sandboxed playback; the
-  parent still keeps the single-window guard and does not silently redirect.
+- The player now fails closed when a route is missing, blocks app-level
+  `window.open`, removes a failed route for the current session, and offers
+  reconnect/next-route controls. Supported VidNest routes no longer use an
+  iframe at all; the native player avoids the provider's popup hook while
+  preserving a manual caption control.
+- A catalog-wide route-resolution sweep checked 1,320 first/last episode or
+  movie embed pages generated by the current catalog. Every request returned
+  without a detected provider 404, fetch-error, network-error, or sandbox
+  marker. This is a page-level health signal; it does not replace the targeted
+  browser readyState/duration checks or prove a multi-hour stream will remain
+  healthy.
 
 ### Prioritized safeguard backlog
 
@@ -39,17 +488,18 @@ checklist, not a promise that third-party providers will remain available.
    seeking, and next-episode handoff. Desktop browser media readiness does not
    prove Android TV or every network path.
 
-The current release has no remote runtime kill switch or server-side proxy. That
-is deliberate: a remote switch would add another dependency and could hide a
-provider identity failure. If a provider-wide outage appears, ship a reviewed
-static route removal and leave an explicit unavailable state.
+The current release has no remote runtime kill switch. It does have a small
+same-origin Pages Function relay for provider resolution and media transport;
+that relay is deliberately host allow-listed and does not become an arbitrary
+open proxy. If a provider-wide outage appears, ship a reviewed static route
+removal and leave an explicit unavailable state.
 
 | Risk | Signal | Immediate response | Durable safeguard |
 | --- | --- | --- | --- |
 | EVERYONE: the primary stream provider changes, rate-limits, or goes down | The player frame does not load, stays on a loader, or has no duration after the normal load window | Keep VidNest as the first current PC choice and use the in-player reconnect action; remove a mirror from the picker when a repeatable failure is confirmed | Keep the provider list short and manually verified; never treat a provider label as proof of health |
 | EVERYONE: a catalog ID or cover drifts to the wrong title | Poster request fails, or the resolved provider/TMDb title does not match the card title | Use the canonical runtime override and remove the bad entry from release | Audit poster HTTP status, title identity, duplicate IDs, and season/episode totals before a release |
-| EVERYONE: a mirror injects an ad link or opens a new tab | A new browser tab appears, `window.open` fires, or the frame exposes a known ad destination | Do not offer that mirror; close the player and return to the in-app picker | Keep the single-window guard, neutralize popup APIs, and only expose mirrors that passed the current PC smoke test |
-| EVERYONE: a provider refuses the browser frame policy | The frame reports a sandbox/referrer or embedding error | Retry the next verified mirror; do not silently claim playback | Provider-specific sandbox policy is optional and unset for providers that reject sandboxed frames |
+| EVERYONE: a mirror injects an ad link or opens a new tab | A new browser tab appears, `window.open` fires, or a provider page exposes a known ad destination | Do not offer that mirror; use the native relay or leave the title unavailable | Keep provider pages out of the supported playback path, allow-list relay hosts, and retain the app-level popup guard |
+| EVERYONE: a provider refuses the browser frame policy | A frame reports a sandbox/referrer or embedding error, or a direct media request fails | Keep the provider page out of the flow and show an in-app retry/unavailable state | Use native playback for supported routes; do not add a sandbox attribute to a provider that rejects it |
 | PC-only: a long-lived player changes behavior after startup | Playback begins but later stalls or loses controls | Use Reconnect once, then remove the provider if the stall repeats and capture the title/provider for diagnosis | Keep a human acceptance check for start, duration, controls, fullscreen, and a second episode; do not claim that iframe load alone proves healthy playback |
 | Release/build drift | The built app does not match the checked catalog or TypeScript fails | Stop the release and keep the last known-good deployment | Run `npm run build`; publish only after a human release decision |
 

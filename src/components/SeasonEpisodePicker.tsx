@@ -3,14 +3,20 @@ import { Season, Episode } from '../types/media';
 
 interface SeasonEpisodePickerProps {
   seasons: Season[];
+  mediaId: string;
+  watchedKeys: ReadonlySet<string>;
   onSelectEpisode: (seasonNumber: number, episodeNumber: number, episode: Episode) => void;
+  onToggleWatched: (seasonNumber: number, episodeNumber: number) => void;
   activeSeason?: number;
   activeEpisode?: number;
 }
 
 export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
   seasons,
+  mediaId,
+  watchedKeys,
   onSelectEpisode,
+  onToggleWatched,
   activeSeason = 1,
   activeEpisode = 1,
 }) => {
@@ -21,6 +27,19 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
   }, [activeSeason]);
 
   const currentSeason = seasons.find(s => s.seasonNumber === selectedSeasonNum) || seasons[0];
+  const getEpisodeKey = (seasonNumber: number, episodeNumber: number) =>
+    `${mediaId}:s${seasonNumber}e${episodeNumber}`;
+  const isSeasonComplete = (season: Season) =>
+    season.episodes.length > 0 && season.episodes.every(ep =>
+      ep.playbackAvailable !== false && watchedKeys.has(getEpisodeKey(season.seasonNumber, ep.episodeNumber))
+    );
+  const availableEpisodesInCurrentSeason = currentSeason?.episodes.filter(ep => ep.playbackAvailable !== false) || [];
+  const unavailableEpisodesInCurrentSeason = currentSeason?.episodes.length
+    ? currentSeason.episodes.length - availableEpisodesInCurrentSeason.length
+    : 0;
+  const watchedInCurrentSeason = availableEpisodesInCurrentSeason.filter(ep =>
+    watchedKeys.has(getEpisodeKey(currentSeason.seasonNumber, ep.episodeNumber))
+  ).length || 0;
 
   if (!seasons || seasons.length === 0) {
     return (
@@ -31,68 +50,109 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
   return (
     <div className="space-y-4">
       {/* Season Selector Tabs */}
-      <div className="flex items-center space-x-2 overflow-x-auto pb-2 scrollbar-thin">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 pb-1">
         {seasons.map(s => {
           const isSelected = s.seasonNumber === selectedSeasonNum;
+          const isComplete = isSeasonComplete(s);
           return (
             <button
               key={s.seasonNumber}
               onClick={() => setSelectedSeasonNum(s.seasonNumber)}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-200 ${
+              className={`px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-200 ${
                 isSelected
-                  ? 'bg-gradient-to-r from-magenta to-purple-600 text-white shadow-md shadow-magenta/30 border border-magenta/50'
+                  ? isComplete
+                    ? 'bg-gradient-to-r from-emerald-500/40 to-emerald-700/30 text-emerald-100 shadow-md shadow-emerald-500/20 border border-emerald-400/70'
+                    : 'bg-gradient-to-r from-magenta to-purple-600 text-white shadow-md shadow-magenta/30 border border-magenta/50'
+                  : isComplete
+                  ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/20'
                   : 'bg-panel/80 text-gray-400 border border-border hover:text-white hover:border-gray-500'
               }`}
             >
-              {s.title} ({s.episodeCount} Eps)
+              <span>{s.title} ({s.episodeCount} Eps)</span>
+              {isComplete && <span className="ml-1" aria-label="Season complete">✓</span>}
             </button>
           );
         })}
       </div>
 
       {/* Episode Grid / List */}
+      <div className="flex items-center justify-between text-[11px] font-mono text-gray-400">
+        <span>{currentSeason?.title || `Season ${selectedSeasonNum}`}</span>
+        <span className={availableEpisodesInCurrentSeason.length > 0 && watchedInCurrentSeason === availableEpisodesInCurrentSeason.length && unavailableEpisodesInCurrentSeason === 0 ? 'text-emerald-300 font-bold' : ''}>
+          {watchedInCurrentSeason}/{currentSeason?.episodeCount || 0} watched
+          {unavailableEpisodesInCurrentSeason > 0 && ` · ${unavailableEpisodesInCurrentSeason} unavailable`}
+        </span>
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 max-h-80 overflow-y-auto pr-2">
         {currentSeason?.episodes.map(ep => {
           const isActive =
             selectedSeasonNum === activeSeason && ep.episodeNumber === activeEpisode;
+          const isAvailable = ep.playbackAvailable !== false;
+          const isWatched = watchedKeys.has(getEpisodeKey(selectedSeasonNum, ep.episodeNumber));
           return (
-            <button
+            <div
               key={ep.id}
-              onClick={() => onSelectEpisode(selectedSeasonNum, ep.episodeNumber, ep)}
-              aria-label={`Play ${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber}: ${ep.title || `Episode ${ep.episodeNumber}`}`}
-              title={ep.title || `Episode ${ep.episodeNumber}`}
-              className={`group flex items-center justify-between p-3 rounded-xl border text-left transition-all duration-200 ${
-                isActive
+              className={`group flex items-stretch rounded-xl border text-left transition-all duration-200 overflow-hidden ${
+                isActive && !isWatched && isAvailable
                   ? 'bg-magenta/20 border-magenta text-white shadow-sm shadow-magenta/20'
+                  : !isAvailable
+                  ? 'bg-yellow-500/5 border-yellow-500/30 text-gray-500'
+                  : isWatched
+                  ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-50'
                   : 'bg-panel/60 border-border text-gray-300 hover:bg-panel hover:border-magenta/50 hover:text-white'
               }`}
             >
-              <div className="flex items-center space-x-3 overflow-hidden">
-                <div
-                  className={`flex items-center justify-center w-8 h-8 rounded-lg text-xs font-bold shrink-0 ${
-                    isActive ? 'bg-magenta text-white' : 'bg-border/60 text-gray-400 group-hover:text-white'
-                  }`}
-                >
-                  {ep.episodeNumber}
-                </div>
-                <div className="truncate">
-                  <p className="text-xs font-medium truncate">{ep.title}</p>
-                  <p className="text-[10px] text-gray-400 font-mono">
-                    S{selectedSeasonNum} E{ep.episodeNumber}
-                  </p>
-                </div>
-              </div>
-
-              <svg
-                className={`w-4 h-4 shrink-0 transition-transform ${
-                  isActive ? 'text-magenta' : 'text-gray-500 group-hover:text-white group-hover:translate-x-0.5'
-                }`}
-                fill="currentColor"
-                viewBox="0 0 24 24"
+              <button
+                type="button"
+                disabled={!isAvailable}
+                onClick={() => onSelectEpisode(selectedSeasonNum, ep.episodeNumber, ep)}
+                aria-label={isAvailable
+                  ? `Play ${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber}: ${ep.title || `Episode ${ep.episodeNumber}`}`
+                  : `${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber} unavailable`}
+                title={ep.title || `Episode ${ep.episodeNumber}`}
+                className="flex min-w-0 flex-1 items-center justify-between p-3 text-left disabled:cursor-not-allowed"
               >
-                <path d="M8 5v14l11-7z" />
-              </svg>
-            </button>
+                <div className="flex items-center space-x-3 overflow-hidden">
+                  <div
+                    className={`flex items-center justify-center w-8 h-8 rounded-lg text-xs font-bold shrink-0 ${
+                      isActive && !isWatched && isAvailable ? 'bg-magenta text-white' : !isAvailable ? 'bg-yellow-500/10 text-yellow-400' : isWatched ? 'bg-emerald-500/30 text-emerald-200' : 'bg-border/60 text-gray-400 group-hover:text-white'
+                    }`}
+                  >
+                    {ep.episodeNumber}
+                  </div>
+                  <div className="truncate">
+                    <p className="text-xs font-medium truncate">{ep.title}</p>
+                    <p className={`text-[10px] font-mono ${!isAvailable ? 'text-yellow-400' : isWatched ? 'text-emerald-300' : 'text-gray-400'}`}>
+                      S{selectedSeasonNum} E{ep.episodeNumber}{!isAvailable ? ' · Unavailable' : isWatched ? ' · Watched' : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <svg
+                  className={`w-4 h-4 shrink-0 transition-transform ${
+                    isActive && !isWatched && isAvailable ? 'text-magenta' : !isAvailable ? 'text-yellow-400' : isWatched ? 'text-emerald-300' : 'text-gray-500 group-hover:text-white group-hover:translate-x-0.5'
+                  }`}
+                  fill="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path d={isAvailable ? 'M8 5v14l11-7z' : 'M12 8v8m-4-4h8'} />
+                </svg>
+              </button>
+              <button
+                type="button"
+                disabled={!isAvailable}
+                onClick={() => onToggleWatched(selectedSeasonNum, ep.episodeNumber)}
+                aria-label={!isAvailable
+                  ? `${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber} unavailable`
+                  : isWatched
+                  ? `Mark ${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber} unwatched`
+                  : `Mark ${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber} watched`}
+                title={!isAvailable ? 'No verified playback route' : isWatched ? 'Mark unwatched' : 'Mark watched'}
+                className={`w-10 shrink-0 border-l px-2 text-sm font-bold transition disabled:cursor-not-allowed ${!isAvailable ? 'border-yellow-500/20 text-yellow-400' : isWatched ? 'border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20' : 'border-border text-gray-500 hover:bg-white/10 hover:text-white'}`}
+              >
+                {!isAvailable ? '—' : isWatched ? '✓' : '○'}
+              </button>
+            </div>
           );
         })}
       </div>

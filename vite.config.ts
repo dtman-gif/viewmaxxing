@@ -1,9 +1,192 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+function providerApiDevProxy() {
+  return {
+    name: 'viewmaxxing-provider-api-dev-proxy',
+    configureServer(server: { middlewares: { use: (path: string, handler: (req: any, res: any, next: () => void) => void) => void } }) {
+      server.middlewares.use('/api/vidnest', async (request, response, next) => {
+        if (request.method !== 'GET') {
+          next();
+          return;
+        }
+
+        const parsed = new URL(request.url || '/', 'http://127.0.0.1:5173');
+        const path = parsed.pathname
+          .replace(/^\/api\/vidnest\/?/, '')
+          .replace(/^\/?/, '');
+        const parts = path.split('/').filter(Boolean);
+
+        if (parts[0] === 'stream' && parts.length === 1) {
+          const source = parsed.searchParams.get('source');
+          const headersText = parsed.searchParams.get('headers') || '{}';
+          let providerHeaders: Record<string, string> = {};
+          try {
+            const decoded = JSON.parse(headersText);
+            if (decoded && typeof decoded === 'object') {
+              providerHeaders = Object.fromEntries(
+                Object.entries(decoded).filter(([key, value]) => typeof key === 'string' && typeof value === 'string'),
+              ) as Record<string, string>;
+            }
+          } catch {
+            response.statusCode = 400;
+            response.setHeader('content-type', 'application/json');
+            response.end(JSON.stringify({ error: 'Invalid stream request.' }));
+            return;
+          }
+
+          if (!source) {
+            response.statusCode = 400;
+            response.setHeader('content-type', 'application/json');
+            response.end(JSON.stringify({ error: 'Missing stream source.' }));
+            return;
+          }
+
+          let sourceUrl: URL;
+          try {
+            sourceUrl = new URL(source);
+          } catch {
+            response.statusCode = 400;
+            response.setHeader('content-type', 'application/json');
+            response.end(JSON.stringify({ error: 'Invalid stream source.' }));
+            return;
+          }
+
+          const isProviderProxy = sourceUrl.hostname === 'megacloud.animanga.fun'
+            || sourceUrl.hostname === 'upcloud.animanga.fun';
+          const isKnownMediaHost = sourceUrl.hostname === 'i-arch-400.rasta428jem.com'
+            || sourceUrl.hostname.endsWith('.rasta428jem.com');
+          const isAnimeMediaHost = sourceUrl.hostname === 'cdn.watching.onl';
+          if (!isProviderProxy && !isKnownMediaHost && !isAnimeMediaHost) {
+            response.statusCode = 403;
+            response.setHeader('content-type', 'application/json');
+            response.end(JSON.stringify({ error: 'Stream source is not on the approved media relay.' }));
+            return;
+          }
+
+          let upstreamUrl = sourceUrl.toString();
+          if (isKnownMediaHost) {
+            const proxyParams = new URLSearchParams({
+              url: upstreamUrl,
+              headers: JSON.stringify(providerHeaders),
+            });
+            upstreamUrl = `https://megacloud.animanga.fun/proxy?${proxyParams.toString()}`;
+          } else if (isAnimeMediaHost) {
+            const proxyParams = new URLSearchParams({
+              url: upstreamUrl,
+              ref: 'https://megaplay.buzz/',
+            });
+            upstreamUrl = `https://upcloud.animanga.fun/fetch?${proxyParams.toString()}`;
+          }
+
+          try {
+            const upstream = await fetch(upstreamUrl, {
+              headers: {
+                Accept: request.headers.accept || '*/*',
+                ...(request.headers.range ? { Range: request.headers.range } : {}),
+              },
+            });
+            const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
+            const body = await upstream.arrayBuffer();
+            const bodyPrefix = new TextDecoder().decode(body.slice(0, 6));
+            response.statusCode = upstream.status;
+            response.setHeader('content-type', contentType);
+            response.setHeader('cache-control', 'no-store');
+            response.setHeader('access-control-allow-origin', '*');
+            response.setHeader('access-control-expose-headers', 'Content-Length, Content-Range, Accept-Ranges');
+            if (contentType.includes('mpegurl') || new TextDecoder().decode(body.slice(0, 7)) === '#EXTM3U') {
+              const playlist = new TextDecoder().decode(body);
+              const rewritten = playlist.split(/\r?\n/).map(line => {
+                const trimmed = line.trim();
+                const rewrite = (value: string) => {
+                  const upstreamUrlObject = new URL(upstreamUrl);
+                  const baseSource = upstreamUrlObject.hostname === 'upcloud.animanga.fun'
+                    ? upstreamUrlObject.searchParams.get('url') || upstreamUrl
+                    : upstreamUrl;
+                  const absolute = new URL(value, baseSource).toString();
+                  const relaySource = upstreamUrlObject.hostname === 'upcloud.animanga.fun'
+                    ? `https://upcloud.animanga.fun/fetch?${new URLSearchParams({
+                      url: absolute,
+                      ref: 'https://megaplay.buzz/',
+                    }).toString()}`
+                    : absolute;
+                  const relayParams = new URLSearchParams({ source: relaySource });
+                  return `/api/vidnest/stream?${relayParams.toString()}`;
+                };
+                if (trimmed && !trimmed.startsWith('#')) return rewrite(trimmed);
+                return line.replace(/URI="([^"]+)"/g, (_match, value) => `URI="${rewrite(value)}"`);
+              }).join('\n');
+              response.setHeader('content-type', 'application/vnd.apple.mpegurl');
+              response.end(rewritten);
+              return;
+            }
+            if (bodyPrefix === 'WEBVTT') response.setHeader('content-type', 'text/vtt');
+            response.end(Buffer.from(body));
+          } catch {
+            response.statusCode = 504;
+            response.setHeader('content-type', 'application/json');
+            response.end(JSON.stringify({ error: 'Stream relay is unavailable.' }));
+          }
+          return;
+        }
+
+        const provider = parsed.searchParams.get('server')?.toLowerCase() || 'lamda';
+        let upstreamPath = '';
+
+        if (provider === 'lamda' || provider === 'prime') {
+          if (parts[0] === 'movie' && /^\d+$/.test(parts[1] || '') && parts.length === 2) {
+            upstreamPath = provider === 'lamda'
+              ? `allmovies/movie/${parts[1]}`
+              : `hollymoviehd/movie/${parts[1]}`;
+          } else if (
+            parts[0] === 'tv'
+            && /^\d+$/.test(parts[1] || '')
+            && /^\d+$/.test(parts[2] || '')
+            && /^\d+$/.test(parts[3] || '')
+            && parts.length === 4
+          ) {
+            upstreamPath = provider === 'lamda'
+              ? `allmovies/tv/${parts[1]}/${parts[2]}/${parts[3]}`
+              : `hollymoviehd/tv/${parts[1]}/${parts[2]}/${parts[3]}`;
+          } else if (
+            parts[0] === 'anime'
+            && /^\d+$/.test(parts[1] || '')
+            && /^\d+$/.test(parts[2] || '')
+            && (parts[3] === 'dub' || parts[3] === 'sub')
+            && parts.length === 4
+          ) {
+            upstreamPath = `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}`;
+          }
+        }
+
+        if (!upstreamPath) {
+          response.statusCode = 404;
+          response.setHeader('content-type', 'application/json');
+          response.end(JSON.stringify({ error: 'Unsupported direct playback route.' }));
+          return;
+        }
+
+        try {
+          const upstream = await fetch(`https://new.vidnest.fun/${upstreamPath}`, {
+            headers: { Accept: 'application/json' },
+          });
+          response.statusCode = upstream.status;
+          response.setHeader('content-type', upstream.headers.get('content-type') || 'application/json');
+          response.setHeader('cache-control', 'no-store');
+          response.end(Buffer.from(await upstream.arrayBuffer()));
+        } catch {
+          response.statusCode = 504;
+          response.setHeader('content-type', 'application/json');
+          response.end(JSON.stringify({ error: 'Provider resolver is unavailable.' }));
+        }
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), providerApiDevProxy()],
   server: {
     host: true,
     port: 5173,

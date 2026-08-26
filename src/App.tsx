@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { MediaCard } from './components/MediaCard';
@@ -6,17 +6,66 @@ import { FilterBar } from './components/FilterBar';
 import { MediaDetailsModal } from './components/MediaDetailsModal';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { WatchHistoryModal } from './components/WatchHistoryModal';
+import { AccountModal } from './components/AccountModal';
 import { MediaItem, Episode, WatchProgress } from './types/media';
+import { fetchLiveCatalogPulse, LiveCatalogSource } from './services/liveCatalogService';
+import {
+  AccountState,
+  AccountUser,
+  emptyAccountState,
+  getCurrentAccount,
+  loadAccountState,
+  mergeAccountState,
+  resetPassword,
+  saveAccountState,
+  signIn,
+  signOut,
+  signUp,
+  deleteAccount,
+  stateFromValues,
+} from './services/accountService';
 import {
   searchCatalog,
   getFeaturedItems,
   getPopularityScore,
+  getRelatedMediaKey,
+  getRelatedMediaPart,
+  isAnimeMovie,
   getMediaById,
   DIGGYS_FAVORITES_ORDER,
   DIGGYS_ANIME_FAVORITES_ORDER,
   DIGGYS_TV_FAVORITES_ORDER,
   DIGGYS_MOVIES_FAVORITES_ORDER,
 } from './services/mediaService';
+
+const GUEST_STORAGE_PREFIX = 'vm_pc_guest_';
+
+function readStored<T>(key: string, fallbackKey: string | null, fallback: T): T {
+  try {
+    const saved = localStorage.getItem(key) ?? (fallbackKey ? localStorage.getItem(fallbackKey) : null);
+    return saved ? JSON.parse(saved) as T : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStored(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Keep playback usable when storage is disabled or full.
+  }
+}
+
+function clearStoredPrefix(prefix: string): void {
+  try {
+    Object.keys(localStorage)
+      .filter(key => key.startsWith(prefix))
+      .forEach(key => localStorage.removeItem(key));
+  } catch {
+    // Ignore storage cleanup errors.
+  }
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('home');
@@ -25,8 +74,37 @@ export default function App() {
   const [sortBy, setSortBy] = useState<string>('popular');
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
 
+  const [accountUser, setAccountUser] = useState<AccountUser | null>(null);
+  const [isAccountOpen, setIsAccountOpen] = useState<boolean>(false);
+  const [accountRecoveryCode, setAccountRecoveryCode] = useState<string | null>(null);
+  const [accountStatus, setAccountStatus] = useState<string>('Guest mode');
+  const [accountServiceError, setAccountServiceError] = useState<string | null>(null);
+  const [accountHydrated, setAccountHydrated] = useState<boolean>(false);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Selected media for Details Modal
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
+
+  const liveCatalogSource: LiveCatalogSource = activeCategory === 'Movies'
+    ? 'movies'
+    : activeCategory === 'TV Shows'
+    ? 'tv'
+    : 'trending';
+  const [liveCatalogItems, setLiveCatalogItems] = useState<MediaItem[]>([]);
+
+  useEffect(() => {
+    const enabled = !searchQuery && activeCategory !== 'Anime';
+    if (!enabled) {
+      setLiveCatalogItems([]);
+      return;
+    }
+
+    let cancelled = false;
+    fetchLiveCatalogPulse(liveCatalogSource).then(items => {
+      if (!cancelled) setLiveCatalogItems(items);
+    });
+    return () => { cancelled = true; };
+  }, [activeCategory, liveCatalogSource, searchQuery]);
 
   // Playing state for Video Player Modal
   const [playingState, setPlayingState] = useState<{
@@ -38,39 +116,92 @@ export default function App() {
 
   // Watch History
   const [history, setHistory] = useState<WatchProgress[]>(() => {
-    try {
-      const saved = localStorage.getItem('vm_pc_history');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
+    return readStored<WatchProgress[]>(`${GUEST_STORAGE_PREFIX}history`, 'vm_pc_history', []);
+  });
+  const [watchedKeys, setWatchedKeys] = useState<string[]>(() => {
+    return readStored<string[]>(`${GUEST_STORAGE_PREFIX}watched_episodes`, 'vm_pc_watched_episodes', []);
   });
   const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
   const [hiddenMediaIds, setHiddenMediaIds] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('vm_pc_hidden_media');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
+    return readStored<string[]>(`${GUEST_STORAGE_PREFIX}hidden_media`, 'vm_pc_hidden_media', []);
   });
   const [showHidden, setShowHidden] = useState<boolean>(false);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('vm_pc_history', JSON.stringify(history));
-    } catch {
-      // Ignore quota errors
-    }
-  }, [history]);
+  const accountStoragePrefix = accountUser ? `vm_pc_account_${accountUser.id}_` : GUEST_STORAGE_PREFIX;
 
   useEffect(() => {
-    try {
-      localStorage.setItem('vm_pc_hidden_media', JSON.stringify(hiddenMediaIds));
-    } catch {
-      // Ignore quota errors
-    }
-  }, [hiddenMediaIds]);
+    writeStored(`${accountStoragePrefix}history`, history);
+  }, [history, accountStoragePrefix]);
+
+  useEffect(() => {
+    writeStored(`${accountStoragePrefix}watched_episodes`, watchedKeys);
+  }, [watchedKeys, accountStoragePrefix]);
+
+  useEffect(() => {
+    writeStored(`${accountStoragePrefix}hidden_media`, hiddenMediaIds);
+  }, [hiddenMediaIds, accountStoragePrefix]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const localState = stateFromValues(history, watchedKeys, hiddenMediaIds);
+
+    const restoreSession = async () => {
+      try {
+        const user = await getCurrentAccount();
+        if (cancelled) return;
+        if (!user) {
+          setAccountStatus('Guest mode');
+          setAccountHydrated(true);
+          return;
+        }
+
+        let merged = localState;
+        try {
+          merged = mergeAccountState(localState, await loadAccountState());
+          setAccountStatus('Synced');
+        } catch {
+          setAccountStatus('Local copy');
+          setAccountServiceError('You are signed in, but sync is temporarily unavailable. Playback and your local copy still work.');
+        }
+        if (cancelled) return;
+        setAccountUser(user);
+        setHistory(merged.history);
+        setWatchedKeys(merged.watchedKeys);
+        setHiddenMediaIds(merged.hiddenMediaIds);
+        setAccountHydrated(true);
+      } catch {
+        if (!cancelled) {
+          setAccountStatus('Guest mode');
+          setAccountHydrated(true);
+        }
+      }
+    };
+
+    void restoreSession();
+    return () => { cancelled = true; };
+    // The initial local snapshot is intentionally captured once before any account session is restored.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!accountUser || !accountHydrated) return;
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      setAccountStatus('Syncing');
+      void saveAccountState(stateFromValues(history, watchedKeys, hiddenMediaIds))
+        .then(() => {
+          setAccountStatus('Synced');
+          setAccountServiceError(null);
+        })
+        .catch(() => {
+          setAccountStatus('Local copy');
+          setAccountServiceError('Sync is temporarily unavailable. Your local copy will retry automatically.');
+        });
+    }, 700);
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, [accountUser, accountHydrated, history, watchedKeys, hiddenMediaIds]);
 
   const catalogCounts = {
     total: searchCatalog('', 'All').length,
@@ -126,13 +257,25 @@ export default function App() {
     } else setActiveCategory('All');
   };
 
+  // Marvel & MCU is a cross-category collection. Keep the pill visible while
+  // browsing TV Shows, but take the user to the movie view instead of applying
+  // a movie-only genre to an already series-only result set.
+  const handleGenreChange = (genre: string) => {
+    setSelectedGenre(genre);
+    const normalizedGenre = genre.toLowerCase();
+    if (normalizedGenre.includes('marvel') || normalizedGenre.includes('mcu')) {
+      setActiveCategory('Movies');
+      setActiveTab('movies');
+    }
+  };
+
   // Filtered and Sorted media items
   let mediaItems = searchCatalog(searchQuery, activeCategory);
   mediaItems = mediaItems.filter(item => showHidden || !hiddenIdSet.has(item.id));
 
   // Enforce strict category boundary
   if (activeCategory === 'Movies') {
-    mediaItems = mediaItems.filter(item => item.kind === 'Movie');
+    mediaItems = mediaItems.filter(item => item.kind === 'Movie' || isAnimeMovie(item));
   } else if (activeCategory === 'TV Shows') {
     mediaItems = mediaItems.filter(item => item.kind === 'Series');
   } else if (activeCategory === 'Anime') {
@@ -161,6 +304,9 @@ export default function App() {
           if (g.includes('marvel') || g.includes('mcu')) {
             return gen.includes('marvel') || gen.includes('mcu');
           }
+          if (g === 'anime movies') {
+            return isAnimeMovie(item);
+          }
           return gen.includes(g);
         })
       );
@@ -171,7 +317,7 @@ export default function App() {
     );
   }
 
-  mediaItems = [...mediaItems].sort((a, b) => {
+  const compareMediaItems = (a: MediaItem, b: MediaItem) => {
     if (sortBy === 'diggys-favorites' || selectedGenre.includes("Diggy's Favorites")) {
       const indexA = activeFavoritesOrder.indexOf(a.id);
       const indexB = activeFavoritesOrder.indexOf(b.id);
@@ -193,7 +339,57 @@ export default function App() {
       return getPopularityScore(b) - getPopularityScore(a);
     }
     return getPopularityScore(b) - getPopularityScore(a);
+  };
+
+  // Keep explicit parts/seasons together while preserving the selected sort.
+  // They remain separate MediaItems because each can have its own cover and
+  // provider identity (for example, Solo Leveling Season 2).
+  const relatedGroups = new Map<string, MediaItem[]>();
+  mediaItems.forEach(item => {
+    const key = getRelatedMediaKey(item);
+    const group = relatedGroups.get(key) || [];
+    group.push(item);
+    relatedGroups.set(key, group);
   });
+
+  // Keep the live catalog service as a ranking signal inside the main shelf.
+  // An explicit search, genre, or sort choice always takes precedence.
+  const liveCatalogPriorityEnabled = !searchQuery && selectedGenre === 'All' && sortBy === 'popular';
+  const liveCatalogRank = new Map<string, number>();
+  if (liveCatalogPriorityEnabled) {
+    liveCatalogItems
+      .filter(item => {
+        if (!showHidden && hiddenIdSet.has(item.id)) return false;
+        if (activeCategory === 'Movies') return item.kind === 'Movie' || isAnimeMovie(item);
+        if (activeCategory === 'TV Shows') return item.kind === 'Series';
+        if (activeCategory === 'Anime') return item.kind === 'Anime';
+        return true;
+      })
+      .forEach((item, index) => {
+        const key = getRelatedMediaKey(item);
+        if (!liveCatalogRank.has(key)) liveCatalogRank.set(key, index);
+      });
+  }
+
+  mediaItems = Array.from(relatedGroups.values())
+    .sort((groupA, groupB) => {
+      if (liveCatalogPriorityEnabled) {
+        const rankA = liveCatalogRank.get(getRelatedMediaKey(groupA[0]));
+        const rankB = liveCatalogRank.get(getRelatedMediaKey(groupB[0]));
+        if (rankA !== rankB) {
+          if (rankA === undefined) return 1;
+          if (rankB === undefined) return -1;
+          return rankA - rankB;
+        }
+      }
+      const representativeA = [...groupA].sort(compareMediaItems)[0];
+      const representativeB = [...groupB].sort(compareMediaItems)[0];
+      return compareMediaItems(representativeA, representativeB);
+    })
+    .flatMap(group => [...group].sort((a, b) => {
+      const partOrder = getRelatedMediaPart(a) - getRelatedMediaPart(b);
+      return partOrder || compareMediaItems(a, b);
+    }));
 
   // Play Media Trigger
   const handlePlayMedia = (
@@ -231,6 +427,27 @@ export default function App() {
     });
   };
 
+  const getWatchedKey = (item: MediaItem, seasonNumber = 1, episodeNumber = 1) =>
+    item.kind === 'Movie'
+      ? `${item.id}:movie`
+      : `${item.id}:s${seasonNumber}e${episodeNumber}`;
+
+  const isMarkedWatched = (item: MediaItem, seasonNumber = 1, episodeNumber = 1) =>
+    watchedKeys.includes(getWatchedKey(item, seasonNumber, episodeNumber));
+
+  const markWatched = (item: MediaItem, seasonNumber = 1, episodeNumber = 1) => {
+    const key = getWatchedKey(item, seasonNumber, episodeNumber);
+    setWatchedKeys(previous => previous.includes(key) ? previous : [...previous, key]);
+  };
+
+  const toggleWatched = (item: MediaItem, seasonNumber = 1, episodeNumber = 1) => {
+    const key = getWatchedKey(item, seasonNumber, episodeNumber);
+    setWatchedKeys(previous => previous.includes(key)
+      ? previous.filter(existing => existing !== key)
+      : [...previous, key]
+    );
+  };
+
   const handleToggleHidden = (item: MediaItem) => {
     const isCurrentlyHidden = hiddenIdSet.has(item.id);
     setHiddenMediaIds(previous => isCurrentlyHidden
@@ -251,6 +468,10 @@ export default function App() {
 
     const currentSeasonObj = seasons.find(s => s.seasonNumber === seasonNumber);
     if (!currentSeasonObj) return;
+
+    // Advancing is an explicit signal that the current episode was completed.
+    // Embedded cross-origin players do not expose reliable timeupdate events.
+    markWatched(item, seasonNumber, episodeNumber);
 
     if (episodeNumber < currentSeasonObj.episodeCount) {
       const nextEpNum = episodeNumber + 1;
@@ -281,6 +502,112 @@ export default function App() {
     }
   };
 
+  const activateAccount = async (user: AccountUser, recoveryCode: string | null = null) => {
+    const localState = stateFromValues(history, watchedKeys, hiddenMediaIds);
+    let remoteState = emptyAccountState();
+    let remoteAvailable = true;
+    try {
+      remoteState = await loadAccountState();
+    } catch {
+      remoteAvailable = false;
+    }
+    const merged = mergeAccountState(localState, remoteState);
+    setAccountUser(user);
+    setAccountRecoveryCode(recoveryCode);
+    setHistory(merged.history);
+    setWatchedKeys(merged.watchedKeys);
+    setHiddenMediaIds(merged.hiddenMediaIds);
+    setAccountHydrated(true);
+    setAccountStatus(remoteAvailable ? 'Synced' : 'Local copy');
+    setAccountServiceError(remoteAvailable ? null : 'Account created, but the server sync is temporarily unavailable. Your local copy will retry automatically.');
+  };
+
+  const handleAccountSignIn = async (handle: string, password: string) => {
+    setAccountServiceError(null);
+    const result = await signIn(handle, password);
+    await activateAccount(result.user);
+  };
+
+  const handleAccountSignUp = async (handle: string, password: string): Promise<string | null> => {
+    setAccountServiceError(null);
+    const result = await signUp(handle, password);
+    await activateAccount(result.user, result.recoveryCode);
+    return result.recoveryCode;
+  };
+
+  const handleAccountReset = async (handle: string, recoveryCode: string, password: string) => {
+    setAccountServiceError(null);
+    const result = await resetPassword(handle, recoveryCode, password);
+    await activateAccount(result.user);
+  };
+
+  const restoreGuestState = () => {
+    setHistory(readStored<WatchProgress[]>(`${GUEST_STORAGE_PREFIX}history`, 'vm_pc_history', []));
+    setWatchedKeys(readStored<string[]>(`${GUEST_STORAGE_PREFIX}watched_episodes`, 'vm_pc_watched_episodes', []));
+    setHiddenMediaIds(readStored<string[]>(`${GUEST_STORAGE_PREFIX}hidden_media`, 'vm_pc_hidden_media', []));
+  };
+
+  const handleAccountSignOut = async () => {
+    await signOut();
+    clearStoredPrefix(accountStoragePrefix);
+    setAccountUser(null);
+    setAccountRecoveryCode(null);
+    setAccountHydrated(true);
+    setAccountStatus('Guest mode');
+    setAccountServiceError(null);
+    restoreGuestState();
+  };
+
+  const handleAccountDelete = async (password: string) => {
+    await deleteAccount(password);
+    clearStoredPrefix(accountStoragePrefix);
+    setAccountUser(null);
+    setAccountRecoveryCode(null);
+    setAccountHydrated(true);
+    setAccountStatus('Guest mode');
+    setAccountServiceError(null);
+    restoreGuestState();
+  };
+
+  const handleExportBackup = () => {
+    const payload = {
+      format: 'viewmaxxing-progress-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      history,
+      watchedKeys,
+      hiddenMediaIds,
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `viewmaxxing-progress-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setAccountServiceError('Backup downloaded. Keep it somewhere private if it contains your viewing history.');
+  };
+
+  const handleImportBackup = async (file: File) => {
+    try {
+      const payload = JSON.parse(await file.text()) as Partial<AccountState> & { format?: string };
+      if (payload.format !== 'viewmaxxing-progress-backup' || !Array.isArray(payload.history) || !Array.isArray(payload.watchedKeys) || !Array.isArray(payload.hiddenMediaIds)) {
+        throw new Error('That file is not a Viewmaxxing progress backup.');
+      }
+      const imported = stateFromValues(
+        payload.history.filter(entry => entry && typeof entry === 'object' && typeof (entry as WatchProgress).mediaId === 'string') as WatchProgress[],
+        payload.watchedKeys.filter(value => typeof value === 'string'),
+        payload.hiddenMediaIds.filter(value => typeof value === 'string'),
+      );
+      const merged = mergeAccountState(stateFromValues(history, watchedKeys, hiddenMediaIds), imported);
+      setHistory(merged.history);
+      setWatchedKeys(merged.watchedKeys);
+      setHiddenMediaIds(merged.hiddenMediaIds);
+      setAccountServiceError(accountUser ? 'Backup imported and queued for account sync.' : 'Backup imported into guest mode.');
+    } catch (error) {
+      setAccountServiceError(error instanceof Error ? error.message : 'Could not import that backup.');
+    }
+  };
+
   return (
     <div className="flex flex-col min-h-screen ambient-bg text-gray-100 selection:bg-magenta selection:text-white">
       {/* Top Navbar */}
@@ -291,6 +618,8 @@ export default function App() {
         onCategoryChange={handleCategoryChange}
         historyCount={history.length}
         onOpenHistory={() => setIsHistoryOpen(true)}
+        accountUser={accountUser}
+        onOpenAccount={() => setIsAccountOpen(true)}
       />
 
       <div className="flex flex-1 overflow-hidden">
@@ -299,6 +628,7 @@ export default function App() {
           activeTab={activeTab}
           onTabChange={handleTabChange}
           catalogCounts={catalogCounts}
+          historyCount={history.length}
           hiddenCount={hiddenMediaIds.length}
           showHidden={showHidden}
           onToggleShowHidden={() => setShowHidden(previous => !previous)}
@@ -424,7 +754,7 @@ export default function App() {
               sortBy={sortBy}
               onSortChange={setSortBy}
               selectedGenre={selectedGenre}
-              onGenreChange={setSelectedGenre}
+              onGenreChange={handleGenreChange}
               totalCount={mediaItems.length}
               activeCategory={activeCategory}
               hiddenCount={hiddenMediaIds.length}
@@ -453,10 +783,11 @@ export default function App() {
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5 md:gap-6">
-                {mediaItems.map(item => (
+                {mediaItems.map((item, index) => (
                   <MediaCard
                     key={item.id}
                     item={item}
+                    priority={index < 6}
                     onClick={selected => setSelectedMedia(selected)}
                     isHidden={hiddenIdSet.has(item.id)}
                     onToggleHidden={handleToggleHidden}
@@ -476,6 +807,8 @@ export default function App() {
           onPlay={(sNum = 1, eNum = 1, ep) => {
             handlePlayMedia(selectedMedia, sNum, eNum, ep);
           }}
+          watchedKeys={new Set(watchedKeys)}
+          onToggleWatched={(sNum, eNum) => toggleWatched(selectedMedia, sNum, eNum)}
           isHidden={hiddenIdSet.has(selectedMedia.id)}
           onToggleHidden={() => handleToggleHidden(selectedMedia)}
         />
@@ -488,6 +821,8 @@ export default function App() {
           seasonNumber={playingState.seasonNumber}
           episodeNumber={playingState.episodeNumber}
           episode={playingState.episode}
+          isMarkedWatched={isMarkedWatched(playingState.item, playingState.seasonNumber, playingState.episodeNumber)}
+          onToggleWatched={() => toggleWatched(playingState.item, playingState.seasonNumber, playingState.episodeNumber)}
           onClose={() => setPlayingState(null)}
           onNextEpisode={playingState.item.kind !== 'Movie' ? handleNextEpisode : undefined}
           onPrevEpisode={playingState.item.kind !== 'Movie' ? handlePrevEpisode : undefined}
@@ -510,6 +845,23 @@ export default function App() {
               setSelectedMedia(media);
             }
           }}
+        />
+      )}
+
+      {isAccountOpen && (
+        <AccountModal
+          user={accountUser}
+          syncStatus={accountStatus}
+          recoveryCode={accountRecoveryCode}
+          serviceError={accountServiceError}
+          onClose={() => setIsAccountOpen(false)}
+          onSignIn={handleAccountSignIn}
+          onSignUp={handleAccountSignUp}
+          onResetPassword={handleAccountReset}
+          onSignOut={handleAccountSignOut}
+          onDeleteAccount={handleAccountDelete}
+          onExportBackup={handleExportBackup}
+          onImportBackup={handleImportBackup}
         />
       )}
     </div>

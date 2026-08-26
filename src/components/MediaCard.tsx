@@ -6,10 +6,14 @@ interface MediaCardProps {
   onClick: (item: MediaItem) => void;
   isHidden: boolean;
   onToggleHidden: (item: MediaItem) => void;
+  priority?: boolean;
 }
 
-export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick, isHidden, onToggleHidden }) => {
-  const [imageSrc, setImageSrc] = useState<string>(item.poster);
+const optimizePosterUrl = (url: string) =>
+  url.replace('https://image.tmdb.org/t/p/w500/', 'https://image.tmdb.org/t/p/w342/');
+
+export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick, isHidden, onToggleHidden, priority = false }) => {
+  const [imageSrc, setImageSrc] = useState<string>(optimizePosterUrl(item.poster));
   const [hasError, setHasError] = useState<boolean>(false);
 
   const handleImageError = () => {
@@ -40,15 +44,17 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick, isHidden, o
               onError={handleImageError}
               referrerPolicy="no-referrer"
               className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-              loading="lazy"
+              loading={priority ? 'eager' : 'lazy'}
+              fetchPriority={priority ? 'high' : 'low'}
+              decoding="async"
             />
             {/* Cinematic Gradient Vignette */}
             <div className="absolute inset-0 bg-gradient-to-t from-[#090514] via-transparent to-black/30 opacity-70 group-hover:opacity-85 transition-opacity" />
 
             {/* Offline / Lost Media Badge */}
-            {item.status === 'offline' && (
-              <div className="absolute top-2.5 right-2.5 bg-red-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-lg shadow-lg border border-red-400 z-20">
-                SERVERS DOWN
+            {item.status && (
+              <div className={`absolute top-2.5 right-2.5 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-lg shadow-lg z-20 ${item.status === 'cam' ? 'bg-amber-600 border border-amber-300' : 'bg-red-600 border border-red-400'}`}>
+                {item.status === 'cam' ? 'CAM ONLY' : 'SERVERS DOWN'}
               </div>
             )}
           </>

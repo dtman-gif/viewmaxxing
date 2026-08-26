@@ -4,6 +4,20 @@ const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
   's1e1': 'https://ia600407.us.archive.org/24/items/nicktoons-airings-2014-2018/Nicktoons%20Airing%20Supah%20Ninjas%20June%208%2C%202014%20at%20402am%20%28SD%20X2%20Version%29%20%28RECREATION%29.mp4',
 };
 
+// These AniList records are correct title identities, but VidNest's
+// AnimePahe endpoint currently returns its own fetch-error page for them.
+// Their TMDB TV routes were smoke-tested instead, so expose only the verified
+// original-audio fallback until a healthy English-dub route is available.
+const ANIME_TMDB_FALLBACK_IDS = new Set([
+  'overlord-anime',
+  'mushoku-tensei-anime',
+  'slime-isekai-anime',
+  'dandadan',
+  'bleach-thousand-year-blood-war',
+  'fate-apocrypha',
+  '91-days',
+]);
+
 export function normalizeSearchText(value: string): string {
   return value
     .toLowerCase()
@@ -12,6 +26,77 @@ export function normalizeSearchText(value: string): string {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ');
+}
+
+/** A movie can also be an anime; keep that identity available in Movies. */
+export function isAnimeMovie(item: MediaItem): boolean {
+  const genres = item.genres.map(normalizeSearchText);
+  return genres.includes('anime movies')
+    || (item.kind === 'Movie' && genres.includes('anime'));
+}
+
+const TITLE_PART_NUMBERS: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  i: 1,
+  ii: 2,
+  iii: 3,
+  iv: 4,
+  v: 5,
+};
+
+function getTitlePartLabel(title: string): string | undefined {
+  return normalizeSearchText(title).match(
+    /\b(?:season|part|volume|vol|cour|chapter)\s+(one|two|three|four|five|six|seven|eight|nine|ten|\d+|i{1,3}|iv|v)\b/
+  )?.[1];
+}
+
+/** Groups explicit season/part entries without merging their playback identities. */
+export function getRelatedMediaKey(item: MediaItem): string {
+  if (item.relatedGroup) {
+    return `${item.kind}:${normalizeSearchText(item.relatedGroup)}`;
+  }
+  const baseTitle = normalizeSearchText(item.title)
+    .replace(
+      /\b(?:season|part|volume|vol|cour|chapter)\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|\d+|i{1,3}|iv|v)\b/g,
+      ''
+    )
+    .replace(/\s+(?:ii|iii|iv|v)(?=$|\s+\d{4})/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${item.kind}:${baseTitle}`;
+}
+
+export function getRelatedMediaPart(item: MediaItem): number {
+  if (typeof item.relatedOrder === 'number') return item.relatedOrder;
+  const label = getTitlePartLabel(item.title);
+  if (!label) return 0;
+  return Number(label) || TITLE_PART_NUMBERS[label] || 0;
+}
+
+type MovieProviderSource = 'lamda' | 'prime' | 'zeta';
+
+// These are provider source selections, not language guesses. The entries
+// below are English-original Marvel movies after a real play test.
+const MOVIE_PROVIDER_SOURCE_OVERRIDES: Record<string, MovieProviderSource> = {
+  '822119': 'lamda', // Captain America: Brave New World
+  '986056': 'prime', // Thunderbolts*
+  '617126': 'prime', // The Fantastic Four: First Steps
+  '1054867': 'prime', // One Battle After Another — English-original MAIN fallback when Lamda is transiently unavailable
+  '912649': 'prime', // Venom: The Last Dance — verified English-original MAIN
+};
+
+function getTmdbMovieEmbedUrl(item: MediaItem, provider: MovieProviderSource): string {
+  const tmdb = item.tmdbId || '';
+  return tmdb ? `https://vidnest.fun/movie/${tmdb}?server=${provider}` : '';
 }
 
 function getTmdbEmbedUrl(item: MediaItem, season = 1, episode = 1): string {
@@ -23,10 +108,21 @@ function getTmdbEmbedUrl(item: MediaItem, season = 1, episode = 1): string {
     : `https://vidnest.fun/tv/${tmdb}/${season}/${episode}`;
 }
 
+function getMovieEnglishServer(item: MediaItem): StreamServer {
+  const provider = (item.tmdbId && MOVIE_PROVIDER_SOURCE_OVERRIDES[item.tmdbId]) || 'lamda';
+  const label = provider.charAt(0).toUpperCase() + provider.slice(1);
+  return {
+    id: `vidnest-movie-${provider}`,
+    name: `VidNest · ${label} · English Original`,
+    audio: 'original',
+    getEmbedUrl: media => getTmdbMovieEmbedUrl(media, provider),
+  };
+}
+
 export const STREAM_SERVERS: StreamServer[] = [
   {
     id: 'vidnest-standard',
-    name: 'VidNest · Verified Mirror',
+    name: 'VidNest · Original Audio',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       return getTmdbEmbedUrl(item, season, episode);
     },
@@ -44,8 +140,7 @@ export const STREAM_SERVERS: StreamServer[] = [
     name: 'VidNest · English Dub',
     audio: 'dub',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
-      return anilistId ? `https://vidnest.fun/animepahe/${anilistId}/${episode}/dub` : '';
+      return getAnimePaheEmbedUrl(item, season, episode, 'dub');
     },
   },
   {
@@ -53,8 +148,7 @@ export const STREAM_SERVERS: StreamServer[] = [
     name: 'VidNest · Japanese / Subtitles',
     audio: 'sub',
     getEmbedUrl: (item, season = 1, episode = 1) => {
-      const anilistId = item.anilistSeasonIds?.[season] ?? item.anilistSeasonIds?.[1] ?? '';
-      return anilistId ? `https://vidnest.fun/animepahe/${anilistId}/${episode}/sub` : '';
+      return getAnimePaheEmbedUrl(item, season, episode, 'sub');
     },
   },
   {
@@ -70,14 +164,73 @@ export const STREAM_SERVERS: StreamServer[] = [
   },
 ];
 
+function getAnimePaheEmbedUrl(
+  item: MediaItem,
+  season = 1,
+  episode = 1,
+  audio: 'dub' | 'sub',
+): string {
+  const episodeRoutes = item.anilistEpisodeRoutes?.[season] || [];
+  const splitRoute = episodeRoutes.find(route =>
+    episode >= route.startEpisode && episode <= route.endEpisode
+  );
+  if (splitRoute) {
+    const providerEpisode = episode - splitRoute.startEpisode + 1;
+    return `https://vidnest.fun/animepahe/${splitRoute.anilistId}/${providerEpisode}/${audio}`;
+  }
+
+  const explicitSeasonId = item.anilistSeasonIds?.[season];
+  const anilistId = explicitSeasonId ?? item.anilistSeasonIds?.[1] ?? '';
+  if (!anilistId) return '';
+
+  // Some catalog seasons are a friendly UI split of one long AniList series
+  // (Naruto, Black Clover, Hunter x Hunter). When no exact season ID exists,
+  // preserve the provider's continuous episode numbering instead of sending
+  // every later season back to episode 1.
+  const providerEpisode = explicitSeasonId
+    ? episode
+    : (item.seasons || [])
+      .filter(seasonData => seasonData.seasonNumber < season)
+      .reduce((total, seasonData) => total + seasonData.episodes.length, 0) + episode;
+  return `https://vidnest.fun/animepahe/${anilistId}/${providerEpisode}/${audio}`;
+}
+
 export function getServersForItem(item: MediaItem, season = 1, episode = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
+  if (item.status) return [];
+  const isMarvelMovie = item.kind === 'Movie' && item.genres.some(genre => {
+    const normalized = normalizeSearchText(genre);
+    return normalized === 'marvel' || normalized === 'mcu';
+  });
+  if (isMarvelMovie) return [getMovieEnglishServer(item)];
+  if (item.kind === 'Movie' && item.tmdbId && MOVIE_PROVIDER_SOURCE_OVERRIDES[item.tmdbId]) {
+    return [getMovieEnglishServer(item)];
+  }
   const hasEnglishAudio = item.genres.some(genre => normalizeSearchText(genre) === 'english dub');
   const isAnimeSeries = item.kind === 'Anime' && !!item.seasons?.length && !!item.anilistSeasonIds;
+  const episodeRecord = item.seasons
+    ?.find(seasonData => seasonData.seasonNumber === season)
+    ?.episodes.find(episodeData => episodeData.episodeNumber === episode);
+
+  // Keep a real catalog episode visible for accuracy, but fail closed when
+  // every known route returns a provider-side 404 instead of showing a dead
+  // player button.
+  if (episodeRecord?.playbackAvailable === false) return [];
 
   if (item.id === 'supah-ninjas') {
     const directUrl = SUPAH_NINJAS_DIRECT_VAULT[`s${season}e${episode}`];
     return directUrl ? [byId('supah-direct-vault')].filter(Boolean) as StreamServer[] : [];
+  }
+
+  // SAKAMOTO DAYS is one 22-episode Season 1 split into two cours. Its
+  // verified TMDB TV route contains both cours; the AniList Part 1 route only
+  // contains episodes 1-11, so do not expose a dead Dub button for 12-22.
+  if (item.id === 'sakamoto-days') {
+    return [byId('vidnest-english')].filter(Boolean) as StreamServer[];
+  }
+
+  if (ANIME_TMDB_FALLBACK_IDS.has(item.id)) {
+    return [byId('vidnest-standard')].filter(Boolean) as StreamServer[];
   }
 
   if (isAnimeSeries) {
@@ -95,8 +248,11 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
   'Soul Eater': [ { season: 1, epCount: 51 } ],
   '91 Days': [ { season: 1, epCount: 12 } ],
   'The Rising of the Shield Hero': [ { season: 1, epCount: 25 }, { season: 2, epCount: 13 }, { season: 3, epCount: 12 } ],
+  // Intentional catalog cap: keep The Seven Deadly Sins at Seasons 1-4.
   'The Seven Deadly Sins': [ { season: 1, epCount: 24 }, { season: 2, epCount: 24 }, { season: 3, epCount: 24 }, { season: 4, epCount: 24 } ],
-  'SAKAMOTO DAYS': [ { season: 1, epCount: 11 } ],
+  'The Originals': [ { season: 1, epCount: 22 }, { season: 2, epCount: 22 }, { season: 3, epCount: 22 }, { season: 4, epCount: 13 }, { season: 5, epCount: 13 } ],
+  // Season 1 aired in two cours but is one 22-episode season; Season 2 is not released yet.
+  'SAKAMOTO DAYS': [ { season: 1, epCount: 22 } ],
   'Gachiakuta': [ { season: 1, epCount: 24 } ],
   'Chivalry of a Failed Knight': [ { season: 1, epCount: 12 } ],
   'MASHLE: MAGIC AND MUSCLES': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 } ],
@@ -111,11 +267,15 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
 
   'The White Lotus': [ { season: 1, epCount: 6 }, { season: 2, epCount: 7 }, { season: 3, epCount: 8 } ],
   'The Night Of': [ { season: 1, epCount: 8 } ],
+  'Bluey': [ { season: 1, epCount: 52 }, { season: 2, epCount: 52 }, { season: 3, epCount: 49 } ],
+  'Bridgerton': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 }, { season: 4, epCount: 8 } ],
+  "The Handmaid's Tale": [ { season: 1, epCount: 10 }, { season: 2, epCount: 13 }, { season: 3, epCount: 13 }, { season: 4, epCount: 10 }, { season: 5, epCount: 10 }, { season: 6, epCount: 10 } ],
+  'Euphoria': [ { season: 1, epCount: 8 }, { season: 2, epCount: 8 }, { season: 3, epCount: 8 } ],
   'Frieren: Beyond Journeys End': [ { season: 1, epCount: 28 } ],
   'Frieren': [ { season: 1, epCount: 28 } ],
   'Dragon Ball Daima': [ { season: 1, epCount: 20 } ],
   'Wind Breaker': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 } ],
-  'Fate/stay night: Unlimited Blade Works': [ { season: 1, epCount: 12 }, { season: 2, epCount: 13 } ],
+  'Fate/stay night: Unlimited Blade Works': [ { season: 1, epCount: 13 }, { season: 2, epCount: 13 } ],
 
   'My Name Is Earl': [ { season: 1, epCount: 24 }, { season: 2, epCount: 23 }, { season: 3, epCount: 22 }, { season: 4, epCount: 27 } ],
     'Supah Ninjas': [ { season: 1, epCount: 26 }, { season: 2, epCount: 13 } ],
@@ -215,12 +375,16 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
   'Demon Slayer: Kimetsu no Yaiba': [ { season: 1, epCount: 26 }, { season: 2, epCount: 18 }, { season: 3, epCount: 11 }, { season: 4, epCount: 8 } ],
   'Attack on Titan': [ { season: 1, epCount: 25 }, { season: 2, epCount: 12 }, { season: 3, epCount: 22 }, { season: 4, epCount: 30 } ],
   'Jujutsu Kaisen': [ { season: 1, epCount: 24 }, { season: 2, epCount: 23 } ],
-  'Solo Leveling': [ { season: 1, epCount: 12 }, { season: 2, epCount: 13 } ],
+  // Solo Leveling is intentionally split into two adjacent catalog cards;
+  // each card has its own Season 1 episode list and cover.
+  'Solo Leveling': [ { season: 1, epCount: 12 } ],
   'Naruto': [ { season: 1, epCount: 52 }, { season: 2, epCount: 52 }, { season: 3, epCount: 52 }, { season: 4, epCount: 52 }, { season: 5, epCount: 12 } ],
   'Naruto (Original)': [ { season: 1, epCount: 52 }, { season: 2, epCount: 52 }, { season: 3, epCount: 54 }, { season: 4, epCount: 62 } ],
   'Naruto: Shippuden': [ { season: 1, epCount: 32 }, { season: 2, epCount: 21 }, { season: 3, epCount: 18 }, { season: 4, epCount: 17 }, { season: 5, epCount: 24 }, { season: 6, epCount: 31 }, { season: 7, epCount: 8 }, { season: 8, epCount: 24 }, { season: 9, epCount: 21 }, { season: 10, epCount: 25 }, { season: 11, epCount: 21 }, { season: 12, epCount: 33 }, { season: 13, epCount: 20 }, { season: 14, epCount: 25 }, { season: 15, epCount: 28 }, { season: 16, epCount: 13 }, { season: 17, epCount: 11 }, { season: 18, epCount: 21 }, { season: 19, epCount: 20 }, { season: 20, epCount: 87 } ],
   'Boruto: Naruto Next Generations': [ { season: 1, epCount: 293 } ],
-  'One Piece': [ { season: 1, epCount: 61 }, { season: 2, epCount: 16 }, { season: 3, epCount: 14 }, { season: 4, epCount: 39 }, { season: 5, epCount: 13 }, { season: 6, epCount: 52 }, { season: 7, epCount: 33 }, { season: 8, epCount: 35 }, { season: 9, epCount: 73 }, { season: 10, epCount: 45 }, { season: 11, epCount: 26 }, { season: 12, epCount: 14 }, { season: 13, epCount: 101 }, { season: 14, epCount: 58 }, { season: 15, epCount: 62 }, { season: 16, epCount: 50 }, { season: 17, epCount: 56 }, { season: 18, epCount: 55 }, { season: 19, epCount: 74 }, { season: 20, epCount: 14 }, { season: 21, epCount: 197 }, { season: 22, epCount: 67 }, { season: 23, epCount: 26 } ],
+  // TMDB lists future slots for this currently airing season; keep the catalog
+  // at the latest released episode verified on 2026-08-18 (episode 1173).
+  'One Piece': [ { season: 1, epCount: 61 }, { season: 2, epCount: 16 }, { season: 3, epCount: 14 }, { season: 4, epCount: 39 }, { season: 5, epCount: 13 }, { season: 6, epCount: 52 }, { season: 7, epCount: 33 }, { season: 8, epCount: 35 }, { season: 9, epCount: 73 }, { season: 10, epCount: 45 }, { season: 11, epCount: 26 }, { season: 12, epCount: 14 }, { season: 13, epCount: 101 }, { season: 14, epCount: 58 }, { season: 15, epCount: 62 }, { season: 16, epCount: 50 }, { season: 17, epCount: 56 }, { season: 18, epCount: 55 }, { season: 19, epCount: 74 }, { season: 20, epCount: 14 }, { season: 21, epCount: 197 }, { season: 22, epCount: 67 }, { season: 23, epCount: 18 } ],
   'Dragon Ball Z': [ { season: 1, epCount: 39 }, { season: 2, epCount: 35 }, { season: 3, epCount: 33 }, { season: 4, epCount: 32 }, { season: 5, epCount: 26 }, { season: 6, epCount: 29 }, { season: 7, epCount: 25 }, { season: 8, epCount: 34 }, { season: 9, epCount: 38 } ],
   'Dragon Ball Super': [ { season: 1, epCount: 131 } ],
   'Chainsaw Man': [ { season: 1, epCount: 12 } ],
@@ -244,11 +408,15 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
   'Black Clover': [ { season: 1, epCount: 51 }, { season: 2, epCount: 51 }, { season: 3, epCount: 52 }, { season: 4, epCount: 16 } ],
   'Bleach: Thousand-Year Blood War': [ { season: 1, epCount: 13 }, { season: 2, epCount: 13 }, { season: 3, epCount: 13 } ],
   'Kaiju No. 8': [ { season: 1, epCount: 12 } ],
-  'Dandadan': [ { season: 1, epCount: 12 } ],
+  'Dandadan': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 } ],
   'Re:ZERO - Starting Life in Another World': [ { season: 1, epCount: 25 }, { season: 2, epCount: 25 }, { season: 3, epCount: 16 } ]
 };
 
-export function generateSeasons(showTitle: string, seasonConfigs: { season: number; epCount: number }[]): Season[] {
+export function generateSeasons(
+  showTitle: string,
+  seasonConfigs: { season: number; epCount: number }[],
+  unavailableEpisodes: Record<number, number[]> = {},
+): Season[] {
   const normalizedTitle = normalizeSearchText(showTitle);
   const lookupKey = Object.keys(LATEST_SHOW_SEASONS)
     .find(k => normalizeSearchText(k) === normalizedTitle);
@@ -263,6 +431,7 @@ export function generateSeasons(showTitle: string, seasonConfigs: { season: numb
         title: `Episode ${epNum}`,
         synopsis: `Season ${season}, Episode ${epNum} of ${showTitle}.`,
         runtimeSeconds: 1440 + (epNum * 37) % 600,
+        playbackAvailable: !(unavailableEpisodes[season] || []).includes(epNum),
       };
     });
 
@@ -907,7 +1076,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/q5WJxYTXNNJdEHxFCqd3S8pO4VA.jpg',
     synopsis: "When a popular MMORPG shuts down, a player stays logged in and finds himself trapped in the game as his skeletal avatar.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub'],
-    anilistSeasonIds: {'1':'20832','2':'98437','3':'101478','4':'133844'},
+    anilistSeasonIds: {'1':'20832','2':'98437','3':'101474','4':'133844'},
     seasonsCount: 4,
     episodesCount: 52,
     seasons: generateSeasons('Overlord', []),
@@ -925,9 +1094,19 @@ const CATALOG_DATA: MediaItem[] = [
     synopsis: "A 34-year-old NEET dies saving a stranger and is reincarnated in a world of magic as Rudeus Greyrat.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub'],
     anilistSeasonIds: {'1':'108465','2':'146065'},
+    anilistEpisodeRoutes: {
+      1: [
+        { startEpisode: 1, endEpisode: 11, anilistId: '108465' },
+        { startEpisode: 12, endEpisode: 23, anilistId: '127720' },
+      ],
+      2: [
+        { startEpisode: 1, endEpisode: 13, anilistId: '146065' },
+        { startEpisode: 14, endEpisode: 25, anilistId: '166873' },
+      ],
+    },
     seasonsCount: 2,
     episodesCount: 48,
-    seasons: generateSeasons('Jobless Reincarnation', []),
+    seasons: generateSeasons('Jobless Reincarnation', [], { 2: [25] }),
   },
   {
     id: 'slime-isekai-anime',
@@ -942,6 +1121,12 @@ const CATALOG_DATA: MediaItem[] = [
     synopsis: "Satoru Mikami is stabbed and reincarnates in a fantasy world as a slime named Rimuru with unique powers.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub'],
     anilistSeasonIds: {'1':'101280','2':'108511','3':'156822'},
+    anilistEpisodeRoutes: {
+      2: [
+        { startEpisode: 1, endEpisode: 12, anilistId: '108511' },
+        { startEpisode: 13, endEpisode: 24, anilistId: '116742' },
+      ],
+    },
     seasonsCount: 3,
     episodesCount: 72,
     seasons: generateSeasons('That Time I Got Reincarnated as a Slime', []),
@@ -958,7 +1143,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/htD5SJpPOvkmAowU80KrWnN59WO.jpg',
     synopsis: "Cid Kagenou aims to operate in the shadows, creating a secret organization called Shadow Garden to fight a cult.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
-    anilistSeasonIds: {'1':'130298','2':'163132'},
+    anilistSeasonIds: {'1':'130298','2':'161964'},
     seasonsCount: 2,
     episodesCount: 32,
     seasons: generateSeasons('The Eminence in Shadow', []),
@@ -975,7 +1160,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/d3yNn379emGP8xztqeOsB9oLNG2.jpg',
     synopsis: "Kiyotaka Ayanokoji enrolls in the elite Tokyo Metropolitan Advanced Nurturing High School where students have complete freedom.",
     genres: ['Animation', 'Drama', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
-    anilistSeasonIds: {'1':'98659','2':'145545','3':'145546'},
+    anilistSeasonIds: {'1':'98659','2':'145545','3':'146066'},
     seasonsCount: 3,
     episodesCount: 38,
     seasons: generateSeasons('Classroom of the Elite', []),
@@ -1066,6 +1251,8 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/oUsm3pq6rUga7lVGQFS3g84etVE.jpg',
     synopsis: "Asta and Yuno were abandoned at the same church on the same day. Raised together as children, they came to know of the Wizard King.",
     genres: ['Animation', 'Action', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
+    relatedGroup: 'Black Clover Universe',
+    relatedOrder: 1,
     anilistSeasonIds: {'1':'97940'},
     seasonsCount: 4,
     episodesCount: 170,
@@ -1149,7 +1336,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://image.tmdb.org/t/p/w500/vIeu8WysZrTS7H2ND0BMFm60Zvo.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/hTfvpybJvX5vC9D1w2o4jN1.jpg',
     synopsis: "A 17-year-old girl named Suzume helps a mysterious young man close doors from the other side that are releasing disasters.",
-    genres: ['Animation', 'Adventure', 'Anime', 'English Dub', 'Movie', 'Diggy\'s Favorites'],
+    genres: ['Animation', 'Adventure', 'Anime', 'Anime Movies', 'English Dub', 'Movie', 'Diggy\'s Favorites'],
     anilistSeasonIds: {'1':'142770'},
   },
     {
@@ -1163,7 +1350,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://image.tmdb.org/t/p/w500/vfJFJPepRKapMd5G2ro7klIRysq.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/8x9iKH8kWA0zdkgNdpAew7OstYe.jpg',
     synopsis: "Two teenagers share a profound, magical connection upon discovering they are swapping bodies. Things manage to become even more complicated when the boy and girl decide to meet in person.",
-    genres: ['Animation', 'Romance', 'Drama', 'Fantasy', 'Anime', 'Movie', 'English Dub'],
+    genres: ['Animation', 'Romance', 'Drama', 'Fantasy', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
     anilistSeasonIds: { '1': '97962' },
   },
   {
@@ -1203,7 +1390,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://image.tmdb.org/t/p/w500/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/by8z9Fe8y7p4jo2YlW2SZDnptyT.jpg',
     synopsis: "Watch Deadpool and Wolverine in Full HD on viewmaxxing.",
-    genres: ['Action', 'Adventure', 'Movie', 'Diggy\'s Favorites'],
+    genres: ['Action', 'Adventure', 'Movie', 'Marvel', 'Diggy\'s Favorites'],
   },
   {
     id: 'spider-man-across-the-spider-verse',
@@ -1216,7 +1403,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://image.tmdb.org/t/p/w500/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/kVd3a9YeLGkoeR50jGEXM6EqseS.jpg',
     synopsis: "Watch Spider-Man Across the Spider-Verse in Full HD on viewmaxxing.",
-    genres: ['Action', 'Adventure', 'Movie', 'Diggy\'s Favorites'],
+    genres: ['Action', 'Adventure', 'Animation', 'Movie', 'Marvel', 'Diggy\'s Favorites'],
   },
   {
     id: 'interstellar',
@@ -1658,8 +1845,8 @@ const CATALOG_DATA: MediaItem[] = [
     rating: 8.6,
     poster: 'https://image.tmdb.org/t/p/w500/39wmItIWsg5sZMyRUHLkWBcuVCM.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/dyJvKsNs2KP8qQnAXbRwDjblViy.jpg',
-    synopsis: "Watch Spirited Away in Full HD on viewmaxxing.",
-    genres: ['Action', 'Adventure', 'Movie'],
+    synopsis: 'After her parents are transformed, Chihiro must find courage in a strange world of spirits to free her family.',
+    genres: ['Animation', 'Adventure', 'Fantasy', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
   },
   {
     id: 'saving-private-ryan',
@@ -1694,8 +1881,8 @@ const CATALOG_DATA: MediaItem[] = [
     rating: 8.4,
     poster: 'https://image.tmdb.org/t/p/w500/iiZZdoQBEYBv6id8su7ImL0oCbD.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/8mnXR9rey5uQ08rZAvzojKWbDQS.jpg',
-    synopsis: "Watch Spider-Man Into the Spider-Verse in Full HD on viewmaxxing.",
-    genres: ['Action', 'Adventure', 'Movie'],
+    synopsis: 'Miles Morales becomes Spider-Man and joins heroes from across the Spider-Verse to stop a threat that could tear their worlds apart.',
+    genres: ['Action', 'Adventure', 'Animation', 'Movie', 'Marvel', 'English Dub'],
   },
   {
     id: 'constantine',
@@ -2242,22 +2429,22 @@ const CATALOG_DATA: MediaItem[] = [
     seasonsCount: 1,
     episodesCount: 13,
     seasons: generateSeasons('Solo Leveling Season 2', [
-      { season: 2, epCount: 13 }
+      { season: 1, epCount: 13 }
     ]),
   },
   {
     id: 'dandadan',
-    tmdbId: '239843',
+    tmdbId: '240411',
     imdbId: 'tt30222019',
     title: 'Dandadan',
     kind: 'Anime',
     year: 2024,
     rating: 8.7,
-    poster: 'https://image.tmdb.org/t/p/w500/xyq9qPocAjjErdAYcVtDIh2aVg5.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/x1itQSQ0C7qFhZ5rtoSw7ueFdvo.jpg',
+    poster: 'https://image.tmdb.org/t/p/w500/6qfZAOEUFIrbUH3JvePclx1nXzz.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/uNTrRKIOyKYISthoeizghtXPEOK.jpg',
     synopsis: "Watch Dandadan in Full HD on viewmaxxing.",
     genres: ['Animation', 'Action', 'Anime'],
-    anilistSeasonIds: {'1':'171018'},
+    anilistSeasonIds: {'1':'171018','2':'185660'},
     seasonsCount: 2,
     episodesCount: 24,
     seasons: generateSeasons('Dandadan', [
@@ -2277,13 +2464,13 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/vYrF7R1AmNBVu1hsk2XqKUbGDhe.jpg',
     synopsis: "The peace is suddenly broken when warning sirens blare through the Soul Society. Residents are disappearing without a trace and nobody knows who's behind it. Meanwhile, a darkness is approaching Ichigo and his friends in Karakura Town.",
     genres: ['Animation', 'Action', 'Anime'],
-    anilistSeasonIds: {'1':'116674'},
+    anilistSeasonIds: {'1':'116674','2':'159322','3':'169755'},
     seasonsCount: 2,
     episodesCount: 24,
     seasons: generateSeasons('Bleach: Thousand-Year Blood War', [
       { season: 1, epCount: 12 },
       { season: 2, epCount: 12 }
-    ]),
+    ], { 3: [13] }),
   },
   {
     id: 'dragon-ball-daima',
@@ -2390,7 +2577,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://image.tmdb.org/t/p/w500/6nEtmBg07DA5BWjcrmD49rxHsVQ.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/xfZ2u86Tui0aTKcPYcKGStzxWZv.jpg',
     synopsis: "The Fifth Holy Grail War takes a sinister turn as a mysterious shadow begins murdering townspeople and Servants. Shirou resolves to protect Sakura Matou, his quiet childhood friend, as ancient familial secrets are uncovered.",
-    genres: ['Action', 'Fantasy', 'Anime', 'Movie', 'English Dub', 'Fate Series', 'Magic'],
+    genres: ['Action', 'Fantasy', 'Anime', 'Anime Movies', 'Movie', 'English Dub', 'Fate Series', 'Magic'],
     anilistSeasonIds: { '1': '20791' },
   },
   {
@@ -2404,7 +2591,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://image.tmdb.org/t/p/w500/4tS0iyKQBDFqVpVcH21MSJwXZdq.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/Amvdexp1W0uqqSEkWlYjM9nDJfa.jpg',
     synopsis: "Shirou has lost Saber and is no longer a Master, but refuses to abandon the war or Sakura. As the grotesque truth behind Sakura's curse comes to light, Shirou must make an agonizing choice between his ideals of justice and the woman he loves.",
-    genres: ['Action', 'Fantasy', 'Anime', 'Movie', 'English Dub', 'Fate Series', 'Magic'],
+    genres: ['Action', 'Fantasy', 'Anime', 'Anime Movies', 'Movie', 'English Dub', 'Fate Series', 'Magic'],
     anilistSeasonIds: { '1': '100185' },
   },
   {
@@ -2418,7 +2605,7 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://image.tmdb.org/t/p/w500/hIK5kEdFwOHnHTa06ntTVSfG9im.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/tLfQZkB4yBlO1h5WMIFLJgHYcZD.jpg',
     synopsis: "The epic conclusion of the Heaven's Feel trilogy. Shirou, Rin, and Rider wage war against the corrupted Holy Grail to save Sakura from the darkness that threatens to consume the entire world.",
-    genres: ['Action', 'Fantasy', 'Anime', 'Movie', 'English Dub', 'Fate Series', 'Magic'],
+    genres: ['Action', 'Fantasy', 'Anime', 'Anime Movies', 'Movie', 'English Dub', 'Fate Series', 'Magic'],
     anilistSeasonIds: { '1': '100186' },
   },
   {
@@ -2433,10 +2620,10 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/nfZLQSZZNS2tRz0yp1xN5RJGpCu.jpg',
     synopsis: "In a parallel world, the Holy Grail was stolen from Fuyuki during World War II. Decades later in Trifas, Romania, the Great Holy Grail War erupts: fourteen Servants split into the Black and Red factions battle under the impartial supervision of Ruler Jeanne d'Arc.",
     genres: ['Action', 'Fantasy', 'Anime', 'English Dub', 'Fate Series', 'Magic', 'Supernatural'],
-    anilistSeasonIds: { '1': '98034' },
+    anilistSeasonIds: { '1': '98035' },
     seasons: generateSeasons('Fate/Apocrypha', [
       { season: 1, epCount: 25 },
-    ]),
+    ], { 1: [25] }),
   },
   {
     id: 'fate-grand-order-babylonia',
@@ -2483,7 +2670,8 @@ const CATALOG_DATA: MediaItem[] = [
     kind: 'Series',
     year: 2004,
     rating: 8.1,
-    poster: 'https://image.tmdb.org/t/p/w500/pBUOFBmZLaIxzjDjQP7d3QZrd4w.jpg',
+    // Restored at Diggy's request: this was the earlier, more stylized Danny Phantom cover.
+    poster: 'https://static.tvmaze.com/uploads/images/original_untouched/478/1195260.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/lnHFty7PsAnizaNjb509Kps6qeP.jpg',
     synopsis: "Danny Fenton was once your typical kid until he accidentally blew up his parents' laboratory and became ghost-hunting superhero Danny Phantom. Now half-ghost, Danny's picked up paranormal powers, but only his sister, Jazz, and best friends, Samantha and Tucker, know his secret. Danny's busy fighting ghosts, saving Casper High and hiding his new identity all while trying to graduate.",
     genres: ['Animation', 'Action', 'Comedy', 'Series'],
@@ -2578,7 +2766,7 @@ const CATALOG_DATA: MediaItem[] = [
       { season: 3, epCount: 13 },
       { season: 4, epCount: 13 },
       { season: 5, epCount: 13 },
-    ]),
+    ], { 5: [13] }),
   },
 
 // --- DIGGY'S FAVORITES & NEW HIGH-DEMAND ANIME ---
@@ -2613,12 +2801,12 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/iiHQiu3Kg8TFzVCiugQT0SGPEU.jpg',
     synopsis: "During Prohibition, the law is powerless and the mob rules Lawless, a town that thrives on the black market sale of illicitly brewed liquor. Avilio returns to town after a time away, following a lead on the murder of his family.",
     genres: ['Action', 'Drama', 'Psychological', 'Anime', 'English Dub', "Diggy's Favorites"],
-    anilistSeasonIds: {'1':'21679'},
+    anilistSeasonIds: {'1':'21711'},
     seasonsCount: 1,
     episodesCount: 12,
     seasons: generateSeasons('91 Days', [
       { season: 1, epCount: 12 }
-    ]),
+    ], { 1: [12] }),
   },
   {
     id: 'rising-of-the-shield-hero',
@@ -2672,7 +2860,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/io0EdcBJU5OAb3jBR97STXcS4Ww.jpg',
     synopsis: "The 'Seven Deadly Sins', a group of evil knights who conspired to overthrow the realm of Britannia, were said to have been eradicated by the Holy Knights. Princess Elizabeth must assemble them to take back her kingdom.",
     genres: ['Action', 'Fantasy', 'Anime', 'English Dub', 'Magic'],
-    anilistSeasonIds: { '1': '20789', '2': '99539', '3': '107419', '4': '116752' },
+    anilistSeasonIds: { '1': '20789', '2': '99539', '3': '108928', '4': '116752' },
     seasons: generateSeasons('The Seven Deadly Sins', [
       { season: 1, epCount: 24 },
       { season: 2, epCount: 24 },
@@ -2682,21 +2870,21 @@ const CATALOG_DATA: MediaItem[] = [
   },
   {
     id: 'sakamoto-days',
-    tmdbId: '254838',
+    tmdbId: '207332',
     imdbId: 'tt32479420',
     title: 'SAKAMOTO DAYS',
     kind: 'Anime',
     year: 2025,
     rating: 8.5,
-    poster: 'https://image.tmdb.org/t/p/w500/mrbZd8a5myvgXXjoLA0slnlDQX0.jpg',
-    backdrop: 'https://image.tmdb.org/t/p/w1280/vsxeHeNSceAFvLtccOCv1nZIPnR.jpg',
+    poster: 'https://image.tmdb.org/t/p/w500/wRpCqsJFyKNuh5FMegNPrhzp2NF.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/blSthAPRbEOJBowdxppeQqNPRh9.jpg',
     synopsis: "Taro Sakamoto, a legendary ex-hitman who retired for love, must protect his peaceful family convenience store from a wave of assassins.",
     genres: ['Action', 'Comedy', 'Anime', 'English Dub', "Diggy's Favorites"],
     anilistSeasonIds: {'1':'177709'},
     seasonsCount: 1,
-    episodesCount: 11,
+    episodesCount: 22,
     seasons: generateSeasons('SAKAMOTO DAYS', [
-      { season: 1, epCount: 11 }
+      { season: 1, epCount: 22 }
     ]),
   },
   {
@@ -2716,6 +2904,22 @@ const CATALOG_DATA: MediaItem[] = [
     episodesCount: 24,
     seasons: generateSeasons('Gachiakuta', [
       { season: 1, epCount: 24 }
+    ]),
+  },
+  {
+    id: 'chainsaw-man',
+    tmdbId: '114410',
+    imdbId: 'tt13616990',
+    title: 'Chainsaw Man',
+    kind: 'Anime',
+    year: 2022,
+    rating: 8.4,
+    poster: 'https://image.tmdb.org/t/p/w500/iFM1dyFi0rByvEomEkmm7NpQeeb.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/5DUMPBSnHOZsbBv81GFXZXvDpo6.jpg',
+    synopsis: 'Denji dreams of a peaceful life, but the yakuza force him to kill devils to repay his debts, with his pet devil Pochita as his only weapon.',
+    genres: ['Animation', 'Action', 'Anime', 'English Dub'],
+    seasons: generateSeasons('Chainsaw Man', [
+      { season: 1, epCount: 12 },
     ]),
   },
   {
@@ -3254,6 +3458,8 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/cJYLon9ejKJV7ua03ab8Tj9u067.jpg',
     synopsis: "The story of two vampire brothers obsessed with the same girl in a small town where supernatural beings live secretly amongst its residents.",
     genres: ['Drama', 'Fantasy', 'Horror', 'Romance', 'Series'],
+    relatedGroup: 'The Vampire Diaries Universe',
+    relatedOrder: 1,
     seasons: generateSeasons('The Vampire Diaries', [
       { season: 1, epCount: 22 },
       { season: 2, epCount: 22 },
@@ -3263,6 +3469,29 @@ const CATALOG_DATA: MediaItem[] = [
       { season: 6, epCount: 22 },
       { season: 7, epCount: 22 },
       { season: 8, epCount: 16 },
+    ]),
+  },
+
+  {
+    id: 'the-originals',
+    tmdbId: '46896',
+    imdbId: 'tt2632424',
+    title: 'The Originals',
+    kind: 'Series',
+    year: 2013,
+    rating: 8.3,
+    poster: 'https://image.tmdb.org/t/p/w500/keJOhJXGiLL54EW6QocbyvQGquA.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/2OAoGOvysScieVhIazrWTXj2ESp.jpg',
+    synopsis: "The Vampire Diaries spin-off follows the Mikaelsons, a family of ancient vampires who return to New Orleans to reclaim the city they built and protect their family from every enemy they have made.",
+    genres: ['Drama', 'Fantasy', 'Horror', 'Series', 'Spin-Off'],
+    relatedGroup: 'The Vampire Diaries Universe',
+    relatedOrder: 2,
+    seasons: generateSeasons('The Originals', [
+      { season: 1, epCount: 22 },
+      { season: 2, epCount: 22 },
+      { season: 3, epCount: 22 },
+      { season: 4, epCount: 13 },
+      { season: 5, epCount: 13 },
     ]),
   },
 
@@ -3716,6 +3945,12 @@ const CATALOG_DATA: MediaItem[] = [
     synopsis: "After his family is slaughtered and his sister turned into a demon, Tanjiro Kamado joins the Demon Slayer Corps to find a cure and avenge his kin.",
     genres: ['Action', 'Adventure', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
     anilistSeasonIds: {'1':'101922','2':'129874','3':'145139','4':'166240'},
+    anilistEpisodeRoutes: {
+      2: [
+        { startEpisode: 1, endEpisode: 7, anilistId: '129874' },
+        { startEpisode: 8, endEpisode: 18, anilistId: '142329' },
+      ],
+    },
     seasonsCount: 4,
     episodesCount: 55,
     seasons: generateSeasons('Demon Slayer: Kimetsu no Yaiba', [
@@ -4171,6 +4406,151 @@ const CATALOG_DATA: MediaItem[] = [
     genres: ['Action', 'Adventure', 'Sci-Fi', 'Movie', 'MCU', 'Marvel'],
   },
   {
+    id: 'eternals-2021',
+    tmdbId: '524434',
+    imdbId: 'tt9032400',
+    title: 'Eternals',
+    kind: 'Movie',
+    year: 2021,
+    rating: 6.3,
+    poster: 'https://image.tmdb.org/t/p/w500/lFByFSLV5WDJEv3KabbdAF959F2.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/c6H7Z4u73ir3cIoCteuhJh7UCAR.jpg',
+    synopsis: 'The Eternals, a group of immortal heroes, reunite after thousands of years to protect humanity from an ancient threat.',
+    genres: ['Action', 'Adventure', 'Sci-Fi', 'Movie', 'MCU', 'Marvel'],
+  },
+  {
+    id: 'ant-man-and-the-wasp-quantumania',
+    tmdbId: '640146',
+    imdbId: 'tt10954600',
+    title: 'Ant-Man and the Wasp: Quantumania',
+    kind: 'Movie',
+    year: 2023,
+    rating: 6.0,
+    poster: 'https://image.tmdb.org/t/p/w500/qnqGbB22YJ7dSs4o6M7exTpNxPz.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/m8JTwHFwX7I7JY5fPe4SjqejWag.jpg',
+    synopsis: 'Scott Lang and Hope van Dyne explore the Quantum Realm with their family and encounter the time-travelling conqueror Kang.',
+    genres: ['Action', 'Adventure', 'Sci-Fi', 'Movie', 'MCU', 'Marvel'],
+  },
+  {
+    id: 'the-marvels-2023',
+    tmdbId: '609681',
+    imdbId: 'tt10676048',
+    title: 'The Marvels',
+    kind: 'Movie',
+    year: 2023,
+    rating: 5.9,
+    poster: 'https://image.tmdb.org/t/p/w500/9GBhzXMFjgcZ3FdR9w3bUMMTps5.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/feSiISwgEpVzR1v3zv2n2AU4ANJ.jpg',
+    synopsis: 'Carol Danvers, Kamala Khan, and Monica Rambeau find their powers entangled and join forces to protect the universe.',
+    genres: ['Action', 'Adventure', 'Sci-Fi', 'Movie', 'MCU', 'Marvel'],
+  },
+  {
+    id: 'captain-america-brave-new-world',
+    tmdbId: '822119',
+    imdbId: 'tt14513804',
+    title: 'Captain America: Brave New World',
+    kind: 'Movie',
+    year: 2025,
+    rating: 6.0,
+    poster: 'https://image.tmdb.org/t/p/w500/pzIddUEMWhWzfvLI3TwxUG2wGoi.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/ce3prrjh9ZehEl5JinNqr4jIeaB.jpg',
+    synopsis: 'Sam Wilson becomes entangled in an international incident and must uncover the truth behind a dangerous global conspiracy.',
+    genres: ['Action', 'Adventure', 'Sci-Fi', 'Movie', 'MCU', 'Marvel'],
+  },
+  {
+    id: 'thunderbolts-2025',
+    tmdbId: '986056',
+    imdbId: 'tt20969586',
+    title: 'Thunderbolts*',
+    kind: 'Movie',
+    year: 2025,
+    rating: 7.5,
+    poster: 'https://image.tmdb.org/t/p/w500/hqcexYHbiTBfDIdDWxrxPtVndBX.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/rthMuZfFv4fqEU4JVbgSW9wQ8rs.jpg',
+    synopsis: 'A group of unconventional heroes is forced into a dangerous mission that tests whether they can become a team.',
+    genres: ['Action', 'Adventure', 'Sci-Fi', 'Movie', 'MCU', 'Marvel'],
+  },
+  {
+    id: 'the-fantastic-four-first-steps',
+    tmdbId: '617126',
+    imdbId: 'tt10676052',
+    title: 'The Fantastic Four: First Steps',
+    kind: 'Movie',
+    year: 2025,
+    rating: 7.3,
+    poster: 'https://image.tmdb.org/t/p/w500/nf5qaSEvyYSNeFH0YhSs5EsBLX9.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/s94NjfKkcSczZ1FembwmQZwsuwY.jpg',
+    synopsis: 'On a 1960s-inspired retro-futuristic Earth, the Fantastic Four face their greatest challenge yet while defending their home.',
+    genres: ['Action', 'Adventure', 'Sci-Fi', 'Movie', 'MCU', 'Marvel'],
+  },
+  {
+    id: 'spider-man-brand-new-day',
+    tmdbId: '969681',
+    title: 'Spider-Man: Brand New Day',
+    kind: 'Movie',
+    year: 2026,
+    poster: 'https://image.tmdb.org/t/p/w500/iPOn6DinuVyLY17YM9mKuPofV08.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/qeQJx07rK2xm8SD2sJxFKhE7gs0.jpg',
+    synopsis: 'Peter Parker returns for a new chapter as Spider-Man in the Marvel Cinematic Universe.',
+    genres: ['Action', 'Adventure', 'Sci-Fi', 'Movie', 'MCU', 'Marvel'],
+    status: 'cam',
+    statusNote: 'The playable provider routes tested were English CAM sources with visible 4RABET / HDHub4u watermarks. This title stays listed, but playback is disabled until a clean, non-CAM route is verified.',
+  },
+  {
+    id: 'stranger-things',
+    tmdbId: '66732',
+    imdbId: 'tt4574334',
+    title: 'Stranger Things',
+    kind: 'Series',
+    year: 2016,
+    rating: 8.6,
+    poster: 'https://image.tmdb.org/t/p/w500/uOOtwVbSr4QDjAGIifLDwpb2Pdl.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/56v2KjBlU4XaOv9rVYEQypROD7P.jpg',
+    synopsis: 'When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces, and one strange little girl.',
+    genres: ['Drama', 'Mystery', 'Sci-Fi', 'Horror', 'Series', 'Netflix'],
+    seasons: generateSeasons('Stranger Things', [
+      { season: 1, epCount: 8 },
+      { season: 2, epCount: 9 },
+      { season: 3, epCount: 8 },
+      { season: 4, epCount: 9 },
+      { season: 5, epCount: 8 },
+    ]),
+  },
+  {
+    id: 'the-last-of-us',
+    tmdbId: '100088',
+    imdbId: 'tt3581920',
+    title: 'The Last of Us',
+    kind: 'Series',
+    year: 2023,
+    rating: 8.7,
+    poster: 'https://image.tmdb.org/t/p/w500/dmo6TYuuJgaYinXBPjrgG9mB5od.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/lY2DhbA7Hy44fAKddr06UrXWWaQ.jpg',
+    synopsis: 'Twenty years after modern civilization has been destroyed, Joel is hired to smuggle Ellie out of an oppressive quarantine zone, beginning a brutal journey across the United States.',
+    genres: ['Drama', 'Action', 'Horror', 'Series', 'HBO'],
+    seasons: generateSeasons('The Last of Us', [
+      { season: 1, epCount: 9 },
+      { season: 2, epCount: 7 },
+    ]),
+  },
+  {
+    id: 'wednesday',
+    tmdbId: '119051',
+    imdbId: 'tt13443470',
+    title: 'Wednesday',
+    kind: 'Series',
+    year: 2022,
+    rating: 8.5,
+    poster: 'https://image.tmdb.org/t/p/w500/9PFonBhy4cQy7Jz20NpMygczOkv.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/iHSwvRVsRyxpX7FE7GbviaDvgGZ.jpg',
+    synopsis: 'Smart, sarcastic, and a little dead inside, Wednesday Addams investigates twisted mysteries while making new friends and foes at Nevermore Academy.',
+    genres: ['Comedy', 'Mystery', 'Fantasy', 'Series', 'Netflix'],
+    seasons: generateSeasons('Wednesday', [
+      { season: 1, epCount: 8 },
+      { season: 2, epCount: 8 },
+    ]),
+  },
+  {
     id: 'weak-hero',
     tmdbId: '200709',
     imdbId: 'tt20234568',
@@ -4216,11 +4596,1511 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/zV9WYOfFr4MAnzXXD8PR5J6JnN3.jpg',
     synopsis: 'A mysterious app promises wishes, then starts a countdown to death. A group of teens must break the deadly chain to survive.',
     genres: ['Horror', 'Drama', 'K-Drama', 'Netflix', 'English Dub'],
+    // TMDB identity is correct, but the current verified provider returns a
+    // real 404 for every episode. Keep the requested title searchable while
+    // fail-closing its play controls until a safe English route is verified.
+    status: 'offline',
     seasons: generateSeasons('If Wishes Could Kill', [
       { season: 1, epCount: 8 },
-    ]),
+    ], { 1: [1, 2, 3, 4, 5, 6, 7, 8] }),
   },
 ];
+
+const ANIME_MOVIE_ADDITIONS: MediaItem[] = [
+  {
+    id: 'naruto-movie-ninja-clash',
+    tmdbId: '16907',
+    title: 'Naruto the Movie: Ninja Clash in the Land of Snow',
+    kind: 'Movie',
+    year: 2004,
+    rating: 7.3,
+    poster: 'https://image.tmdb.org/t/p/w500/eUNRUeSNzm8LktH4HRaYiAReB6R.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/5F0HVEgkgP99fEWDjPyikGt9jQi.jpg',
+    synopsis: 'Naruto and his squad protect a beloved actress on a dangerous film shoot in the icy Land of Snow.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Naruto Movies',
+    relatedOrder: 1,
+  },
+  {
+    id: 'naruto-movie-stone-of-gelel',
+    tmdbId: '16910',
+    title: 'Naruto the Movie: Legend of the Stone of Gelel',
+    kind: 'Movie',
+    year: 2005,
+    rating: 6.8,
+    poster: 'https://image.tmdb.org/t/p/w500/itKMldwL6uhUZYO3X78NOFU4zzO.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/5F0HVEgkgP99fEWDjPyikGt9jQi.jpg',
+    synopsis: 'Naruto, Shikamaru, and Sakura are caught between a mysterious knight and a struggle over the powerful Stone of Gelel.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Naruto Movies',
+    relatedOrder: 2,
+  },
+  {
+    id: 'naruto-movie-crescent-moon',
+    tmdbId: '18861',
+    title: 'Naruto the Movie: Guardians of the Crescent Moon Kingdom',
+    kind: 'Movie',
+    year: 2006,
+    rating: 7.1,
+    poster: 'https://image.tmdb.org/t/p/w500/mmKiJ93x6uhTwJlrxCoY38R4qo6.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/5F0HVEgkgP99fEWDjPyikGt9jQi.jpg',
+    synopsis: 'Naruto and Team 7 protect the prince of the wealthy Land of the Moon when a royal trip turns into a dangerous mission.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Naruto Movies',
+    relatedOrder: 3,
+  },
+  {
+    id: 'naruto-shippuden-movie',
+    tmdbId: '20982',
+    title: 'Naruto Shippuden the Movie',
+    kind: 'Movie',
+    year: 2007,
+    rating: 7.4,
+    poster: 'https://image.tmdb.org/t/p/w500/vDkct38sSFSWJIATlfJw0l3QOIR.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/z0YhJvomqedHF85bplUJEotkN5l.jpg',
+    synopsis: 'Naruto must protect a shrine maiden who can seal a revived demon while trying to defy her prediction of his death.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Naruto Movies',
+    relatedOrder: 4,
+  },
+  {
+    id: 'naruto-shippuden-movie-bonds',
+    tmdbId: '17581',
+    title: 'Naruto Shippuden the Movie: Bonds',
+    kind: 'Movie',
+    year: 2008,
+    rating: 7.3,
+    poster: 'https://image.tmdb.org/t/p/w500/bBqEiQbbfyt4MWR3NhDZMbS4Wp8.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/z0YhJvomqedHF85bplUJEotkN5l.jpg',
+    synopsis: 'A surprise ninja attack devastates Konoha, forcing Naruto and Sasuke to confront a threat that could start another world war.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Naruto Movies',
+    relatedOrder: 5,
+  },
+  {
+    id: 'naruto-shippuden-movie-will-of-fire',
+    tmdbId: '36728',
+    title: 'Naruto Shippuden the Movie: The Will of Fire',
+    kind: 'Movie',
+    year: 2009,
+    rating: 7.4,
+    poster: 'https://image.tmdb.org/t/p/w500/pZzdFmztwmg0FUOVCMa7vReHhQN.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/z0YhJvomqedHF85bplUJEotkN5l.jpg',
+    synopsis: 'When ninjas with bloodline limits disappear, Naruto fights through friends and foes to stop an international war.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Naruto Movies',
+    relatedOrder: 6,
+  },
+  {
+    id: 'naruto-shippuden-movie-lost-tower',
+    tmdbId: '50723',
+    title: 'Naruto Shippuden the Movie: The Lost Tower',
+    kind: 'Movie',
+    year: 2010,
+    rating: 7.2,
+    poster: 'https://image.tmdb.org/t/p/w500/6e2YvN1tQK4xQHlmy7GJTuXOt2u.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/z0YhJvomqedHF85bplUJEotkN5l.jpg',
+    synopsis: 'A mission sends Naruto into the past, where he meets the Fourth Hokage while trying to defeat the rogue ninja who caused the time shift.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Naruto Movies',
+    relatedOrder: 7,
+  },
+  {
+    id: 'naruto-shippuden-movie-blood-prison',
+    tmdbId: '75624',
+    title: 'Naruto Shippuden the Movie: Blood Prison',
+    kind: 'Movie',
+    year: 2011,
+    rating: 7.2,
+    poster: 'https://image.tmdb.org/t/p/w500/4WT7zYFpe0fsbg6TitppiHddWAh.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/z0YhJvomqedHF85bplUJEotkN5l.jpg',
+    synopsis: 'After being framed for an assassination attempt, Naruto is sent to the Blood Prison and must uncover the truth behind its murders.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Naruto Movies',
+    relatedOrder: 8,
+  },
+  {
+    id: 'naruto-shippuden-movie-road-to-ninja',
+    tmdbId: '118406',
+    title: 'Road to Ninja: Naruto the Movie',
+    kind: 'Movie',
+    year: 2012,
+    rating: 7.4,
+    poster: 'https://image.tmdb.org/t/p/w500/xLal6fXNtiJN6Zw6qk21xAtdOeN.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/wQzSN83BnWVgO7xEh0SeTVqtrFv.jpg',
+    synopsis: 'A masked ninja traps Naruto and Sakura in a parallel world where their friends and families are radically different.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Naruto Movies',
+    relatedOrder: 9,
+  },
+  {
+    id: 'naruto-shippuden-movie-the-last',
+    tmdbId: '317442',
+    title: 'The Last: Naruto the Movie',
+    kind: 'Movie',
+    year: 2014,
+    rating: 7.5,
+    poster: 'https://image.tmdb.org/t/p/w500/bAQ8O5Uw6FedtlCbJTutenzPVKd.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/wQzSN83BnWVgO7xEh0SeTVqtrFv.jpg',
+    synopsis: 'Two years after the Fourth Great Ninja War, Naruto and his allies race to stop the moon from falling while rescuing Hanabi.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Naruto Movies',
+    relatedOrder: 10,
+  },
+  {
+    id: 'boruto-naruto-the-movie',
+    tmdbId: '347201',
+    title: 'Boruto: Naruto the Movie',
+    kind: 'Movie',
+    year: 2015,
+    rating: 7.5,
+    poster: 'https://image.tmdb.org/t/p/w500/1k6iwC4KaPvTBt1JuaqXy3noZRY.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/wQzSN83BnWVgO7xEh0SeTVqtrFv.jpg',
+    synopsis: 'Boruto asks Sasuke to train him for the Chunin Exams, just as a new enemy threatens Naruto and the Hidden Leaf Village.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Naruto Movies',
+    relatedOrder: 11,
+  },
+  {
+    id: 'black-clover-sword-of-the-wizard-king',
+    tmdbId: '812225',
+    imdbId: 'tt22868844',
+    title: 'Black Clover: Sword of the Wizard King',
+    kind: 'Movie',
+    year: 2023,
+    rating: 8.1,
+    poster: 'https://image.tmdb.org/t/p/w500/9YEGawvjaRgnyW6QVcUhFJPFDco.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/oUsm3pq6rUga7lVGQFS3g84etVE.jpg',
+    synopsis: 'Asta and his fellow Magic Knights face four banished Wizard Kings who return to destroy the Clover Kingdom.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    relatedGroup: 'Black Clover Universe',
+    relatedOrder: 2,
+  },
+  {
+    id: 'a-silent-voice-movie',
+    tmdbId: '378064',
+    title: 'A Silent Voice: The Movie',
+    kind: 'Movie',
+    year: 2017,
+    rating: 8.4,
+    poster: 'https://image.tmdb.org/t/p/w500/tuFaWiqX0TXoWu7DGNcmX3UW7sT.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/pgjz7bzfBq4nFDu8JJDLBoUVAX8.jpg',
+    synopsis: 'An older, remorseful Shouya seeks out Shouko, the deaf classmate he bullied, hoping to make amends for the past.',
+    genres: ['Animation', 'Drama', 'Romance', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'weathering-with-you-movie',
+    tmdbId: '568160',
+    title: 'Weathering with You',
+    kind: 'Movie',
+    year: 2019,
+    rating: 8.0,
+    poster: 'https://image.tmdb.org/t/p/w500/qgrk7r1fV4IjuoeiGS5HOhXNdLJ.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/embS4GPK7c8pjbuY2O2irV5rYch.jpg',
+    synopsis: 'A runaway teenager in Tokyo meets a girl who can stop the rain and clear the sky, changing both of their lives.',
+    genres: ['Animation', 'Drama', 'Fantasy', 'Romance', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'one-piece-film-red',
+    tmdbId: '900667',
+    title: 'One Piece Film Red',
+    kind: 'Movie',
+    year: 2022,
+    rating: 7.2,
+    poster: 'https://image.tmdb.org/t/p/w500/8ibfhe4P7rhmn3lrPhOZzIJHA2B.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg',
+    synopsis: 'Luffy and his crew reunite with the mysterious pop superstar Uta as her dream of world peace takes a dangerous turn.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'dragon-ball-super-broly-movie',
+    tmdbId: '503314',
+    title: 'Dragon Ball Super: Broly',
+    kind: 'Movie',
+    year: 2018,
+    rating: 8.0,
+    poster: 'https://image.tmdb.org/t/p/w500/uMEgkyiPznZP5AiMSWAk2jsj5gC.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/bxBlRPEPpMVDc4jMhSrTf2339DW.jpg',
+    synopsis: 'Goku and Vegeta encounter Broly, a Saiyan whose different destiny pulls the three warriors into a devastating battle.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'dragon-ball-super-super-hero-movie',
+    tmdbId: '610150',
+    title: 'Dragon Ball Super: Super Hero',
+    kind: 'Movie',
+    year: 2022,
+    rating: 7.9,
+    poster: 'https://image.tmdb.org/t/p/w500/pi0iZOEHeA3ih4p1IwAG4x2DZNH.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/bxBlRPEPpMVDc4jMhSrTf2339DW.jpg',
+    synopsis: 'The revived Red Ribbon Army unleashes new androids and targets Goku’s family in a battle that brings Gohan and Piccolo forward.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'my-hero-academia-heroes-rising',
+    tmdbId: '592350',
+    title: 'My Hero Academia: Heroes Rising',
+    kind: 'Movie',
+    year: 2019,
+    rating: 8.1,
+    poster: 'https://image.tmdb.org/t/p/w500/kpWsIkfXrnQ1pmR79qAHHq7DPxc.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg',
+    synopsis: 'Class 1-A takes on real hero work on Nabu Island until a powerful villain attacks and the students become its only hope.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'howls-moving-castle-movie',
+    tmdbId: '4935',
+    title: "Howl's Moving Castle",
+    kind: 'Movie',
+    year: 2004,
+    rating: 8.4,
+    poster: 'https://image.tmdb.org/t/p/w500/13kOl2v0nD2OLbVSHnHk8GUFEhO.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/embS4GPK7c8pjbuY2O2irV5rYch.jpg',
+    synopsis: 'A witch curses young Sophie into old age, sending her into the world of the wizard Howl and his magical moving castle.',
+    genres: ['Animation', 'Adventure', 'Fantasy', 'Romance', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+  },
+];
+
+const ANIMATED_MOVIE_ADDITIONS: MediaItem[] = [
+  {
+    id: 'toy-story-movie',
+    tmdbId: '862',
+    title: 'Toy Story',
+    kind: 'Movie',
+    year: 1995,
+    rating: 8.0,
+    poster: 'https://image.tmdb.org/t/p/w500/uXDfjJbdP4ijW5hWSBrPrlKpxab.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/3Rfvhy1Nl6sSGJwyjb0QiZzZYlB.jpg',
+    synopsis: 'When Andy gets Buzz Lightyear for his birthday, Woody and the new toy must overcome their rivalry and find their way home.',
+    genres: ['Animation', 'Adventure', 'Comedy', 'Family', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'shrek-movie',
+    tmdbId: '808',
+    title: 'Shrek',
+    kind: 'Movie',
+    year: 2001,
+    rating: 7.7,
+    poster: 'https://image.tmdb.org/t/p/w500/iB64vpL3dIObOtMZgX3RqdVdQDc.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/sRvXNDItGlWCqtO3j6wks52FmbD.jpg',
+    synopsis: 'An unlikely ogre and a wisecracking donkey set out to rescue a princess and discover that fairy-tale rules are not what they seem.',
+    genres: ['Animation', 'Adventure', 'Comedy', 'Fantasy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'finding-nemo-movie',
+    tmdbId: '12',
+    title: 'Finding Nemo',
+    kind: 'Movie',
+    year: 2003,
+    rating: 7.8,
+    poster: 'https://image.tmdb.org/t/p/w500/eHuGQ10FUzK1mdOY69wF5pGgEf5.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/eCynaAOgYYiw5yN5lBwz3IxqvaW.jpg',
+    synopsis: 'A nervous clownfish crosses the ocean with a forgetful companion to find his son, Nemo, after he is taken from the reef.',
+    genres: ['Animation', 'Adventure', 'Family', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'the-incredibles-movie',
+    tmdbId: '9806',
+    title: 'The Incredibles',
+    kind: 'Movie',
+    year: 2004,
+    rating: 7.7,
+    poster: 'https://image.tmdb.org/t/p/w500/2LqaLgk4Z226KkgPJuiOQ58wvrm.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/lxwzY9vNwjDgxWKt3zZ6zcU6rEJ.jpg',
+    synopsis: 'A retired superhero family is pulled back into action when a mysterious assignment gives them a chance to save the world together.',
+    genres: ['Action', 'Animation', 'Adventure', 'Family', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'ratatouille-movie',
+    tmdbId: '2062',
+    title: 'Ratatouille',
+    kind: 'Movie',
+    year: 2007,
+    rating: 7.8,
+    poster: 'https://image.tmdb.org/t/p/w500/t3vaWRPSf6WjDSamIkKDs1iQWna.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/jQ6Vuxe1CEPMXTF7d0fZgdIBY8U.jpg',
+    synopsis: 'A Parisian rat with a gifted palate teams up with a young kitchen worker to pursue his dream of becoming a chef.',
+    genres: ['Animation', 'Comedy', 'Family', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'wall-e-movie',
+    tmdbId: '10681',
+    title: 'WALL·E',
+    kind: 'Movie',
+    year: 2008,
+    rating: 8.1,
+    poster: 'https://image.tmdb.org/t/p/w500/hbhFnRzzg6ZDmm8YAmxBnQpQIPh.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/nYs4ZwnJBK4AgljhvzwNz7fpr3E.jpg',
+    synopsis: 'A lonely waste-collecting robot discovers a new purpose when he meets EVE and follows her into a future far beyond Earth.',
+    genres: ['Animation', 'Adventure', 'Family', 'Sci-Fi', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'up-movie',
+    tmdbId: '14160',
+    title: 'Up',
+    kind: 'Movie',
+    year: 2009,
+    rating: 7.9,
+    poster: 'https://image.tmdb.org/t/p/w500/mFvoEwSfLqbcWwFsDjQebn9bzFe.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/hGGC9gKo7CFE3fW07RA587e5kol.jpg',
+    synopsis: 'A widowed balloon salesman finally begins the adventure he always promised his wife, with an unexpected young stowaway along for the ride.',
+    genres: ['Animation', 'Adventure', 'Comedy', 'Family', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'monsters-inc-movie',
+    tmdbId: '585',
+    title: 'Monsters, Inc.',
+    kind: 'Movie',
+    year: 2001,
+    rating: 7.8,
+    poster: 'https://image.tmdb.org/t/p/w500/wFSpyMsp7H0ttERbxY7Trlv8xry.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/sDTnMOJ3H5wI38OxObmCtK7wfd5.jpg',
+    synopsis: 'Two top monster scarers are thrown into chaos when a little girl wanders into their world and proves that humans may not be scary after all.',
+    genres: ['Animation', 'Comedy', 'Family', 'Fantasy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'the-lion-king-movie',
+    tmdbId: '8587',
+    title: 'The Lion King',
+    kind: 'Movie',
+    year: 1994,
+    rating: 8.3,
+    poster: 'https://image.tmdb.org/t/p/w500/sKCr78MXSLixwmZ8DyJLrpMsd15.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/q00H8EqULYSK74lgevMkhmGGLHn.jpg',
+    synopsis: 'Simba must face betrayal, loss, and his own past before he can claim his place as king of the Pride Lands.',
+    genres: ['Animation', 'Adventure', 'Drama', 'Family', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'frozen-movie',
+    tmdbId: '109445',
+    title: 'Frozen',
+    kind: 'Movie',
+    year: 2013,
+    rating: 7.2,
+    poster: 'https://image.tmdb.org/t/p/w500/itAKcobTYGpYT8Phwjd8c9hleTo.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/rj58WQ9ImI0mYDptXdM7euX1Wjt.jpg',
+    synopsis: 'Anna journeys through an endless winter to bring her sister Elsa home and save their kingdom.',
+    genres: ['Animation', 'Adventure', 'Comedy', 'Family', 'Fantasy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'moana-movie',
+    tmdbId: '1108427',
+    title: 'Moana',
+    kind: 'Movie',
+    year: 2016,
+    rating: 7.6,
+    poster: 'https://image.tmdb.org/t/p/w500/zKVgiv5qHCvCLT4A2ymJi5QeXDH.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/c6BPbkO5Npt1OdwttAxCFo06wtH.jpg',
+    synopsis: 'A determined island voyager sails beyond the reef with the demigod Maui to restore the heart of her people.',
+    genres: ['Animation', 'Adventure', 'Comedy', 'Family', 'Fantasy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'despicable-me-movie',
+    tmdbId: '20352',
+    title: 'Despicable Me',
+    kind: 'Movie',
+    year: 2010,
+    rating: 7.2,
+    poster: 'https://image.tmdb.org/t/p/w500/b1BT309QWjtFUlJPLmXmrcHOWEL.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/2XSeKDmIa2KxaiJy4J9e8FrIZhk.jpg',
+    synopsis: 'A supervillain who plans to steal the Moon finds his criminal priorities changing after he adopts three orphaned girls.',
+    genres: ['Animation', 'Comedy', 'Family', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'kung-fu-panda-movie',
+    tmdbId: '9502',
+    title: 'Kung Fu Panda',
+    kind: 'Movie',
+    year: 2008,
+    rating: 7.3,
+    poster: 'https://image.tmdb.org/t/p/w500/wWt4JYXTg5Wr3xBW2phBrMKgp3x.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/qdthf9WrRDSaIkGVQGhhJ9pz1hn.jpg',
+    synopsis: 'An unlikely panda must embrace his strengths and train as the Dragon Warrior when a dangerous enemy threatens the Valley of Peace.',
+    genres: ['Action', 'Animation', 'Adventure', 'Comedy', 'Family', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'coco-movie',
+    tmdbId: '354912',
+    title: 'Coco',
+    kind: 'Movie',
+    year: 2017,
+    rating: 8.2,
+    poster: 'https://image.tmdb.org/t/p/w500/6Ryitt95xrO8KXuqRGm1fUuNwqF.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/g7CHF8gTLGooTbP4GznIGwaqAGL.jpg',
+    synopsis: 'Miguel journeys into the Land of the Dead to uncover his family history and prove that music belongs in his life.',
+    genres: ['Animation', 'Adventure', 'Comedy', 'Family', 'Fantasy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'inside-out-movie',
+    tmdbId: '150540',
+    title: 'Inside Out',
+    kind: 'Movie',
+    year: 2015,
+    rating: 7.9,
+    poster: 'https://image.tmdb.org/t/p/w500/2H1TmgdfNtsKlU9jKdeNyYL5y8T.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/o3i6AfTcWAuNvzAUV3q5lOmi6Gx.jpg',
+    synopsis: 'Joy, Sadness, Anger, Fear, and Disgust work together inside a young girl’s mind after her family moves to a new city.',
+    genres: ['Animation', 'Adventure', 'Comedy', 'Family', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'zootopia-movie',
+    tmdbId: '269149',
+    title: 'Zootopia',
+    kind: 'Movie',
+    year: 2016,
+    rating: 7.7,
+    poster: 'https://image.tmdb.org/t/p/w500/hlK0e0wAQ3VLuJcsfIYPvb4JVud.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/9tOkjBEiiGcaClgJFtwocStZvIT.jpg',
+    synopsis: 'A rookie bunny cop and a fast-talking fox investigate a mystery that exposes deep tensions across their animal city.',
+    genres: ['Animation', 'Adventure', 'Comedy', 'Crime', 'Family', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'how-to-train-your-dragon-movie',
+    tmdbId: '10191',
+    title: 'How to Train Your Dragon',
+    kind: 'Movie',
+    year: 2010,
+    rating: 7.8,
+    poster: 'https://image.tmdb.org/t/p/w500/ygGmAO60t8GyqUo9xYeYxSZAR3b.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/59vDC1BuEQvti24OMr0ZvtAK6R1.jpg',
+    synopsis: 'A young Viking who refuses to kill a dragon instead befriends one and changes the future of his island.',
+    genres: ['Action', 'Animation', 'Adventure', 'Family', 'Fantasy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'puss-in-boots-last-wish-movie',
+    tmdbId: '315162',
+    title: 'Puss in Boots: The Last Wish',
+    kind: 'Movie',
+    year: 2022,
+    rating: 8.2,
+    poster: 'https://image.tmdb.org/t/p/w500/kuf6dutpsT0vSVehic3EZIqkOBt.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/jr8tSoJGj33XLgFBy6lmZhpGQNu.jpg',
+    synopsis: 'With only one life left, Puss in Boots sets out to find the mythical Last Wish and restore his legendary nine lives.',
+    genres: ['Animation', 'Adventure', 'Comedy', 'Family', 'Fantasy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'super-mario-bros-movie',
+    tmdbId: '502356',
+    title: 'The Super Mario Bros. Movie',
+    kind: 'Movie',
+    year: 2023,
+    rating: 7.6,
+    poster: 'https://image.tmdb.org/t/p/w500/qNBAXBIQlnOThrVvA6mA2B5ggV6.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/9n2tJBplPbgR2ca05hS5CKXwP2c.jpg',
+    synopsis: 'Brooklyn plumbers Mario and Luigi are separated in a magical world, sending Mario on a quest to find his brother.',
+    genres: ['Animation', 'Adventure', 'Comedy', 'Family', 'Fantasy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'wild-robot-movie',
+    tmdbId: '1184918',
+    title: 'The Wild Robot',
+    kind: 'Movie',
+    year: 2024,
+    rating: 8.4,
+    poster: 'https://image.tmdb.org/t/p/w500/wTnV3PCVW5O92JMrFvvrRcV39RU.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/mQZJoIhTEkNhCYAqcHrQqhENLdu.jpg',
+    synopsis: 'After a shipwreck, a robot stranded on an island learns to survive and care for an orphaned gosling.',
+    genres: ['Animation', 'Adventure', 'Family', 'Sci-Fi', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'lego-movie',
+    tmdbId: '137106',
+    title: 'The Lego Movie',
+    kind: 'Movie',
+    year: 2014,
+    rating: 7.4,
+    poster: 'https://image.tmdb.org/t/p/w500/lbctonEnewCYZ4FYoTZhs8cidAl.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/6gI1dAkOaUQ6659OdRPsTLlsem5.jpg',
+    synopsis: 'An ordinary Lego minifigure is mistaken for a Master Builder and recruited to stop an evil tyrant from freezing the universe.',
+    genres: ['Animation', 'Adventure', 'Comedy', 'Family', 'Movie', 'English Dub'],
+  },
+];
+
+const COMEDY_MOVIE_ADDITIONS: MediaItem[] = [
+  {
+    id: 'ride-along-movie',
+    tmdbId: '168530',
+    title: 'Ride Along',
+    kind: 'Movie',
+    year: 2014,
+    rating: 6.3,
+    poster: 'https://image.tmdb.org/t/p/w500/qrt65VVaP5DEEBZgB5XYctA82Qv.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/b7FwWsTgJ1lDcwvjnqu4uNqFdCd.jpg',
+    synopsis: 'A talkative security guard joins his future brother-in-law, a tough Atlanta detective, for a chaotic ride along.',
+    genres: ['Action', 'Comedy', 'Movie', 'English Dub'],
+    relatedGroup: 'Ride Along Movies',
+    relatedOrder: 1,
+  },
+  {
+    id: 'ride-along-2-movie',
+    tmdbId: '323675',
+    title: 'Ride Along 2',
+    kind: 'Movie',
+    year: 2016,
+    rating: 6.2,
+    poster: 'https://image.tmdb.org/t/p/w500/qKvVUHdiwqkXdlRsW4fHO7SAZef.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/x152hzQ03o6i7R78dL2Nwwy5Qhz.jpg',
+    synopsis: 'Ben and James head to Miami to take down a drug dealer before Ben’s wedding day arrives.',
+    genres: ['Action', 'Comedy', 'Movie', 'English Dub'],
+    relatedGroup: 'Ride Along Movies',
+    relatedOrder: 2,
+  },
+  {
+    id: 'central-intelligence-movie',
+    tmdbId: '302699',
+    title: 'Central Intelligence',
+    kind: 'Movie',
+    year: 2016,
+    rating: 6.4,
+    poster: 'https://image.tmdb.org/t/p/w500/hXQVMbRNpf7c93e8clMY4W5DRm6.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/12gfRwL8RuZUQ4kiGzq9kRYBK5J.jpg',
+    synopsis: 'A mild-mannered accountant is pulled into international espionage when his old high-school friend returns as a CIA agent.',
+    genres: ['Action', 'Comedy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'night-school-movie',
+    tmdbId: '454293',
+    title: 'Night School',
+    kind: 'Movie',
+    year: 2018,
+    rating: 6.1,
+    poster: 'https://image.tmdb.org/t/p/w500/uQVIQDc3foTPodZw0ie1Or0CXBn.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/34AAYidTjjDpH4etnbKmst5C39K.jpg',
+    synopsis: 'A successful barbecue salesman has to return to school and survive a chaotic class after losing his job.',
+    genres: ['Comedy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'wedding-ringer-movie',
+    tmdbId: '252838',
+    title: 'The Wedding Ringer',
+    kind: 'Movie',
+    year: 2015,
+    rating: 6.5,
+    poster: 'https://image.tmdb.org/t/p/w500/ciR2suRkfJen9lQvfz22lgCj7g7.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/aan0KdhVgJfAwUJ3n2HDFOWcxZ2.jpg',
+    synopsis: 'A socially awkward groom hires a professional best man to keep his wedding from becoming a complete disaster.',
+    genres: ['Comedy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'think-like-a-man-movie',
+    tmdbId: '67660',
+    title: 'Think Like a Man',
+    kind: 'Movie',
+    year: 2012,
+    rating: 6.8,
+    poster: 'https://image.tmdb.org/t/p/w500/kfIrKVPDzXJDBzPnFEuoatlaZPW.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/c8kjrMDDKrlpikQTgvNGLBZh5V8.jpg',
+    synopsis: 'Four couples discover that their relationships get complicated when the men start following advice from a popular dating book.',
+    genres: ['Comedy', 'Romance', 'Movie', 'English Dub'],
+    relatedGroup: 'Think Like a Man Movies',
+    relatedOrder: 1,
+  },
+  {
+    id: 'think-like-a-man-too-movie',
+    tmdbId: '184098',
+    title: 'Think Like a Man Too',
+    kind: 'Movie',
+    year: 2014,
+    rating: 6.4,
+    poster: 'https://image.tmdb.org/t/p/w500/yKI9Nof9MH3dNHM469hEfCjCbjJ.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/cMSfVBqshJTDfdwr00hxkpuwjRA.jpg',
+    synopsis: 'The couples reunite in Las Vegas for a wedding weekend that quickly turns into a comedy of romantic errors.',
+    genres: ['Comedy', 'Romance', 'Movie', 'English Dub'],
+    relatedGroup: 'Think Like a Man Movies',
+    relatedOrder: 2,
+  },
+  {
+    id: 'jumanji-welcome-to-the-jungle',
+    tmdbId: '353486',
+    title: 'Jumanji: Welcome to the Jungle',
+    kind: 'Movie',
+    year: 2017,
+    rating: 7.0,
+    poster: 'https://image.tmdb.org/t/p/w500/pSgXKPU5h6U89ipF7HBYajvYt7j.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/zZKmEmRDc7ZjFucPm2UGNgDRlDc.jpg',
+    synopsis: 'Four teenagers are sucked into a video game and must complete the adventure while trapped in their mismatched avatars.',
+    genres: ['Action', 'Adventure', 'Comedy', 'Fantasy', 'Movie', 'English Dub'],
+    relatedGroup: 'Jumanji Movies',
+    relatedOrder: 1,
+  },
+  {
+    id: 'jumanji-the-next-level',
+    tmdbId: '512200',
+    title: 'Jumanji: The Next Level',
+    kind: 'Movie',
+    year: 2019,
+    rating: 6.9,
+    poster: 'https://image.tmdb.org/t/p/w500/jyw8VKYEiM1UDzPB7NsisUgBeJ8.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/qgch2rFskIxDMgwrD5lWTaB4nBl.jpg',
+    synopsis: 'The Jumanji crew returns to rescue a friend, only to find that the game has changed and the players are not who they expected.',
+    genres: ['Action', 'Adventure', 'Comedy', 'Fantasy', 'Movie', 'English Dub'],
+    relatedGroup: 'Jumanji Movies',
+    relatedOrder: 2,
+  },
+  {
+    id: '21-jump-street-movie',
+    tmdbId: '64688',
+    title: '21 Jump Street',
+    kind: 'Movie',
+    year: 2012,
+    rating: 7.2,
+    poster: 'https://image.tmdb.org/t/p/w500/8v3Sqv9UcIUC4ebmpKWROqPBINZ.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/rXrpYOveFl76ivMmyb2612T7Q8w.jpg',
+    synopsis: 'Two rookie cops go undercover at a high school and discover that teenage life is nothing like they remember.',
+    genres: ['Action', 'Comedy', 'Crime', 'Movie', 'English Dub'],
+    relatedGroup: 'Jump Street Movies',
+    relatedOrder: 1,
+  },
+  {
+    id: '22-jump-street-movie',
+    tmdbId: '187017',
+    title: '22 Jump Street',
+    kind: 'Movie',
+    year: 2014,
+    rating: 7.0,
+    poster: 'https://image.tmdb.org/t/p/w500/850chzYHYbT3IISl6Q7dbBuFP2B.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/kdyYOwpKvvD2fSbwfnMM2YPAzfq.jpg',
+    synopsis: 'Schmidt and Jenko head undercover to a college campus, where their partnership is tested by bigger cases and even bigger immaturity.',
+    genres: ['Action', 'Comedy', 'Crime', 'Movie', 'English Dub'],
+    relatedGroup: 'Jump Street Movies',
+    relatedOrder: 2,
+  },
+  {
+    id: 'white-chicks-movie',
+    tmdbId: '12153',
+    title: 'White Chicks',
+    kind: 'Movie',
+    year: 2004,
+    rating: 6.5,
+    poster: 'https://image.tmdb.org/t/p/w500/aHTUpo45qy9QYIOnVITGGqLoVcA.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/85k0kaoRgGmF6ACq0M61AFxhjLN.jpg',
+    synopsis: 'Two FBI agent brothers go undercover as wealthy socialites after a protection mission takes an unexpectedly ridiculous turn.',
+    genres: ['Comedy', 'Crime', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'were-the-millers-movie',
+    tmdbId: '138832',
+    title: "We're the Millers",
+    kind: 'Movie',
+    year: 2013,
+    rating: 7.0,
+    poster: 'https://image.tmdb.org/t/p/w500/qF2LJ0jwWrtXSuT4AFD5OS2IqaT.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/jxDo3i2f6Ab1XeTWjdNDkkZYEju.jpg',
+    synopsis: 'A small-time dealer creates a fake family to move a shipment across the border, leading to one disastrous road trip.',
+    genres: ['Comedy', 'Crime', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'horrible-bosses-movie',
+    tmdbId: '51540',
+    title: 'Horrible Bosses',
+    kind: 'Movie',
+    year: 2011,
+    rating: 6.9,
+    poster: 'https://image.tmdb.org/t/p/w500/uQkUwgyFHAm0jGQERPG6Z9o9Zbj.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/9fkYHcOtaz4cKmlDWw7tqUr5TUt.jpg',
+    synopsis: 'Three frustrated friends plot to get rid of their unbearable bosses after quitting stops feeling like enough.',
+    genres: ['Comedy', 'Crime', 'Movie', 'English Dub'],
+    relatedGroup: 'Horrible Bosses Movies',
+    relatedOrder: 1,
+  },
+  {
+    id: 'horrible-bosses-2-movie',
+    tmdbId: '227159',
+    title: 'Horrible Bosses 2',
+    kind: 'Movie',
+    year: 2014,
+    rating: 6.2,
+    poster: 'https://image.tmdb.org/t/p/w500/boBOkwIqgrs8noxBUSDkkicKa4K.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/5CUtGZASj2UqomudRG1RZOt5QbG.jpg',
+    synopsis: 'The trio starts a business of their own and turns to another wild kidnapping scheme when an investor steals their idea.',
+    genres: ['Comedy', 'Crime', 'Movie', 'English Dub'],
+    relatedGroup: 'Horrible Bosses Movies',
+    relatedOrder: 2,
+  },
+  {
+    id: 'bridesmaids-movie',
+    tmdbId: '55721',
+    title: 'Bridesmaids',
+    kind: 'Movie',
+    year: 2011,
+    rating: 6.9,
+    poster: 'https://image.tmdb.org/t/p/w500/gJtA7hYsBMQ7EM3sPBMUdBfU7a0.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/1pkpV7a02phSfAPeGVmpHaQd99J.jpg',
+    synopsis: 'A woman’s life unravels in hilarious fashion as she tries to be the perfect maid of honor for her best friend.',
+    genres: ['Comedy', 'Romance', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'the-other-guys-movie',
+    tmdbId: '27581',
+    title: 'The Other Guys',
+    kind: 'Movie',
+    year: 2010,
+    rating: 6.6,
+    poster: 'https://image.tmdb.org/t/p/w500/wNEHNqo3MgHmj3BUiPSqqq5czcm.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/nHyri67CN6juBR6hmOefCn9oGf8.jpg',
+    synopsis: 'Two overlooked detectives get a chance to prove themselves when a routine investigation grows into a city-wide conspiracy.',
+    genres: ['Action', 'Comedy', 'Crime', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'tropic-thunder-movie',
+    tmdbId: '7446',
+    title: 'Tropic Thunder',
+    kind: 'Movie',
+    year: 2008,
+    rating: 6.9,
+    poster: 'https://image.tmdb.org/t/p/w500/zAurB9mNxfYRoVrVjAJJwGV3sPg.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/4pLi4QMm0MZ9TSoF3l8qQmY9HNO.jpg',
+    synopsis: 'A group of self-important actors shooting a war movie are forced to become the soldiers they were pretending to play.',
+    genres: ['Action', 'Comedy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'game-night-movie',
+    tmdbId: '445571',
+    title: 'Game Night',
+    kind: 'Movie',
+    year: 2018,
+    rating: 6.9,
+    poster: 'https://image.tmdb.org/t/p/w500/85R8LMyn9f2Lev2YPBF8Nughrkv.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/aKPCZwkSZy2ASLo0QKeYmcoplfA.jpg',
+    synopsis: 'A weekly game night becomes a real kidnapping mystery when a supposedly staged crime turns out to be genuine.',
+    genres: ['Comedy', 'Crime', 'Mystery', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'the-nice-guys-movie',
+    tmdbId: '290250',
+    title: 'The Nice Guys',
+    kind: 'Movie',
+    year: 2016,
+    rating: 7.1,
+    poster: 'https://image.tmdb.org/t/p/w500/clq4So9spa9cXk3MZy2iMdqkxP2.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/yxYUN3fBPJdTNdXC1l8L24XFPhX.jpg',
+    synopsis: 'A private eye and a rough enforcer reluctantly team up to investigate a missing girl and a conspiracy in 1970s Los Angeles.',
+    genres: ['Comedy', 'Crime', 'Mystery', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'grown-ups-movie',
+    tmdbId: '38365',
+    title: 'Grown Ups',
+    kind: 'Movie',
+    year: 2010,
+    rating: 6.0,
+    poster: 'https://image.tmdb.org/t/p/w500/cQGM5k1NtU85n4TUlrOrwijSCcm.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/kARonxQpuSZdFraTKlCThWOBCtu.jpg',
+    synopsis: 'Five old friends reunite for a summer weekend and discover that growing up did not make them any less chaotic.',
+    genres: ['Comedy', 'Family', 'Movie', 'English Dub'],
+    relatedGroup: 'Grown Ups Movies',
+    relatedOrder: 1,
+  },
+  {
+    id: 'grown-ups-2-movie',
+    tmdbId: '109418',
+    title: 'Grown Ups 2',
+    kind: 'Movie',
+    year: 2013,
+    rating: 5.9,
+    poster: 'https://image.tmdb.org/t/p/w500/hT6ijOtjtYrnyDhN7VA2QWyGFAm.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/7JhsJxNmdW0y4IyNrHy10cECrAz.jpg',
+    synopsis: 'Lenny and his friends bring their families back to their hometown for another loud and ridiculous summer.',
+    genres: ['Comedy', 'Family', 'Movie', 'English Dub'],
+    relatedGroup: 'Grown Ups Movies',
+    relatedOrder: 2,
+  },
+  {
+    id: 'coming-to-america-movie',
+    tmdbId: '9602',
+    title: 'Coming to America',
+    kind: 'Movie',
+    year: 1988,
+    rating: 7.2,
+    poster: 'https://image.tmdb.org/t/p/w500/8YZiA1o264dk0cr1USyMdph6SZl.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/vsCIw7ARCKQVPT2K2hkkFVl7yo5.jpg',
+    synopsis: 'An African prince travels to Queens in disguise to find true love and experience ordinary life far from the palace.',
+    genres: ['Comedy', 'Romance', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'scary-movie-2000',
+    tmdbId: '4247',
+    title: 'Scary Movie',
+    kind: 'Movie',
+    year: 2000,
+    rating: 6.4,
+    poster: 'https://image.tmdb.org/t/p/w500/fVQFPRuw3yWXojYDJvA5EoFjUOY.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/m5dA4JZsj78EBTa2D6imWOAebwB.jpg',
+    synopsis: 'A group of teenagers face a familiar masked killer in a rapid-fire parody of the horror movies everyone knows.',
+    genres: ['Comedy', 'Horror', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'the-heat-movie',
+    tmdbId: '136795',
+    title: 'The Heat',
+    kind: 'Movie',
+    year: 2013,
+    rating: 6.6,
+    poster: 'https://image.tmdb.org/t/p/w500/yERBa1y5zNUOTRKQPiDCPIc2fuv.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/c0V8KAiuoWLXf7TfvwHK4yhIfb9.jpg',
+    synopsis: 'A by-the-book FBI agent and a foul-mouthed Boston detective are forced to work together to bring down a drug lord.',
+    genres: ['Action', 'Comedy', 'Crime', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'the-interview-movie',
+    tmdbId: '228967',
+    title: 'The Interview',
+    kind: 'Movie',
+    year: 2014,
+    rating: 6.5,
+    poster: 'https://image.tmdb.org/t/p/w500/tIDC4xT65l7a8qbgg8GvwD5g8c5.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/3YKGMZQ0pwQXSBSASeKlfPlkso7.jpg',
+    synopsis: 'A talk-show host and his producer are recruited for an unlikely mission after landing an interview with a dictator.',
+    genres: ['Action', 'Comedy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'this-is-the-end-movie',
+    tmdbId: '109414',
+    title: 'This Is the End',
+    kind: 'Movie',
+    year: 2013,
+    rating: 6.6,
+    poster: 'https://image.tmdb.org/t/p/w500/tNIW0NhX1hKvUsy6PQ80DOKUhkD.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/sXfN4ir91SfTeoWidIukQWane43.jpg',
+    synopsis: 'A group of actors must survive the apocalypse while trapped inside James Franco’s house during a disastrous party.',
+    genres: ['Comedy', 'Movie', 'English Dub'],
+  },
+  {
+    id: 'blended-movie',
+    tmdbId: '232672',
+    title: 'Blended',
+    kind: 'Movie',
+    year: 2014,
+    rating: 6.8,
+    poster: 'https://image.tmdb.org/t/p/w500/o2YrH9jS7CAfWjETHFeL0tth79E.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/g5haoqEqt5VwVwQKEkoXY9zqSxb.jpg',
+    synopsis: 'Two single parents who have one terrible first date end up sharing a family vacation and slowly discover they work well together.',
+    genres: ['Comedy', 'Romance', 'Family', 'Movie', 'English Dub'],
+  },
+];
+
+// Current movie additions are deliberately smaller than the research list:
+// each record below has a canonical TMDB identity, artwork, and an explicitly
+// English provider stream verified against the popup-free resolver.
+const RECENT_MOVIE_ADDITIONS: MediaItem[] = [
+  {
+    id: 'obsession-2026',
+    tmdbId: '1339713',
+    imdbId: 'tt37287335',
+    title: 'Obsession (2026)',
+    kind: 'Movie',
+    year: 2026,
+    rating: 8.2,
+    poster: 'https://image.tmdb.org/t/p/w500/bRwnj8WEKBCvmfeUNOukJPwB43K.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/r013C8Me2bZ0pUi0OWJRh0h7MzT.jpg',
+    synopsis: 'After breaking the mysterious One Wish Willow to win his crush\'s heart, a hopeless romantic discovers that getting exactly what he asked for comes with a dark, sinister price.',
+    genres: ['Horror', 'Thriller', 'Movie', 'English Dub'],
+    featured: true,
+  },
+  {
+    id: 'backrooms-2026',
+    tmdbId: '1083381',
+    imdbId: 'tt26657236',
+    title: 'Backrooms (2026)',
+    kind: 'Movie',
+    year: 2026,
+    rating: 7.1,
+    poster: 'https://image.tmdb.org/t/p/w500/rhGx6E3qRNMgj3i5su2oukNHwIQ.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/2aA8iPlMCks3k131ymFBAY6FL0b.jpg',
+    synopsis: 'A strange doorway appears in the basement of a furniture showroom, pulling a therapist into a dimension beyond reality to find her missing patient.',
+    genres: ['Horror', 'Mystery', 'Sci-Fi', 'Movie', 'English Dub'],
+    featured: true,
+  },
+  {
+    id: 'sinners-2025',
+    tmdbId: '1233413',
+    imdbId: 'tt31193180',
+    title: 'Sinners (2025)',
+    kind: 'Movie',
+    year: 2025,
+    rating: 7.6,
+    poster: 'https://image.tmdb.org/t/p/w500/4CkZl1LK6a5rXBqJB2ZP77h3N5i.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/nAxGnGHOsfzufThz20zgmRwKur3.jpg',
+    synopsis: 'Twin brothers return to their hometown to start again, only to discover that an even greater evil is waiting to welcome them back.',
+    genres: ['Horror', 'Action', 'Thriller', 'Movie', 'English Dub'],
+    featured: true,
+  },
+  {
+    id: 'one-battle-after-another-2025',
+    tmdbId: '1054867',
+    imdbId: 'tt30144839',
+    title: 'One Battle After Another (2025)',
+    kind: 'Movie',
+    year: 2025,
+    rating: 7.7,
+    poster: 'https://image.tmdb.org/t/p/w500/m1jFoahEbeQXtx4zArT2FKdbNIj.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/zpEWFNqoN8Qg1SzMMHmaGyOBTdW.jpg',
+    synopsis: 'A washed-up revolutionary living in stoned paranoia scrambles to find his daughter after an old enemy resurfaces and she disappears.',
+    genres: ['Action', 'Comedy', 'Crime', 'Movie', 'English Dub'],
+    featured: true,
+  },
+  {
+    id: 'a-minecraft-movie-2025',
+    tmdbId: '950387',
+    imdbId: 'tt3566834',
+    title: 'A Minecraft Movie (2025)',
+    kind: 'Movie',
+    year: 2025,
+    rating: 6.5,
+    poster: 'https://image.tmdb.org/t/p/w500/4wKpglgZYMYpISMdThgdqS1TSQc.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/lqHt4icP1GTaNBeVTxTrwTZdoAW.jpg',
+    synopsis: 'Four misfits are pulled through a mysterious portal into the Overworld, where they must master the rules of a cubic world and find their way home.',
+    genres: ['Adventure', 'Comedy', 'Fantasy', 'Movie', 'English Dub'],
+  },
+];
+
+// Legacy crowd-pleasers are grouped so sequel cards stay adjacent in the
+// Movies grid without merging their independent playback identities.
+const LEGACY_MOVIE_ADDITIONS: MediaItem[] = [
+  {
+    id: 'venom-2018',
+    tmdbId: '335983',
+    imdbId: 'tt1270797',
+    title: 'Venom (2018)',
+    kind: 'Movie',
+    year: 2018,
+    rating: 6.7,
+    poster: 'https://image.tmdb.org/t/p/w500/2uNW4WbgBXL25BAbXGLnLqX71Sw.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/VuukZLgaCrho2Ar8Scl9HtV3yD.jpg',
+    synopsis: 'When investigative reporter Eddie Brock acquires the powers of a symbiote, he must release his dangerous alter ego to save his life.',
+    genres: ['Action', 'Sci-Fi', 'Thriller', 'Movie', 'English Dub'],
+    relatedGroup: 'Venom Movies',
+    relatedOrder: 1,
+  },
+  {
+    id: 'venom-let-there-be-carnage-2021',
+    tmdbId: '580489',
+    imdbId: 'tt7097896',
+    title: 'Venom: Let There Be Carnage (2021)',
+    kind: 'Movie',
+    year: 2021,
+    rating: 6.8,
+    poster: 'https://image.tmdb.org/t/p/w500/1MJNcPZy46hIy2CmSqOeru0yr5C.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/vIgyYkXkg6NC2whRbYjBD7eb3Er.jpg',
+    synopsis: 'Eddie Brock and the symbiote face serial killer Cletus Kasady after he bonds with a new and especially brutal symbiote.',
+    genres: ['Action', 'Sci-Fi', 'Adventure', 'Movie', 'English Dub'],
+    relatedGroup: 'Venom Movies',
+    relatedOrder: 2,
+  },
+  {
+    id: 'venom-the-last-dance-2024',
+    tmdbId: '912649',
+    imdbId: 'tt16366836',
+    title: 'Venom: The Last Dance (2024)',
+    kind: 'Movie',
+    year: 2024,
+    rating: 6.8,
+    poster: 'https://image.tmdb.org/t/p/w500/aosm8NMQ3UyoBVpSxyimorCQykC.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/3V4kLQg0kSqPLctI5ziYWabAZYF.jpg',
+    synopsis: 'Eddie and Venom are on the run, hunted by both of their worlds and forced toward a devastating final decision.',
+    genres: ['Action', 'Sci-Fi', 'Adventure', 'Movie', 'English Dub'],
+    relatedGroup: 'Venom Movies',
+    relatedOrder: 3,
+  },
+  {
+    id: 'teenage-mutant-ninja-turtles-2014',
+    tmdbId: '98566',
+    imdbId: 'tt1291150',
+    title: 'Teenage Mutant Ninja Turtles (2014)',
+    kind: 'Movie',
+    year: 2014,
+    rating: 5.9,
+    poster: 'https://image.tmdb.org/t/p/w500/b0Do93IEW8UeIqCbHHztT24bAep.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/gWuiOPAz3WImzFZUzHTT6c4omrD.jpg',
+    synopsis: 'Four mutant turtle brothers rise from the sewers to protect New York from the Foot Clan and the threat of Shredder.',
+    genres: ['Action', 'Adventure', 'Sci-Fi', 'Comedy', 'Movie', 'English Dub'],
+    relatedGroup: 'Teenage Mutant Ninja Turtles Movies',
+    relatedOrder: 1,
+  },
+  {
+    id: 'teenage-mutant-ninja-turtles-out-of-shadows-2016',
+    tmdbId: '308531',
+    imdbId: 'tt3949660',
+    title: 'Teenage Mutant Ninja Turtles: Out of the Shadows (2016)',
+    kind: 'Movie',
+    year: 2016,
+    rating: 5.9,
+    poster: 'https://image.tmdb.org/t/p/w500/A1PHND0pZsqrVcKFO0TEn3zxx1G.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/41objfan7PDTBG5MFXQl4ownQzJ.jpg',
+    synopsis: 'The Turtles face Shredder, Bebop, Rocksteady, and the alien warlord Krang as a new threat emerges in New York.',
+    genres: ['Action', 'Adventure', 'Sci-Fi', 'Comedy', 'Movie', 'English Dub'],
+    relatedGroup: 'Teenage Mutant Ninja Turtles Movies',
+    relatedOrder: 2,
+  },
+  {
+    id: 'teenage-mutant-ninja-turtles-mutant-mayhem-2023',
+    tmdbId: '614930',
+    imdbId: 'tt8589698',
+    title: 'Teenage Mutant Ninja Turtles: Mutant Mayhem (2023)',
+    kind: 'Movie',
+    year: 2023,
+    rating: 7.3,
+    poster: 'https://image.tmdb.org/t/p/w500/6xORIhe6cP3iM5RYTHs7MTOH1qa.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/2Cpg8hUn60PK9CW9d5SWf605Ah8.jpg',
+    synopsis: 'After years in the sewers, four turtle brothers win over New Yorkers while taking on a mysterious crime syndicate and an army of mutants.',
+    genres: ['Animation', 'Action', 'Adventure', 'Comedy', 'Movie', 'English Dub'],
+    relatedGroup: 'Teenage Mutant Ninja Turtles Movies',
+    relatedOrder: 3,
+  },
+];
+
+// These additions were selected against current Nielsen streaming data and
+// the current popular-series lists from Crunchyroll. Every TV entry uses the
+// English provider route; every anime entry has an explicit AniList identity
+// so the English dub is tried before the Japanese/subtitle fallback.
+const POPULAR_TV_ADDITIONS: MediaItem[] = ([
+  {
+    id: 'the-office',
+    tmdbId: '2316',
+    title: 'The Office',
+    kind: 'Series',
+    year: 2005,
+    rating: 8.6,
+    poster: 'https://image.tmdb.org/t/p/w500/7DJKHzAi83BmQrWLrYYOqcoKfhR.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/mLyW3UTgi2lsMdtueYODcfAB9Ku.jpg',
+    synopsis: 'The everyday lives of employees at the Scranton branch of Dunder Mifflin are captured by a documentary crew as office politics, friendship, and romance collide.',
+    genres: ['Comedy', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('The Office', []),
+  },
+  {
+    id: 'the-sopranos',
+    tmdbId: '1398',
+    title: 'The Sopranos',
+    kind: 'Series',
+    year: 1999,
+    rating: 8.7,
+    poster: 'https://image.tmdb.org/t/p/w500/rTc7ZXdroqjkKivFPvCPX0Ru7uw.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/lNpkvX2s8LGB0mjGODMT4o6Up7j.jpg',
+    synopsis: 'New Jersey mob boss Tony Soprano tries to balance the demands of his family, his criminal organization, and his increasingly complicated relationship with a psychiatrist.',
+    genres: ['Crime', 'Drama', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('The Sopranos', []),
+  },
+  {
+    id: 'the-wire',
+    tmdbId: '1438',
+    title: 'The Wire',
+    kind: 'Series',
+    year: 2002,
+    rating: 8.7,
+    poster: 'https://image.tmdb.org/t/p/w500/4lbclFySvugI51fwsyxBTOm4DqK.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/layPSOJGckJv3PXZDIVluMq69mn.jpg',
+    synopsis: 'Baltimore detectives, street-level dealers, and the institutions around them reveal how the drug war becomes a self-sustaining system where clear lines between right and wrong disappear.',
+    genres: ['Crime', 'Drama', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('The Wire', []),
+  },
+  {
+    id: 'succession',
+    tmdbId: '76331',
+    title: 'Succession',
+    kind: 'Series',
+    year: 2018,
+    rating: 8.5,
+    poster: 'https://image.tmdb.org/t/p/w500/z0XiwdrCQ9yVIr4O0pxzaAYRxdW.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/bcdUYUFk8GdpZJPiSAas9UeocLH.jpg',
+    synopsis: 'The Roy family fights over the future of a global media empire as their aging patriarch considers stepping back from control.',
+    genres: ['Drama', 'Comedy', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('Succession', []),
+  },
+  {
+    id: 'severance',
+    tmdbId: '95396',
+    title: 'Severance',
+    kind: 'Series',
+    year: 2022,
+    rating: 8.6,
+    poster: 'https://image.tmdb.org/t/p/w500/pPHpeI2X1qEd1CS1SeyrdhZ4qnT.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/ixgFmf1X59PUZam2qbAfskx2gQr.jpg',
+    synopsis: 'Mark leads a team of office workers whose memories are surgically divided between their professional and personal lives, exposing a mystery at the heart of their company.',
+    genres: ['Drama', 'Mystery', 'Sci-Fi', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('Severance', []),
+  },
+  {
+    id: 'the-mandalorian',
+    tmdbId: '82856',
+    title: 'The Mandalorian',
+    kind: 'Series',
+    year: 2019,
+    rating: 8.3,
+    poster: 'https://image.tmdb.org/t/p/w500/sWgBv7LV2PRoQgkxwlibdGXKz1S.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/9zcbqSxdsRMZWHYtyCd1nXPr2xq.jpg',
+    synopsis: 'A lone bounty hunter travels the outer reaches of the galaxy after the fall of the Empire and becomes responsible for a mysterious Force-sensitive child.',
+    genres: ['Action', 'Adventure', 'Sci-Fi', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('The Mandalorian', []),
+  },
+  {
+    id: 'peaky-blinders',
+    tmdbId: '60574',
+    title: 'Peaky Blinders',
+    kind: 'Series',
+    year: 2013,
+    rating: 8.6,
+    poster: 'https://image.tmdb.org/t/p/w500/vUUqzWa2LnHIVqkaKVlVGkVcZIW.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/dzq83RHwQcnP6WGJ6YkenIqeaa5.jpg',
+    synopsis: 'In postwar Birmingham, gang leader Tommy Shelby expands the Peaky Blinders while rival families, police, and political forces close in around him.',
+    genres: ['Crime', 'Drama', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('Peaky Blinders', []),
+  },
+  {
+    id: 'ozark',
+    tmdbId: '69740',
+    title: 'Ozark',
+    kind: 'Series',
+    year: 2017,
+    rating: 8.2,
+    poster: 'https://image.tmdb.org/t/p/w500/pCGyPVrI9Fzw6rE1Pvi4BIXF6ET.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/aatG9iVAUL7U7OyFEmupESpOrD2.jpg',
+    synopsis: 'A financial adviser moves his family to the Missouri Ozarks and must launder a massive debt for a cartel while navigating local criminals and his own ambition.',
+    genres: ['Crime', 'Drama', 'Thriller', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('Ozark', []),
+  },
+  {
+    id: 'dexter',
+    tmdbId: '1405',
+    title: 'Dexter',
+    kind: 'Series',
+    year: 2006,
+    rating: 8.2,
+    poster: 'https://image.tmdb.org/t/p/w500/q8dWfc4JwQuv3HayIZeO84jAXED.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/aSGSxGMTP893DPMCvMl9AdnEICE.jpg',
+    synopsis: 'A Miami police blood-spatter analyst secretly hunts criminals who escaped justice while trying to keep his dangerous double life hidden from everyone around him.',
+    genres: ['Crime', 'Drama', 'Mystery', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('Dexter', []),
+  },
+  {
+    id: 'reacher',
+    tmdbId: '108978',
+    title: 'Reacher',
+    kind: 'Series',
+    year: 2022,
+    rating: 8.1,
+    poster: 'https://image.tmdb.org/t/p/w500/f1VCQIG2iCyOookdgOzwtUpwWC0.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/pF0qkRsrHkdYadPWY9AMeFZfcwk.jpg',
+    synopsis: 'Former military investigator Jack Reacher travels light and follows trouble across the country, using his instincts and training to expose dangerous conspiracies.',
+    genres: ['Action', 'Crime', 'Drama', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('Reacher', []),
+  },
+  {
+    id: 'fallout-series',
+    tmdbId: '106379',
+    title: 'Fallout',
+    kind: 'Series',
+    year: 2024,
+    rating: 8.3,
+    poster: 'https://image.tmdb.org/t/p/w500/c15BtJxCXMrISLVmysdsnZUPQft.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/coaPCIqQBPUZsOnJcWZxhaORcDT.jpg',
+    synopsis: 'Two hundred years after the apocalypse, sheltered survivors return to a violent wasteland and discover a complicated world built from the ruins of civilization.',
+    genres: ['Action', 'Drama', 'Sci-Fi', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('Fallout', []),
+  },
+  {
+    id: 'ted-lasso',
+    tmdbId: '97546',
+    title: 'Ted Lasso',
+    kind: 'Series',
+    year: 2020,
+    rating: 8.5,
+    poster: 'https://image.tmdb.org/t/p/w500/uRHsiw1wLxPHFXkkv4Ix1s0O6f4.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/nE94ejEbzNCU48bW1oju0dqBONz.jpg',
+    synopsis: 'An optimistic American football coach is hired to manage an English soccer club despite having no experience, winning over skeptical players and supporters one person at a time.',
+    genres: ['Comedy', 'Drama', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('Ted Lasso', []),
+  },
+  {
+    id: 'bluey',
+    tmdbId: '82728',
+    title: 'Bluey',
+    kind: 'Series',
+    year: 2018,
+    rating: 8.6,
+    poster: 'https://image.tmdb.org/t/p/w500/9p4pNoGcuyCfHcGWKNrTopqMWtq.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/lGFW6yOgVY9P9KqhiaPQfioPZ1c.jpg',
+    synopsis: 'Bluey, an imaginative Blue Heeler, turns ordinary family life into playful adventures that explore curiosity, resilience, and growing up.',
+    genres: ['Animation', 'Family', 'Comedy', 'Series', 'English Dub'],
+    seasons: generateSeasons('Bluey', []),
+  },
+  {
+    id: 'bridgerton',
+    tmdbId: '91239',
+    title: 'Bridgerton',
+    kind: 'Series',
+    year: 2020,
+    rating: 8.2,
+    poster: 'https://image.tmdb.org/t/p/w500/uXTg565ahu9RwonCX1V2Hex1NU6.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/6umsRLI7t0ydFwCl0JNEIO0q2LH.jpg',
+    synopsis: 'The powerful Bridgerton family navigates romance, status, scandal, and betrayal among the tightly controlled social circles of Regency-era London.',
+    genres: ['Drama', 'Romance', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('Bridgerton', []),
+  },
+  {
+    id: 'the-bear',
+    tmdbId: '136315',
+    title: 'The Bear',
+    kind: 'Series',
+    year: 2022,
+    rating: 8.5,
+    poster: 'https://image.tmdb.org/t/p/w500/eKfVzzEazSIjJMrw9ADa2x8ksLz.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/aJtG4txtmiRHwAAqENQHZvBs6kY.jpg',
+    synopsis: 'A young fine-dining chef returns to Chicago to run his family sandwich shop, rebuilding the kitchen and himself alongside a rough-edged crew that becomes family.',
+    genres: ['Comedy', 'Drama', 'Series', 'English Dub', "Diggy's Favorites"],
+    seasons: generateSeasons('The Bear', []),
+  },
+  {
+    id: 'black-mirror',
+    tmdbId: '42009',
+    title: 'Black Mirror',
+    kind: 'Series',
+    year: 2011,
+    rating: 8.3,
+    poster: 'https://image.tmdb.org/t/p/w500/seN6rRfN0I6n8iDXjlSMk1QjNcq.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/dg3OindVAGZBjlT3xYKqIAdukPL.jpg',
+    synopsis: 'Twisted anthology stories examine how technology, ambition, and human weakness can reshape ordinary life in unsettling ways.',
+    genres: ['Drama', 'Sci-Fi', 'Thriller', 'Series', 'English Dub'],
+    seasons: generateSeasons('Black Mirror', []),
+  },
+  {
+    id: 'the-handmaids-tale',
+    tmdbId: '69478',
+    title: "The Handmaid's Tale",
+    kind: 'Series',
+    year: 2017,
+    rating: 8.2,
+    poster: 'https://image.tmdb.org/t/p/w500/eGUT7j3n3rn5yGihlCgwUnD70HV.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/sokTOq0zAmPS7wCR4qd4Kca35x7.jpg',
+    synopsis: 'In a dystopian theocracy, a woman is forced into servitude while quietly fighting to recover her freedom, her family, and her identity.',
+    genres: ['Drama', 'Sci-Fi', 'Series', 'English Dub'],
+    seasons: generateSeasons("The Handmaid's Tale", []),
+  },
+  {
+    id: 'euphoria-series',
+    tmdbId: '85552',
+    title: 'Euphoria',
+    kind: 'Series',
+    year: 2019,
+    rating: 8.3,
+    poster: 'https://image.tmdb.org/t/p/w500/ypmtwojDd751Peszi62DVLytqqC.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/mez2Z3WqlPKNXpi7mWoiiE5guE9.jpg',
+    synopsis: 'A group of teenagers navigates love, friendship, identity, trauma, and addiction in a world shaped by social media and difficult choices.',
+    genres: ['Drama', 'Series', 'English Dub'],
+    seasons: generateSeasons('Euphoria', []),
+  },
+] as MediaItem[]).filter(item => [
+  // Researched candidates with no healthy English route stay out of the
+  // runtime catalog until a later provider health pass clears them.
+  'the-sopranos',
+  'severance',
+  'the-mandalorian',
+  'peaky-blinders',
+  'dexter',
+  'reacher',
+  'fallout-series',
+  'ted-lasso',
+  'the-bear',
+  'euphoria-series',
+].includes(item.id));
+
+const POPULAR_ANIME_ADDITIONS: MediaItem[] = ([
+  {
+    id: 'one-piece',
+    tmdbId: '37854',
+    title: 'One Piece',
+    kind: 'Anime',
+    year: 1999,
+    rating: 8.9,
+    poster: 'https://image.tmdb.org/t/p/w500/dB4EDhre2dsC2kxYDavyKWqLQwi.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/2rmK7mnchw9Xr3XdiTFSxTTLXqv.jpg',
+    synopsis: 'Monkey D. Luffy and his Straw Hat crew sail the Grand Line in search of the legendary One Piece and the freedom to make Luffy the next Pirate King.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: { 1: '21' },
+    seasons: generateSeasons('One Piece', []),
+  },
+  {
+    id: 'jujutsu-kaisen-series',
+    tmdbId: '95479',
+    title: 'Jujutsu Kaisen',
+    kind: 'Anime',
+    year: 2020,
+    rating: 8.6,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx113415-LHBAeoZDIsnF.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/113415-jQBSkxWAAk83.jpg',
+    synopsis: 'Yuji Itadori joins a secret school of jujutsu sorcerers after swallowing a cursed object and becoming host to the dangerous spirit Sukuna.',
+    genres: ['Animation', 'Action', 'Supernatural', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: { 1: '113415', 2: '145064' },
+    seasons: generateSeasons('Jujutsu Kaisen', []),
+  },
+  {
+    id: 'dragon-ball-z',
+    tmdbId: '12971',
+    title: 'Dragon Ball Z',
+    kind: 'Anime',
+    year: 1989,
+    rating: 8.0,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx813-ZhnFNOeCU5dQ.png',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/813-03ZLvWJgR6Wd.jpg',
+    synopsis: 'Goku and his allies defend Earth from increasingly powerful enemies while discovering new transformations, rivalries, and threats across the universe.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: { 1: '813' },
+    seasons: generateSeasons('Dragon Ball Z', []),
+  },
+  {
+    id: 'dragon-ball-super',
+    tmdbId: '62715',
+    title: 'Dragon Ball Super',
+    kind: 'Anime',
+    year: 2015,
+    rating: 7.3,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21175-EH06qlfF8TnB.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21175-bXEDZ4sk6jTJ.png',
+    synopsis: 'After Majin Buu, Goku and his friends face gods, alternate universes, and tournaments that push the limits of their martial arts and teamwork.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: { 1: '21175' },
+    seasons: generateSeasons('Dragon Ball Super', []),
+  },
+  {
+    id: 'fullmetal-alchemist-brotherhood',
+    tmdbId: '31911',
+    title: 'Fullmetal Alchemist: Brotherhood',
+    kind: 'Anime',
+    year: 2009,
+    rating: 9.0,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx5114-nSWCgQlmOMtj.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/5114-q0V5URebphSG.jpg',
+    synopsis: 'Brothers Edward and Alphonse Elric search for the Philosopher’s Stone after a failed alchemy experiment costs them their bodies and draws them into a national conspiracy.',
+    genres: ['Animation', 'Action', 'Adventure', 'Drama', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: { 1: '5114' },
+    seasons: generateSeasons('Fullmetal Alchemist: Brotherhood', []),
+  },
+  {
+    id: 'frieren',
+    tmdbId: '209867',
+    title: 'Frieren: Beyond Journey’s End',
+    kind: 'Anime',
+    year: 2023,
+    rating: 9.1,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587-qQTzQnEJJ3oB.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/154587-ivXNJ23SM1xB.jpg',
+    synopsis: 'After an epic quest ends, the elven mage Frieren begins a slower journey through the memories, friendships, and regrets left behind by her former companions.',
+    genres: ['Animation', 'Adventure', 'Drama', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: { 1: '154587' },
+    seasons: generateSeasons('Frieren', []),
+  },
+  {
+    id: 'cowboy-bebop',
+    tmdbId: '30991',
+    title: 'Cowboy Bebop',
+    kind: 'Anime',
+    year: 1998,
+    rating: 8.6,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1-GCsPm7waJ4kS.png',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/1-OquNCNB6srGe.jpg',
+    synopsis: 'A crew of bounty hunters drifts through a stylish, dangerous solar system while confronting old loyalties, unfinished business, and the cost of running from the past.',
+    genres: ['Animation', 'Action', 'Adventure', 'Sci-Fi', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: { 1: '1' },
+    seasons: generateSeasons('Cowboy Bebop', []),
+  },
+  {
+    id: 'vinland-saga',
+    tmdbId: '88803',
+    title: 'Vinland Saga',
+    kind: 'Anime',
+    year: 2019,
+    rating: 8.7,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101348-2fhDFPCuMNiz.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/101348-pivKKffCAwAY.jpg',
+    synopsis: 'Young Viking Thorfinn pursues revenge in a brutal world of war before confronting what it means to build a life beyond violence.',
+    genres: ['Animation', 'Action', 'Adventure', 'Drama', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: { 1: '101348', 2: '136430' },
+    seasons: generateSeasons('Vinland Saga', []),
+  },
+  {
+    id: 'cyberpunk-edgerunners',
+    tmdbId: '105248',
+    title: 'Cyberpunk: Edgerunners',
+    kind: 'Anime',
+    year: 2022,
+    rating: 8.5,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx120377-ayZPoxiWt4Li.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/120377-c15oLS8CA31s.jpg',
+    synopsis: 'A streetwise teenager in Night City becomes a mercenary outlaw and risks everything to survive in a society built around technology, violence, and cybernetic upgrades.',
+    genres: ['Animation', 'Action', 'Drama', 'Sci-Fi', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: { 1: '120377' },
+    seasons: generateSeasons('Cyberpunk: Edgerunners', []),
+  },
+  {
+    id: 'steins-gate',
+    tmdbId: '42509',
+    title: 'Steins;Gate',
+    kind: 'Anime',
+    year: 2011,
+    rating: 8.9,
+    poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx9253-tIUXF2gfU8Sg.jpg',
+    backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/n9253-JIhmKgBKsWUN.jpg',
+    synopsis: 'A self-proclaimed mad scientist and his friends discover a way to send messages into the past, setting off a time-travel thriller with devastating consequences.',
+    genres: ['Animation', 'Drama', 'Mystery', 'Sci-Fi', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: { 1: '9253' },
+    seasons: generateSeasons('Steins;Gate', []),
+  },
+] as MediaItem[]).filter(item => [
+  // Jujutsu Kaisen S2 and Dragon Ball Super returned no English source in
+  // the current provider audit, so neither is advertised until fixed.
+  'one-piece',
+  'dragon-ball-z',
+  'fullmetal-alchemist-brotherhood',
+  'frieren',
+  'cowboy-bebop',
+  'vinland-saga',
+  'cyberpunk-edgerunners',
+  'steins-gate',
+].includes(item.id));
+
+// Replace the old catalog filler copy with reviewed plot summaries for the
+// most visible titles. The neutral fallback below keeps less prominent legacy
+// entries informative without inventing story details.
+const DESCRIPTION_OVERRIDES: Record<string, string> = {
+  'oppenheimer': "The story of J. Robert Oppenheimer's role in the development of the atomic bomb during World War II.",
+  'deadpool-and-wolverine': "A listless Wade Wilson leaves civilian life behind when an existential threat forces him to suit up again alongside a reluctant Wolverine.",
+  'spider-man-across-the-spider-verse': "Miles Morales is pulled across the Multiverse and clashes with the Spider Society while trying to protect the people he loves.",
+  'interstellar': "A team of explorers travels through a newly discovered wormhole in search of a way past the limits of human space travel.",
+  'the-dark-knight': "Batman, Jim Gordon, and Harvey Dent work to dismantle Gotham's criminal organizations as the Joker unleashes a new wave of chaos.",
+  'avatar-the-way-of-water': "The Sully family faces new dangers, battles, and losses while trying to keep one another safe on Pandora.",
+  'pulp-fiction': "A hit man, his philosophical partner, a gangster's moll, and a boxer collide in a darkly comic crime story told out of order.",
+  'joker': "A failed comedian in 1980s Gotham is pushed toward crime and chaos as he becomes an infamous figure of violence.",
+  'the-batman': "In his second year fighting crime, Batman follows a trail of corruption through Gotham while facing the serial killer known as the Riddler.",
+  'fight-club': "An insomniac and a soap salesman turn primal aggression into an underground form of therapy that spirals beyond their control.",
+  'the-matrix': "A computer hacker joins an underground rebellion after discovering that powerful machines control the world he thought was real.",
+  'alien-romulus': "Young space colonizers scavenging a derelict station encounter the most terrifying life form in the universe.",
+  'twisters': "A former storm chaser and a reckless social-media star are drawn into a collision of unprecedented storm systems over Oklahoma.",
+  'wicked': "At Shiz University, an unlikely friendship between Elphaba and Glinda is tested as both begin moving toward their different destinies in Oz.",
+  'beetlejuice-beetlejuice': "Three generations of the Deetz family return to Winter River, where a portal to the Afterlife is opened again.",
+  'rick-and-morty': "A brilliant but reckless scientist drags his anxious grandson into dangerous adventures across dimensions and through the everyday problems of family life.",
+  'breaking-bad': "A high-school chemistry teacher turns to manufacturing methamphetamine after a life-changing diagnosis, pulling his family and former student into a criminal world.",
+  'game-of-thrones': "Noble families battle for control of Westeros while ancient threats return and alliances shift around the Iron Throne.",
+  'house-of-the-dragon': "The Targaryen dynasty fractures as rival factions fight over succession and the future of the Seven Kingdoms.",
+  'the-boys': "A group of vigilantes takes on corrupt superheroes whose celebrity status hides dangerous power and abuse.",
+  'peacemaker': "After surviving his battle with Bloodsport, Peacemaker is pulled into another mission while confronting the cost of his idea of peace.",
+  'loki': "An alternate Loki is taken by the Time Variance Authority and forced to help repair a timeline that exists outside ordinary time.",
+  'daredevil': "Blind lawyer Matt Murdock uses heightened senses to fight crime at night as Daredevil in Hell's Kitchen.",
+  'punisher': "A former Marine hunts the criminals responsible for his family's murder and uncovers a wider military conspiracy.",
+  'the-rookie': "Small-town man John Nolan pursues his dream of becoming an LAPD officer and faces skepticism as the force's oldest rookie.",
+  'solo-leveling-s2': "Sung Jinwoo's rise continues as new dungeons, enemies, and international powers test the limits of his growing strength.",
+  'dandadan': "Two high schoolers test whether ghosts or aliens exist, then face paranormal threats while gaining powers and growing closer.",
+};
+
+function normalizeCatalogSynopsis(item: MediaItem): string {
+  if (DESCRIPTION_OVERRIDES[item.id]) return DESCRIPTION_OVERRIDES[item.id];
+  if (!/^Watch .+ in Full HD on viewmaxxing\.$/i.test(item.synopsis || '')) return item.synopsis;
+
+  const excludedGenres = new Set(['Movie', 'Series', 'Anime', 'English Dub', "Diggy's Favorites"]);
+  const themes = item.genres.filter(genre => !excludedGenres.has(genre)).slice(0, 3);
+  const label = item.kind === 'Movie' ? 'movie' : item.kind === 'Anime' ? 'anime title' : 'series';
+  const themeCopy = themes.length ? ` exploring ${themes.join(', ').toLowerCase()} themes` : '';
+  return `${item.title} is a ${item.year} ${label}${themeCopy}. Open the title details to choose an episode or start playback.`;
+}
 
 const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
   'dragons-race-to-the-edge-featured': {
@@ -4296,8 +6176,8 @@ const CATALOG_OVERRIDES: Record<string, Partial<MediaItem>> = {
   'backdrop': 'https://image.tmdb.org/t/p/w1280/92adEq7w76pC5Lry50N0PTsjJ1.jpg'
 },
   'eminence-in-shadow-anime': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx130298-YMdcKHytpWNH.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/130298-9yxFlFvKMwRk.jpg' },
-  'naruto-original': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20-dE6UHbFFg1A5.jpg', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/20-HHxhPj5JD13a.jpg' },
-  'naruto-shippuden': { poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1735-kGfVm0YqCPcu.png', backdrop: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/1735.jpg' },
+  'naruto-original': { poster: 'https://image.tmdb.org/t/p/w500/xppeysfvDKVx775MFuH8Z9BlpMk.jpg', backdrop: 'https://image.tmdb.org/t/p/w1280/5F0HVEgkgP99fEWDjPyikGt9jQi.jpg' },
+  'naruto-shippuden': { poster: 'https://image.tmdb.org/t/p/w500/71mASgFgSiPl9QUexVH8BubU0lD.jpg', backdrop: 'https://image.tmdb.org/t/p/w1280/z0YhJvomqedHF85bplUJEotkN5l.jpg' },
   'solo-leveling': {
   'poster': 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx151807-it355ZgzquUd.png',
   'backdrop': 'https://image.tmdb.org/t/p/w1280/xMNH87maNLt9n2bMDYeI6db5VFm.jpg'
@@ -4430,7 +6310,16 @@ function inferAniListSeasonIds(poster: string): Record<number, string> | undefin
   return match ? { 1: match[1] } : undefined;
 }
 
-export const CATALOG: MediaItem[] = CATALOG_DATA.map(item => {
+export const CATALOG: MediaItem[] = [
+  ...CATALOG_DATA,
+  ...ANIME_MOVIE_ADDITIONS,
+  ...ANIMATED_MOVIE_ADDITIONS,
+  ...COMEDY_MOVIE_ADDITIONS,
+  ...RECENT_MOVIE_ADDITIONS,
+  ...LEGACY_MOVIE_ADDITIONS,
+  ...POPULAR_TV_ADDITIONS,
+  ...POPULAR_ANIME_ADDITIONS,
+].map(item => {
   const override = CATALOG_OVERRIDES[item.id] ?? {};
   const inferredAniListSeasonIds = item.kind === 'Anime' ? inferAniListSeasonIds(item.poster) : undefined;
   const normalizedItem = {
@@ -4440,17 +6329,39 @@ export const CATALOG: MediaItem[] = CATALOG_DATA.map(item => {
       ? {}
       : { anilistSeasonIds: inferredAniListSeasonIds }),
   };
-  if (normalizedItem.kind === 'Movie' || !normalizedItem.seasons) return normalizedItem;
-  const episodesCount = normalizedItem.seasons.reduce((total, season) => total + season.episodes.length, 0);
-  return {
+  const enrichedItem = {
     ...normalizedItem,
-    seasonsCount: normalizedItem.seasons.length,
+    synopsis: normalizeCatalogSynopsis(normalizedItem),
+  };
+  if (enrichedItem.kind === 'Movie' || !enrichedItem.seasons) return enrichedItem;
+  const episodesCount = enrichedItem.seasons.reduce((total, season) => total + season.episodes.length, 0);
+  return {
+    ...enrichedItem,
+    seasonsCount: enrichedItem.seasons.length,
     episodesCount,
   };
 });
 
 export const POPULAR_WEIGHTS: Record<string, number> = {
+  'obsession-2026': 940,
+  'backrooms-2026': 935,
+  'sinners-2025': 930,
+  'one-battle-after-another-2025': 925,
+  'a-minecraft-movie-2025': 900,
+  'venom-2018': 820,
+  'venom-let-there-be-carnage-2021': 815,
+  'venom-the-last-dance-2024': 810,
+  'teenage-mutant-ninja-turtles-2014': 790,
+  'teenage-mutant-ninja-turtles-out-of-shadows-2016': 785,
+  'teenage-mutant-ninja-turtles-mutant-mayhem-2023': 805,
   'deadpool-and-wolverine-2024': 1000,
+  'thunderbolts-2025': 925,
+  'the-fantastic-four-first-steps': 920,
+  'spider-man-brand-new-day': 915,
+  'captain-america-brave-new-world': 900,
+  'the-marvels-2023': 895,
+  'ant-man-and-the-wasp-quantumania': 890,
+  'eternals-2021': 885,
   'dune-part-two': 995,
   'solo-leveling': 990,
   'snowfall': 985,
@@ -4459,6 +6370,7 @@ export const POPULAR_WEIGHTS: Record<string, number> = {
   'the-boys': 970,
   'oppenheimer': 965,
   'stranger-things': 960,
+  'wednesday': 950,
   'attack-on-titan': 955,
   'spider-man-across-the-spider-verse': 950,
   'interstellar': 945,
@@ -4477,6 +6389,7 @@ export const POPULAR_WEIGHTS: Record<string, number> = {
   'naruto-original': 880,
   'jujutsu-kaisen-0-movie': 875,
   'solo-leveling-s2': 870,
+  'chainsaw-man': 868,
   'black-clover-series': 865,
   'blue-lock': 860,
   'classroom-of-the-elite-anime': 855,
@@ -4491,7 +6404,23 @@ export const POPULAR_WEIGHTS: Record<string, number> = {
   'spider-man-no-way-home-2021': 810,
   'iron-man-2008': 805,
   'the-sopranos': 800,
-  'succesion': 795,
+  'severance': 788,
+  'the-mandalorian': 786,
+  'peaky-blinders': 784,
+  'dexter': 780,
+  'reacher': 778,
+  'fallout-series': 776,
+  'ted-lasso': 774,
+  'the-bear': 768,
+  'euphoria-series': 762,
+  'one-piece': 990,
+  'dragon-ball-z': 986,
+  'fullmetal-alchemist-brotherhood': 982,
+  'frieren': 980,
+  'cowboy-bebop': 978,
+  'vinland-saga': 976,
+  'cyberpunk-edgerunners': 974,
+  'steins-gate': 972,
   'fresh-prince-of-bel-air': 790,
   'malcolm-in-the-middle': 785,
   'gravity-falls': 780,
@@ -4533,6 +6462,13 @@ export function getFeaturedItems(category: string = 'All'): MediaItem[] {
 
   if (category === 'Movies') {
     featuredIds = [
+      'obsession-2026',
+      'backrooms-2026',
+      'sinners-2025',
+      'one-battle-after-another-2025',
+      'a-minecraft-movie-2025',
+      'venom-the-last-dance-2024',
+      'teenage-mutant-ninja-turtles-mutant-mayhem-2023',
       'deadpool-and-wolverine-2024',
       'dune-part-two',
       'oppenheimer',
@@ -4550,16 +6486,23 @@ export function getFeaturedItems(category: string = 'All'): MediaItem[] {
       'breaking-bad',
       'the-boys',
       'stranger-things',
+      'wednesday',
       'squid-game',
       'teen-titans',
       'avatar-the-last-airbender',
       'the-last-of-us',
       'house-of-the-dragon',
       'game-of-thrones',
+      'the-sopranos',
+      'severance',
+      'fallout-series',
+      'the-bear',
     ];
   } else if (category === 'Anime') {
     featuredIds = [
       'solo-leveling',
+      'solo-leveling-s2',
+      'chainsaw-man',
       'eminence-in-shadow-anime',
       'attack-on-titan',
       'demon-slayer',
@@ -4568,7 +6511,9 @@ export function getFeaturedItems(category: string = 'All'): MediaItem[] {
       'blue-lock',
       'classroom-of-the-elite-anime',
       'naruto-shippuden',
-      'solo-leveling-s2',
+      'one-piece',
+      'frieren',
+      'fullmetal-alchemist-brotherhood',
     ];
   } else {
     // All / Home
@@ -4610,7 +6555,7 @@ export function searchCatalog(query: string, category: string = 'All'): MediaIte
   const filtered = CATALOG.filter(item => {
     const matchesCategory =
       category === 'All' ||
-      (category === 'Movies' && item.kind === 'Movie') ||
+      (category === 'Movies' && (item.kind === 'Movie' || isAnimeMovie(item))) ||
       (category === 'TV Shows' && item.kind === 'Series') ||
       (category === 'Anime' && item.kind === 'Anime');
 
@@ -4633,6 +6578,11 @@ export function searchCatalog(query: string, category: string = 'All'): MediaIte
 
 export function getMediaById(id: string): MediaItem | undefined {
   return CATALOG.find(item => item.id === id);
+}
+
+/** Match a live TMDB browse result to the locally vetted catalog identity. */
+export function getMediaByTmdbId(tmdbId: string): MediaItem | undefined {
+  return CATALOG.find(item => item.tmdbId === tmdbId);
 }
 
 export const DIGGYS_ANIME_FAVORITES_ORDER: string[] = [

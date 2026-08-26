@@ -12,13 +12,26 @@ interface FilterBarProps {
   onToggleShowHidden: () => void;
 }
 
-const DEFAULT_GENRES = [
+const TV_GENRES = [
   'All',
   "⭐ Diggy's Favorites",
   'Marvel & MCU',
-  'Fate Series',
   'Action',
   'Adventure',
+  'Drama',
+  'Sci-Fi',
+  'Comedy',
+  'Animation',
+  'Horror',
+];
+
+const MOVIE_GENRES = [
+  'All',
+  "⭐ Diggy's Favorites",
+  'Marvel & MCU',
+  'Anime Movies',
+  'Fate Series',
+  'Action',
   'Drama',
   'Sci-Fi',
   'Comedy',
@@ -51,7 +64,11 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   showHidden,
   onToggleShowHidden,
 }) => {
-  const genres = activeCategory === 'Anime' ? ANIME_GENRES : DEFAULT_GENRES;
+  const genres = activeCategory === 'Anime'
+    ? ANIME_GENRES
+    : activeCategory === 'Movies'
+      ? MOVIE_GENRES
+      : TV_GENRES;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl glass-panel border border-white/[0.08] shadow-lg">
@@ -63,10 +80,15 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         {genres.map(genre => {
           const isSelected = selectedGenre === genre;
           const isDiggyFav = genre.includes("Diggy's Favorites");
+          const isMarvelCollection = genre === 'Marvel & MCU';
+          const label = isMarvelCollection && activeCategory !== 'Movies'
+            ? 'Marvel & MCU → Movies'
+            : genre;
           return (
             <button
               key={genre}
               onClick={() => onGenreChange(genre)}
+              title={isMarvelCollection ? 'Open the Marvel & MCU movie collection' : undefined}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 transition-all duration-200 ${
                 isSelected
                   ? isDiggyFav
@@ -77,7 +99,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   : 'bg-black/30 text-gray-400 hover:text-white hover:bg-white/[0.08] border border-white/[0.05]'
               }`}
             >
-              {genre}
+              {label}
             </button>
           );
         })}

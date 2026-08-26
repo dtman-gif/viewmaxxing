@@ -8,6 +8,8 @@ export interface Episode {
   synopsis?: string;
   thumbnail?: string;
   runtimeSeconds?: number;
+  /** False when the catalog keeps the real episode count but no safe route is verified. */
+  playbackAvailable?: boolean;
 }
 
 export type Int = number;
@@ -36,8 +38,21 @@ export interface MediaItem {
   seasons?: Season[];
   /** AniList IDs keyed by season for anime providers with explicit audio tracks. */
   anilistSeasonIds?: Record<number, string>;
+  /**
+   * Optional episode-level routing for a visible season assembled from more
+   * than one AniList cour (for example, Mugen Train + Entertainment District).
+   */
+  anilistEpisodeRoutes?: Record<number, {
+    startEpisode: number;
+    endEpisode: number;
+    anilistId: string;
+  }[]>;
+  /** Optional franchise grouping for adjacent related catalog cards. */
+  relatedGroup?: string;
+  relatedOrder?: number;
   featured?: boolean;
-  status?: 'offline';
+  status?: 'offline' | 'cam';
+  statusNote?: string;
 }
 
 export interface StreamServer {
@@ -50,7 +65,7 @@ export interface StreamServer {
   */
   sandbox?: string;
   /** Provider audio mode, when the source has an explicit language route. */
-  audio?: 'dub' | 'sub' | 'auto';
+  audio?: 'dub' | 'sub' | 'auto' | 'original';
   getEmbedUrl: (item: MediaItem, season?: number, episode?: number) => string;
 }
 

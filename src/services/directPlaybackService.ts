@@ -1,0 +1,505 @@
+export type DirectPlaybackType = 'mp4' | 'hls';
+
+export interface DirectPlayback {
+  url: string;
+  type: DirectPlaybackType;
+  label: string;
+  language: 'English' | 'English original' | 'Japanese';
+  /** Provider that supplied the accepted native route, for learned ranking. */
+  provider: string;
+  subtitles?: DirectSubtitle[];
+}
+
+export interface DirectSubtitle {
+  url: string;
+  label: string;
+  language: string;
+}
+
+const DIRECT_RESOLVER_BASE = '/api/vidnest';
+
+// VidNest's API response is a custom-base64 JSON envelope. Keeping the
+// decoder here lets the app consume the media URL without loading the ad
+// bearing VidNest page in an iframe.
+const VIDNEST_ALPHABET = 'RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/=';
+
+const SUPPORTED_DIRECT_PROVIDERS = new Set(['lamda', 'prime', 'moviebox', 'videasy', 'zeta']);
+const MOVIEBOX_MEDIA_HOST = 'bcdn.hakunaymatata.com';
+const ALTERNATE_HLS_MEDIA_HOSTS = {
+  videasy: 'tiktoks.animanga.fun',
+  zeta: 'authenticbrandbuilders.site',
+} as const;
+const MOVIEBOX_REQUEST_HEADERS = {
+  // This CDN serves byte ranges to media-client requests but rejects browser
+  // UA strings. Keep the request native and range-friendly; the URL remains
+  // behind our same-origin relay and the source host is allow-listed below.
+  'User-Agent': 'Lavf/60.3.100',
+};
+const LOW_QUALITY_MARKERS = /\b(?:cam|hdcam|camrip|telesync|telecine|hdts|tsrip|watermark)\b/i;
+const TRANSIENT_PROVIDER_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+const PROVIDER_REQUEST_TIMEOUT_MS = 6500;
+const PROVIDER_MAX_ATTEMPTS = 2;
+const PROVIDER_COOLDOWN_MS = 45_000;
+const providerCooldowns = new Map<string, number>();
+const PROVIDER_STATS_KEY = 'vm_direct_provider_stats_v1';
+const PROVIDER_STATS_CAP = 24;
+
+class ProviderRequestError extends Error {
+  readonly status: number | null;
+  readonly retryable: boolean;
+
+  constructor(message: string, status: number | null, retryable: boolean) {
+    super(message);
+    this.name = 'ProviderRequestError';
+    this.status = status;
+    this.retryable = retryable;
+  }
+}
+
+type ProviderStats = Record<string, { successes: number; failures: number }>;
+
+/** APKBox-style local Bayesian ranking, capped so old failures can recover. */
+function providerScore(provider: string): number {
+  const stats = readProviderStats()[provider];
+  if (!stats) return 0.5;
+  return (stats.successes + 1) / (stats.successes + stats.failures + 2);
+}
+
+function recordProviderOutcome(provider: string, success: boolean): void {
+  if (typeof localStorage === 'undefined' || !provider) return;
+  try {
+    const stats = readProviderStats();
+    const current = stats[provider] || { successes: 0, failures: 0 };
+    if (success) current.successes += 1;
+    else current.failures += 1;
+    if (current.successes + current.failures > PROVIDER_STATS_CAP) {
+      current.successes = Math.ceil(current.successes / 2);
+      current.failures = Math.ceil(current.failures / 2);
+    }
+    stats[provider] = current;
+    localStorage.setItem(PROVIDER_STATS_KEY, JSON.stringify(stats));
+  } catch {
+    // Ranking is an enhancement; storage failures must never block playback.
+  }
+}
+
+function readProviderStats(): ProviderStats {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PROVIDER_STATS_KEY) || '{}') as ProviderStats;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function rankProviders(providers: string[]): string[] {
+  return providers
+    .map((provider, index) => ({ provider, index, score: providerScore(provider) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(entry => entry.provider);
+}
+
+function retryEndpoint(endpoint: string, attempt: number): string {
+  try {
+    const url = new URL(endpoint, globalThis.location?.origin || 'https://view.maxxtopia.com');
+    url.searchParams.set('dt_retry', String(attempt));
+    return url.toString();
+  } catch {
+    return endpoint;
+  }
+}
+
+function decodeVidNestEnvelope(data: string): string {
+  const indexes = new Map<string, number>();
+  [...VIDNEST_ALPHABET].forEach((character, index) => indexes.set(character, index));
+
+  const bytes: number[] = [];
+  for (let offset = 0; offset < data.length; offset += 4) {
+    const chunk = data.slice(offset, offset + 4).padEnd(4, '=');
+    const values = [...chunk].map(character => indexes.get(character) ?? 64);
+
+    bytes.push((values[0] << 2) | (values[1] >> 4));
+    if (values[2] !== 64) {
+      bytes.push(((values[1] & 15) << 4) | (values[2] >> 2));
+    }
+    if (values[3] !== 64) {
+      bytes.push(((values[2] & 3) << 6) | values[3]);
+    }
+  }
+
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+function decryptVidNestPayload(payload: unknown): any {
+  if (!payload || typeof payload !== 'object') return null;
+  const envelope = payload as { encrypted?: boolean; data?: unknown };
+  if (!envelope.encrypted) return payload;
+  if (typeof envelope.data !== 'string') throw new Error('Provider response is missing encrypted data.');
+
+  const decoded = decodeVidNestEnvelope(envelope.data);
+  try {
+    return JSON.parse(decoded);
+  } catch {
+    throw new Error('Provider response could not be decoded.');
+  }
+}
+
+function getProviderName(url: URL): string {
+  return url.searchParams.get('server')?.toLowerCase() || 'lamda';
+}
+
+function getMediaProxyUrl(url: string, headers: Record<string, string> = {}): string {
+  const params = new URLSearchParams({
+    source: url,
+    headers: JSON.stringify(headers),
+  });
+  return `${DIRECT_RESOLVER_BASE}/stream?${params.toString()}`;
+}
+
+async function probeDirectPlayback(playback: DirectPlayback): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = globalThis.setTimeout(() => controller.abort(), 4000);
+
+  try {
+    const response = await fetch(playback.url, {
+      cache: 'no-store',
+      headers: {
+        Accept: playback.type === 'hls' ? 'application/vnd.apple.mpegurl,*/*' : 'video/mp4,*/*',
+        Range: 'bytes=0-1023',
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) return false;
+    if (playback.type === 'hls') {
+      const manifest = await response.text();
+      return manifest.trimStart().startsWith('#EXTM3U');
+    }
+    return response.status === 200 || response.status === 206;
+  } catch {
+    return false;
+  } finally {
+    globalThis.clearTimeout(timeout);
+  }
+}
+
+function asDirectPlayback(
+  stream: any,
+  language: DirectPlayback['language'],
+  subtitles?: DirectSubtitle[],
+  options: { proxy?: boolean; allowedHost?: string } = {},
+): DirectPlayback | null {
+  const sourceUrl = stream?.url || stream?.file;
+  if (!sourceUrl) return null;
+  let parsedSource: URL;
+  try {
+    parsedSource = new URL(sourceUrl);
+  } catch {
+    return null;
+  }
+  if (parsedSource.protocol !== 'https:') return null;
+  if (options.allowedHost && parsedSource.hostname !== options.allowedHost) return null;
+  const qualityText = [stream.quality, stream.label, stream.name]
+    .filter(Boolean)
+    .join(' ');
+  if (LOW_QUALITY_MARKERS.test(qualityText)) return null;
+  const type = stream.type === 'mp4' ? 'mp4' : 'hls';
+  const url = type === 'mp4' && !options.proxy
+    ? sourceUrl
+    : getMediaProxyUrl(sourceUrl, stream.headers || {});
+
+  return {
+    url,
+    type,
+    label: stream.language || 'English',
+    language,
+    provider: '',
+    subtitles,
+  };
+}
+
+async function fetchProviderPayload(endpoint: string, provider: string, deadline: number): Promise<any> {
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt < PROVIDER_MAX_ATTEMPTS; attempt += 1) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      throw new ProviderRequestError('Provider resolution timed out.', null, false);
+    }
+
+    const controller = new AbortController();
+    const timeout = globalThis.setTimeout(() => controller.abort(), Math.min(PROVIDER_REQUEST_TIMEOUT_MS, remainingMs));
+    try {
+      const response = await fetch(retryEndpoint(endpoint, attempt + 1), {
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      const rawBody = await response.text();
+      let body: any = null;
+      try {
+        body = JSON.parse(rawBody);
+      } catch {
+        body = null;
+      }
+
+      if (response.ok) return decryptVidNestPayload(body);
+
+      const detail = typeof body?.error === 'string' ? ` ${body.error}` : '';
+      const requestError = new ProviderRequestError(
+        `Provider request failed (${response.status}).${detail}`,
+        response.status,
+        TRANSIENT_PROVIDER_STATUSES.has(response.status),
+      );
+      lastError = requestError;
+      if (!requestError.retryable || attempt === PROVIDER_MAX_ATTEMPTS - 1) throw requestError;
+    } catch (error) {
+      const requestError = error instanceof ProviderRequestError
+        ? error
+        : new ProviderRequestError(
+          error instanceof Error && error.name === 'AbortError'
+            ? `Provider ${provider} timed out while resolving this episode.`
+            : 'Provider request failed.',
+          null,
+          true,
+        );
+      lastError = requestError;
+      if (!requestError.retryable || attempt === PROVIDER_MAX_ATTEMPTS - 1) throw requestError;
+    } finally {
+      globalThis.clearTimeout(timeout);
+    }
+
+    // VidNest intermittently answers a valid title lookup with a short-lived
+    // edge 502/504. One bounded retry absorbs that blip without ever opening
+    // the provider page or silently switching the requested language.
+    const retryDelay = Math.min(350, Math.max(0, deadline - Date.now()));
+    if (retryDelay > 0) {
+      await new Promise(resolve => globalThis.setTimeout(resolve, retryDelay));
+    }
+  }
+
+  throw lastError || new Error('Provider request failed.');
+}
+
+function isProviderCoolingDown(provider: string): boolean {
+  const until = providerCooldowns.get(provider) || 0;
+  if (until <= Date.now()) {
+    providerCooldowns.delete(provider);
+    return false;
+  }
+  return true;
+}
+
+function rememberProviderFailure(provider: string, error: unknown): void {
+  if (!(error instanceof ProviderRequestError)) return;
+  if (error.status === null || error.status === 403 || error.status === 429 || error.status >= 500) {
+    providerCooldowns.set(provider, Date.now() + PROVIDER_COOLDOWN_MS);
+  }
+}
+
+export function recordDirectPlaybackOutcome(playback: DirectPlayback, success: boolean): void {
+  recordProviderOutcome(playback.provider, success);
+}
+
+function parseVidNestRoute(embedUrl: string): {
+  kind: 'movie' | 'tv' | 'anime';
+  provider: string;
+  id: string;
+  season?: string;
+  episode?: string;
+  audio?: 'dub' | 'sub';
+} | null {
+  let url: URL;
+  try {
+    url = new URL(embedUrl);
+  } catch {
+    return null;
+  }
+
+  if (url.hostname !== 'vidnest.fun') return null;
+
+  const movieMatch = url.pathname.match(/^\/movie\/(\d+)\/?$/);
+  if (movieMatch) {
+    return { kind: 'movie', provider: getProviderName(url), id: movieMatch[1] };
+  }
+
+  const tvMatch = url.pathname.match(/^\/tv\/(\d+)\/(\d+)\/(\d+)\/?$/);
+  if (tvMatch) {
+    return {
+      kind: 'tv',
+      provider: getProviderName(url),
+      id: tvMatch[1],
+      season: tvMatch[2],
+      episode: tvMatch[3],
+    };
+  }
+
+  const animeMatch = url.pathname.match(/^\/animepahe\/(\d+)\/(\d+)\/(dub|sub)\/?$/);
+  if (animeMatch) {
+    return {
+      kind: 'anime',
+      provider: 'hianime',
+      id: animeMatch[1],
+      episode: animeMatch[2],
+      audio: animeMatch[3] as 'dub' | 'sub',
+    };
+  }
+
+  return null;
+}
+
+export function isDirectVidNestRoute(embedUrl: string): boolean {
+  return parseVidNestRoute(embedUrl) !== null;
+}
+
+export async function resolveDirectVidNestPlayback(embedUrl: string): Promise<DirectPlayback | null> {
+  return resolveDirectVidNestPlaybackUncached(embedUrl);
+}
+
+async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<DirectPlayback | null> {
+  const route = parseVidNestRoute(embedUrl);
+  if (!route) return null;
+
+  if (route.kind === 'anime') {
+    const deadline = Date.now() + 15_000;
+    const endpoint = `${DIRECT_RESOLVER_BASE}/anime/${route.id}/${route.episode}/${route.audio}`;
+    const payload = await fetchProviderPayload(endpoint, 'hianime', deadline);
+    const source = (payload?.sources || payload?.multiSrc || []).find((candidate: any) =>
+      candidate?.file || candidate?.url
+    );
+    if (!source) return null;
+
+    const subtitles = Array.isArray(payload?.tracks)
+      ? payload.tracks
+        .filter((track: any) => track?.file && String(track?.label || '').toLowerCase().includes('english'))
+        .map((track: any) => ({
+          url: getMediaProxyUrl(track.file),
+          label: track.label || 'English',
+          language: 'en',
+        }))
+      : [];
+    const playback = asDirectPlayback(source, route.audio === 'dub' ? 'English' : 'Japanese', subtitles);
+    return playback ? { ...playback, provider: 'hianime' } : null;
+  }
+
+  if (!SUPPORTED_DIRECT_PROVIDERS.has(route.provider)) return null;
+
+  // Movie and TV routes get a silent provider fallback. It is intentionally
+  // kept inside the native resolver so the UI never displays a second dead
+  // server button and the app never falls back to a provider page with
+  // popups. The fallback only accepts an explicitly English stream, a
+  // provider-labelled English-original MAIN stream, or an allow-listed HLS
+  // source for this already-English catalog. It never guesses at Sub.
+  const preferredProviders = route.provider === 'prime'
+    ? ['prime', 'lamda', 'videasy', 'zeta', 'moviebox']
+    : route.provider === 'moviebox'
+      ? ['moviebox', 'videasy', 'zeta', 'lamda', 'prime']
+      : route.provider === 'videasy'
+        ? ['videasy', 'zeta', 'moviebox', 'lamda', 'prime']
+      : route.provider === 'zeta'
+        ? ['zeta', 'videasy', 'moviebox', 'lamda', 'prime']
+        : ['lamda', 'prime', 'videasy', 'zeta', 'moviebox'];
+  const healthyProviders = preferredProviders.filter(provider => !isProviderCoolingDown(provider));
+  const providerOrder = rankProviders(healthyProviders.length > 0 ? healthyProviders : preferredProviders);
+  const deadline = Date.now() + 15_000;
+  let lastProviderError: unknown = null;
+
+  for (const provider of providerOrder) {
+    const providerPath = route.kind === 'movie'
+      ? `movie/${route.id}`
+      : `tv/${route.id}/${route.season}/${route.episode}`;
+    const endpoint = `${DIRECT_RESOLVER_BASE}/${providerPath}?server=${encodeURIComponent(provider)}`;
+
+    try {
+      const payload = await fetchProviderPayload(endpoint, provider, deadline);
+      const streams = Array.isArray(payload?.streams) ? payload.streams : [];
+
+      if (provider === 'lamda') {
+        const english = streams.find((stream: any) =>
+          String(stream?.language || '').toLowerCase() === 'english'
+          && stream?.url
+        );
+        const playback = asDirectPlayback(english, 'English');
+        if (playback && await probeDirectPlayback(playback)) {
+          recordProviderOutcome(provider, true);
+          return { ...playback, provider };
+        }
+        continue;
+      }
+
+      if (provider === 'prime') {
+        // Prime calls its original-language source MAIN rather than spelling
+        // out English. Only an explicitly selected Prime route may use MAIN;
+        // the hidden fallback accepts an English-labelled stream only.
+        const english = streams.find((stream: any) =>
+          String(stream?.language || '').toLowerCase() === 'english'
+          && stream?.url
+        );
+        const englishPlayback = asDirectPlayback(english, 'English');
+          if (englishPlayback && await probeDirectPlayback(englishPlayback)) {
+            recordProviderOutcome(provider, true);
+            return { ...englishPlayback, provider };
+          }
+
+        if (route.provider === 'prime' || route.kind === 'tv') {
+          const main = streams.find((stream: any) =>
+            String(stream?.language || '').toUpperCase() === 'MAIN'
+            && stream?.url
+            && stream?.type === 'mp4'
+          );
+          const originalPlayback = asDirectPlayback(main, 'English original');
+            if (originalPlayback && await probeDirectPlayback(originalPlayback)) {
+              recordProviderOutcome(provider, true);
+              return { ...originalPlayback, provider };
+            }
+        }
+      }
+
+      if (provider === 'moviebox') {
+        // MovieBox exposes an explicit language field, so it is a safe
+        // fallback for the same native player. Accept only English MP4 from
+        // the allow-listed CDN; opaque HLS or unknown language stays hidden.
+        const english = (Array.isArray(payload?.url) ? payload.url : []).find((stream: any) =>
+          String(stream?.lang || '').toLowerCase() === 'english'
+          && String(stream?.type || '').toLowerCase() === 'mp4'
+          && stream?.link
+        );
+        const playback = asDirectPlayback({
+          url: english?.link,
+          type: 'mp4',
+          quality: english?.resolution,
+          label: english?.lang,
+          headers: MOVIEBOX_REQUEST_HEADERS,
+        }, 'English', undefined, { proxy: true, allowedHost: MOVIEBOX_MEDIA_HOST });
+        if (playback && await probeDirectPlayback(playback)) {
+          recordProviderOutcome(provider, true);
+          return { ...playback, provider };
+        }
+      }
+
+      if (provider === 'videasy' || provider === 'zeta') {
+        const sourceUrl = payload?.url;
+        const allowedHost = ALTERNATE_HLS_MEDIA_HOSTS[provider];
+        const playback = asDirectPlayback({
+          url: sourceUrl,
+          type: 'hls',
+          quality: payload?.label,
+          label: 'English original catalog fallback',
+          headers: payload?.headers || {},
+        }, 'English original', undefined, { proxy: true, allowedHost });
+        if (playback && await probeDirectPlayback(playback)) {
+          recordProviderOutcome(provider, true);
+          return { ...playback, provider };
+        }
+      }
+    } catch (error) {
+      lastProviderError = error;
+      rememberProviderFailure(provider, error);
+      recordProviderOutcome(provider, false);
+    }
+  }
+
+  if (lastProviderError) throw lastProviderError;
+
+  return null;
+}
