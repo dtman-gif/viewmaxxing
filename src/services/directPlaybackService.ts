@@ -1,3 +1,5 @@
+import { reportProviderTelemetry, type BrowserTelemetryProvider, type BrowserTelemetryReason } from './providerTelemetryService';
+
 export type DirectPlaybackType = 'mp4' | 'hls';
 
 export interface DirectPlayback {
@@ -37,7 +39,7 @@ const MOVIEBOX_REQUEST_HEADERS = {
 };
 const LOW_QUALITY_MARKERS = /\b(?:cam|hdcam|camrip|telesync|telecine|hdts|tsrip|watermark)\b/i;
 const TRANSIENT_PROVIDER_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
-const NON_RETRYABLE_PROVIDER_CODES = new Set(['provider_rate_limited', 'provider_circuit_open']);
+const NON_RETRYABLE_PROVIDER_CODES = new Set(['provider_rate_limited', 'provider_circuit_open', 'provider_disabled']);
 const PROVIDER_REQUEST_TIMEOUT_MS = 6500;
 const PROVIDER_MAX_ATTEMPTS = 2;
 const PROVIDER_COOLDOWN_MS = 45_000;
@@ -48,13 +50,36 @@ const PROVIDER_STATS_CAP = 24;
 class ProviderRequestError extends Error {
   readonly status: number | null;
   readonly retryable: boolean;
+  readonly code: string;
 
-  constructor(message: string, status: number | null, retryable: boolean) {
+  constructor(message: string, status: number | null, retryable: boolean, code = '') {
     super(message);
     this.name = 'ProviderRequestError';
     this.status = status;
     this.retryable = retryable;
+    this.code = code;
   }
+}
+
+function providerErrorReason(error: ProviderRequestError): BrowserTelemetryReason {
+  if (error.code === 'provider_disabled') return 'runtime-policy';
+  if (error.code === 'provider_rate_limited' || error.code === 'provider_circuit_open'
+    || error.status === 403 || error.status === 429 || /rate.?limit|cooling down/i.test(error.message)) {
+    return 'rate-limited';
+  }
+  if (error.status !== null && error.status >= 500) return 'upstream';
+  if (error.status === null && /timed out/i.test(error.message)) return 'timeout';
+  return 'unknown';
+}
+
+function reportMediaFailure(provider: string): void {
+  if (!SUPPORTED_DIRECT_PROVIDERS.has(provider) && provider !== 'hianime') return;
+  reportProviderTelemetry({
+    provider: provider as BrowserTelemetryProvider,
+    phase: 'media',
+    outcome: 'failure',
+    reason: 'media',
+  });
 }
 
 type ProviderStats = Record<string, { successes: number; failures: number }>;
@@ -252,9 +277,18 @@ async function fetchProviderPayload(endpoint: string, provider: string, deadline
         `Provider request failed (${response.status}).${detail}`,
         response.status,
         TRANSIENT_PROVIDER_STATUSES.has(response.status) && !NON_RETRYABLE_PROVIDER_CODES.has(code),
+        code,
       );
       lastError = requestError;
-      if (!requestError.retryable || attempt === PROVIDER_MAX_ATTEMPTS - 1) throw requestError;
+      if (!requestError.retryable || attempt === PROVIDER_MAX_ATTEMPTS - 1) {
+        reportProviderTelemetry({
+          provider: provider as BrowserTelemetryProvider,
+          phase: 'resolve',
+          outcome: 'failure',
+          reason: providerErrorReason(requestError),
+        });
+        throw requestError;
+      }
     } catch (error) {
       const requestError = error instanceof ProviderRequestError
         ? error
@@ -266,7 +300,15 @@ async function fetchProviderPayload(endpoint: string, provider: string, deadline
           true,
         );
       lastError = requestError;
-      if (!requestError.retryable || attempt === PROVIDER_MAX_ATTEMPTS - 1) throw requestError;
+      if (!requestError.retryable || attempt === PROVIDER_MAX_ATTEMPTS - 1) {
+        reportProviderTelemetry({
+          provider: provider as BrowserTelemetryProvider,
+          phase: 'resolve',
+          outcome: 'failure',
+          reason: providerErrorReason(requestError),
+        });
+        throw requestError;
+      }
     } finally {
       globalThis.clearTimeout(timeout);
     }
@@ -301,6 +343,12 @@ function rememberProviderFailure(provider: string, error: unknown): void {
 
 export function recordDirectPlaybackOutcome(playback: DirectPlayback, success: boolean): void {
   recordProviderOutcome(playback.provider, success);
+  reportProviderTelemetry({
+    provider: playback.provider as BrowserTelemetryProvider,
+    phase: 'playback',
+    outcome: success ? 'success' : 'failure',
+    ...(success ? {} : { reason: 'media' as const }),
+  });
 }
 
 function parseVidNestRoute(embedUrl: string): {
@@ -369,7 +417,10 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
     const source = (payload?.sources || payload?.multiSrc || []).find((candidate: any) =>
       candidate?.file || candidate?.url
     );
-    if (!source) return null;
+    if (!source) {
+      reportMediaFailure('hianime');
+      return null;
+    }
 
     const subtitles = Array.isArray(payload?.tracks)
       ? payload.tracks
@@ -381,7 +432,11 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
         }))
       : [];
     const playback = asDirectPlayback(source, route.audio === 'dub' ? 'English' : 'Japanese', subtitles);
-    return playback ? { ...playback, provider: 'hianime' } : null;
+    if (!playback) {
+      reportMediaFailure('hianime');
+      return null;
+    }
+    return { ...playback, provider: 'hianime' };
   }
 
   if (!SUPPORTED_DIRECT_PROVIDERS.has(route.provider)) return null;
@@ -426,6 +481,8 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
           recordProviderOutcome(provider, true);
           return { ...playback, provider };
         }
+        reportMediaFailure(provider);
+        recordProviderOutcome(provider, false);
         continue;
       }
 
@@ -494,6 +551,9 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
           return { ...playback, provider };
         }
       }
+
+      reportMediaFailure(provider);
+      recordProviderOutcome(provider, false);
     } catch (error) {
       lastProviderError = error;
       rememberProviderFailure(provider, error);

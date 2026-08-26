@@ -12,6 +12,7 @@ import {
 interface DirectVideoPlayerProps {
   playback: DirectPlayback;
   onReady: () => void;
+  onProgress: () => void;
   onError: () => void;
   onEnded?: () => void;
 }
@@ -21,19 +22,25 @@ function playbackErrorMessage(error: unknown): string {
   if (/rate.?limit|cooling down|provider_(?:rate_limited|circuit_open)/i.test(message)) {
     return 'Playback routes are cooling down after a provider rate limit. Try again in a few seconds.';
   }
+  if (/provider_disabled|temporarily disabled/i.test(message)) {
+    return 'This playback route is temporarily under review. Try again later or use an approved fallback.';
+  }
   return message || 'Direct playback could not be resolved.';
 }
 
-const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady, onError, onEnded }) => {
+const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady, onProgress, onError, onEnded }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const onReadyRef = useRef(onReady);
+  const onProgressRef = useRef(onProgress);
   const onErrorRef = useRef(onError);
   const readyReportedRef = useRef(false);
+  const progressReportedRef = useRef(false);
 
   useEffect(() => {
     onReadyRef.current = onReady;
+    onProgressRef.current = onProgress;
     onErrorRef.current = onError;
-  }, [onError, onReady]);
+  }, [onError, onProgress, onReady]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -47,6 +54,14 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady
     };
     const handleCanPlay = reportReady;
     const handleError = () => onErrorRef.current();
+    const handleTimeUpdate = () => {
+      // canplay proves that media was accepted; advancing time proves the
+      // native player actually crossed the first playback boundary.
+      if (!progressReportedRef.current && video.currentTime >= 2) {
+        progressReportedRef.current = true;
+        onProgressRef.current();
+      }
+    };
     const disableCaptions = () => {
       Array.from(video.textTracks).forEach(track => {
         track.mode = 'disabled';
@@ -54,6 +69,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady
     };
     video.addEventListener('canplay', handleCanPlay);
     video.addEventListener('error', handleError);
+    video.addEventListener('timeupdate', handleTimeUpdate);
     video.addEventListener('loadedmetadata', disableCaptions);
 
     if (playback.type === 'hls' && Hls.isSupported()) {
@@ -81,6 +97,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady
       window.clearTimeout(playTimer);
       video.removeEventListener('canplay', handleCanPlay);
       video.removeEventListener('error', handleError);
+      video.removeEventListener('timeupdate', handleTimeUpdate);
       video.removeEventListener('loadedmetadata', disableCaptions);
       hls?.destroy();
       video.removeAttribute('src');
@@ -412,9 +429,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               key={`${activeServer.id}:${directPlayback.url}:${reloadNonce}`}
               playback={directPlayback}
               onReady={() => {
-                recordDirectPlaybackOutcome(directPlayback, true);
                 setIsLoading(false);
               }}
+              onProgress={() => recordDirectPlaybackOutcome(directPlayback, true)}
               onError={() => {
                 recordDirectPlaybackOutcome(directPlayback, false);
                 setDirectPlayback(null);

@@ -13,8 +13,19 @@ export interface ProviderHealthSnapshot {
   };
   incident: {
     scope: ProviderHealthIncidentScope;
-    reason: 'rate_limited' | 'no-approved-route' | null;
+    reason: 'rate_limited' | 'user-failures' | 'runtime-policy' | 'no-approved-route' | null;
     retryAfterSeconds: number | null;
+  };
+  policy: {
+    version: number;
+    disabledProviders: string[];
+    updatedAt: string | null;
+  };
+  userTelemetry: {
+    status: 'quiet' | 'elevated';
+    observedAttempts: number;
+    observedFailures: number;
+    failureRate: number | null;
   };
 }
 
@@ -38,7 +49,10 @@ function parseHealthSnapshot(value: unknown): ProviderHealthSnapshot | null {
   const scope = isHealthScope(incident?.scope)
     ? incident.scope
     : payload.status === 'down' ? 'canary' : 'none';
-  const reason = incident?.reason === 'rate_limited' || incident?.reason === 'no-approved-route'
+  const reason = incident?.reason === 'rate_limited'
+    || incident?.reason === 'user-failures'
+    || incident?.reason === 'runtime-policy'
+    || incident?.reason === 'no-approved-route'
     ? incident.reason
     : scope === 'provider-network'
       ? 'rate_limited'
@@ -63,6 +77,19 @@ function parseHealthSnapshot(value: unknown): ProviderHealthSnapshot | null {
       retryAfterSeconds: Number.isFinite(incident?.retryAfterSeconds)
         ? Number(incident.retryAfterSeconds)
         : null,
+    },
+    policy: {
+      version: Number.isInteger(payload.policy?.version) ? Number(payload.policy.version) : 1,
+      disabledProviders: Array.isArray(payload.policy?.disabledProviders)
+        ? payload.policy.disabledProviders.filter((provider: unknown): provider is string => typeof provider === 'string').slice(0, 6)
+        : [],
+      updatedAt: typeof payload.policy?.updatedAt === 'string' ? payload.policy.updatedAt : null,
+    },
+    userTelemetry: {
+      status: payload.userTelemetry?.status === 'elevated' ? 'elevated' : 'quiet',
+      observedAttempts: Number.isFinite(payload.userTelemetry?.observedAttempts) ? Number(payload.userTelemetry.observedAttempts) : 0,
+      observedFailures: Number.isFinite(payload.userTelemetry?.observedFailures) ? Number(payload.userTelemetry.observedFailures) : 0,
+      failureRate: Number.isFinite(payload.userTelemetry?.failureRate) ? Number(payload.userTelemetry.failureRate) : null,
     },
   };
 }

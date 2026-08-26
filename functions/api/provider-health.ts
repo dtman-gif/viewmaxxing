@@ -1,7 +1,10 @@
 import { readEdgeJson, writeEdgeJson } from '../_shared/edgeCache';
+import { isProviderEnabled, readProviderPolicy, type ProviderRuntimeEnv, type ProviderPolicy } from '../_shared/providerPolicy';
+import { readProviderTelemetry } from '../_shared/providerTelemetry';
 
 type ProviderHealthContext = {
   request: Request;
+  env: ProviderRuntimeEnv;
 };
 
 type Canary = {
@@ -211,7 +214,21 @@ function safeDetail(body: unknown, status: number): string {
   return status >= 200 && status < 300 ? 'payload received' : `HTTP ${status}`;
 }
 
-async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin: string) {
+async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin: string, policy: ProviderPolicy) {
+  if (!isProviderEnabled(policy, provider.id)) {
+    return {
+      id: provider.id,
+      route: provider.route,
+      ok: false,
+      status: 503,
+      elapsedMs: 0,
+      detail: 'disabled by runtime policy',
+      rateLimited: false,
+      circuitOpen: false,
+      disabled: true,
+    };
+  }
+
   const path = `tv/${canary.tmdbId}/${canary.season}/${canary.episode}`;
   const startedAt = Date.now();
   let attempts = 0;
@@ -272,6 +289,7 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin:
           detail: approvedRouteDetail(provider, payload),
           rateLimited: false,
           circuitOpen: false,
+          disabled: false,
         };
       }
 
@@ -306,15 +324,17 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin:
     detail: attempts > 1 ? `${lastDetail} after ${attempts} attempts` : lastDetail,
     rateLimited,
     circuitOpen,
+    disabled: false,
   };
 }
 
-export const onRequest = async ({ request }: ProviderHealthContext): Promise<Response> => {
+export const onRequest = async ({ request, env }: ProviderHealthContext): Promise<Response> => {
   const url = new URL(request.url);
   const requestedKey = url.searchParams.get('canary')?.toLowerCase();
   const rotationIndex = Math.floor(Date.now() / ROTATION_MS) % CANARIES.length;
   const canary = CANARIES.find(candidate => candidate.key === requestedKey) || CANARIES[rotationIndex];
   const cacheKey = `canary:${canary.key}`;
+  const policy = await readProviderPolicy(env);
   const cached = await readEdgeJson<Record<string, any>>('provider-health', cacheKey);
   const healthHeaders = {
     'cache-control': 'public, max-age=15, stale-while-revalidate=45',
@@ -326,7 +346,10 @@ export const onRequest = async ({ request }: ProviderHealthContext): Promise<Res
     });
   }
 
-  const providers = await Promise.all(PROVIDERS.map(provider => probe(provider, canary, url.origin)));
+  const [providers, userTelemetry] = await Promise.all([
+    Promise.all(PROVIDERS.map(provider => probe(provider, canary, url.origin, policy))),
+    readProviderTelemetry(env),
+  ]);
   const legacyProviders = providers.filter(provider => provider.id === 'lamda' || provider.id === 'prime');
   const legacyHealthy = legacyProviders.every(provider => provider.ok);
   const legacyStatus = legacyHealthy
@@ -341,7 +364,18 @@ export const onRequest = async ({ request }: ProviderHealthContext): Promise<Res
   const healthy = providers.some(provider => provider.ok);
   const status = healthy ? 'healthy' : 'down';
   const rateLimitedProviders = providers.filter(provider => provider.rateLimited).length;
-  const providerNetworkIncident = rateLimitedProviders >= 2 || providers.some(provider => provider.circuitOpen);
+  const directProviderIncident = rateLimitedProviders >= 2 || providers.some(provider => provider.circuitOpen);
+  const userTelemetryIncident = userTelemetry.status === 'elevated';
+  const providerNetworkIncident = directProviderIncident || userTelemetryIncident;
+  const allPlaybackProvidersDisabled = !healthy
+    && PROVIDERS.every(provider => policy.disabledProviders.includes(provider.id));
+  const incidentReason = directProviderIncident
+    ? 'rate_limited'
+    : userTelemetryIncident
+      ? 'user-failures'
+      : allPlaybackProvidersDisabled
+        ? 'runtime-policy'
+        : healthy ? null : 'no-approved-route';
 
   const health = {
     service: 'viewmaxxing',
@@ -355,10 +389,16 @@ export const onRequest = async ({ request }: ProviderHealthContext): Promise<Res
     },
     legacyStatus,
     approvedFallback: fallback?.id || null,
+    policy: {
+      version: policy.version,
+      disabledProviders: policy.disabledProviders,
+      updatedAt: policy.updatedAt,
+    },
+    userTelemetry,
     incident: {
       scope: providerNetworkIncident ? 'provider-network' : healthy ? 'none' : 'canary',
-      reason: providerNetworkIncident ? 'rate_limited' : healthy ? null : 'no-approved-route',
-      retryAfterSeconds: providerNetworkIncident ? 20 : null,
+      reason: incidentReason,
+      retryAfterSeconds: directProviderIncident ? 20 : null,
     },
     providers,
     nextRotationInMs: ROTATION_MS - (Date.now() % ROTATION_MS),

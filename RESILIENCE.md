@@ -12,7 +12,9 @@ IP-level rate-limit block could remove every native route at once.
 - The native relay now keeps a short, best-effort edge circuit state in the
   Cloudflare Cache API. Two provider paths showing 403/429 responses open a
   20-second shared cooldown; later requests return a safe circuit response
-  without calling the upstream again. Cache failures are fail-open and leave
+  without calling the upstream again. Each approved native fallback gets at
+  most one bounded probe per cooldown, so two legacy failures cannot hide a
+  healthy MovieBox/Videasy/Zeta route. Cache failures are fail-open and leave
   the existing approved-route checks in charge.
 - The health canary now exercises the same `/api/vidnest` resolver and media
   relay path used by the browser, rather than validating only a separate direct
@@ -32,18 +34,56 @@ IP-level rate-limit block could remove every native route at once.
 | Shared provider edge rate-limits the native resolver | EVERYONE | Two relay paths return 403/429; canary marks `provider-network` | HOT | Open the short edge circuit, show the incident state, and retry after cooldown |
 | One title/provider has a route-specific miss | SOME users | Canary has no approved route but no provider-network incident | REBUILD | Keep the title fail-closed and revalidate another approved route |
 | Health endpoint becomes unavailable | EVERYONE for status visibility | App receives no valid health payload | HOT | Fail open to normal playback logic; do not block browsing or startup |
-| A provider response changes after health is green | SOME users | Native media preflight/player error | REBUILD | Use the approved in-player fallback and retain the unavailable state |
+| A provider response changes after health is green | SOME users | Native media preflight or advancing-playback failure | REBUILD | Use the approved in-player fallback, report the bounded aggregate, and retain the unavailable state |
+| Browser failure reports are abused or become noisy | EVERYONE for monitoring signal | Per-browser daily cap, strict event schema, and short-lived edge rate limit | HOT | Drop malformed/excess events; playback never depends on telemetry |
+| A provider must be retired before a rebuild | EVERYONE for that route | Operator policy read by relay and health check | HOT | Disable only the failing provider in `VIEWMAXXING_RUNTIME`; fail open if the control channel itself is unavailable |
 
-### Remaining safeguard backlog
+### Safeguard closure - 2026-08-26
 
-1. Add anonymous, bounded provider/status failure aggregation and an alert when
-   real browser 403 rates rise. The current canary remains the backstop; it is
-   not user telemetry.
-2. Research a genuinely independent approved native playback origin or egress
-   path. A new label under the same VidNest resolver is not independence.
-3. Keep the full acceptance chain for provider changes: resolver, manifest,
-   first segment, and advancing native playhead. Do not promote an HTTP 200 or
-   metadata-only response to healthy playback.
+- Anonymous browser outcome reporting is now bounded to 20 events per browser
+  per UTC day, accepts only provider/phase/outcome enums, hard-limits request
+  body streaming to 1 KB, stores ten minutes of aggregate counts, and keeps no
+  title, episode, account, device, or raw IP.
+  The health payload exposes an elevated user-failure signal for the monitor;
+  telemetry failure cannot block playback.
+- A runtime provider policy is now read from the dedicated
+  `VIEWMAXXING_RUNTIME` KV namespace through a 15-second fail-open cache. A
+  provider can be disabled within that bounded cache window while it is reviewed, without a new
+  bundle; an expired or unavailable policy returns to the normal approved
+  behavior. The policy is operator-written only, not browser-writable.
+  The production namespace is `499980cb0210476883bcb0b588acadd4`, and the
+  control key is `provider-policy`. To temporarily retire a route, write a
+  short-lived JSON policy with Wrangler and include only an approved provider
+  ID in `disabledProviders`; write an empty list to restore it after the
+  resolver, media, and advancing-playback checks pass.
+- The native player now treats `canplay` as media acceptance and records a
+  success only after the playhead advances past two seconds. This preserves the
+  full resolver -> media -> advancing-playback distinction in live evidence.
+- APKBox route research found `vidlink.pro` and `vidsrc.mov` are embed-player
+  surfaces, not independently proven native media origins; earlier device notes
+  also recorded dead or transport-unsafe mirrors. No new route met the current
+  popup-free, native, English, host-allowlisted acceptance contract, so none
+  was enabled. Adding a second label under `new.vidnest.fun` would not solve the
+  shared-edge failure.
+
+The remaining human gate is long-play and physical Android-TV/VSeeBox behavior;
+software cannot prove that from a desktop canary. The release now detects and
+contains the known all-user failure classes, fails closed when proof is absent,
+and gives the operator a hot route-disable control for future provider changes.
+
+Example operator controls (run from the release repo; never put credentials in
+the JSON):
+
+```text
+npx wrangler kv key put provider-policy '{"version":1,"disabledProviders":["lamda"],"reason":"reviewing upstream failures","updatedAt":"2026-08-26T00:00:00.000Z","expiresAt":1798329600000}' --binding=VIEWMAXXING_RUNTIME --remote
+npx wrangler kv key put provider-policy '{"version":1,"disabledProviders":[],"reason":null,"updatedAt":"2026-08-26T00:00:00.000Z"}' --binding=VIEWMAXXING_RUNTIME --remote
+```
+
+The monitor now checks both the provider canary and the aggregate browser
+failure signal. Those checks are intentionally separate: a canary proves a
+route from the edge, while telemetry catches failures that a rotating title
+or a 15-minute sweep could miss. The aggregate is bounded best-effort signal,
+not an exact analytics ledger; it cannot block or redirect playback.
 
 ## Catalog-first live ranking and sidebar utility - 2026-08-26
 

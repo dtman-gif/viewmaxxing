@@ -8,17 +8,29 @@ interface ProviderStatusBannerProps {
 export const ProviderStatusBanner: React.FC<ProviderStatusBannerProps> = ({ health }) => {
   const isNetworkIncident = health.incident.scope === 'provider-network';
   const hasBackup = Boolean(health.approvedFallback);
-  const isDegraded = isNetworkIncident || (health.status === 'healthy' && health.legacyStatus !== 'healthy' && hasBackup);
+  const isRuntimePolicyIncident = health.incident.reason === 'runtime-policy';
+  const isDegraded = isNetworkIncident || isRuntimePolicyIncident
+    || (health.status === 'healthy' && health.legacyStatus !== 'healthy' && hasBackup);
 
   if (!isDegraded) return null;
 
   const isDown = health.status === 'down';
   const title = isDown
-    ? 'Playback routes are temporarily rate-limited'
+    ? health.incident.reason === 'runtime-policy'
+      ? 'Playback routes are temporarily under review'
+      : health.incident.reason === 'user-failures'
+        ? 'Playback issues are being investigated'
+        : 'Playback routes are temporarily rate-limited'
     : 'Backup playback route active';
   const message = isDown
-    ? 'The catalog is still available. Approved playback will retry automatically when the provider edge cools down.'
-    : 'Some primary routes are recovering. The app is using an approved native fallback where available.';
+    ? health.incident.reason === 'runtime-policy'
+      ? 'The catalog is still available. This provider route is disabled until it passes the native playback checks again.'
+      : health.incident.reason === 'user-failures'
+        ? 'The catalog is still available. Recent native playback failures were detected and approved routes are being rechecked.'
+        : 'The catalog is still available. Approved playback will retry automatically when the provider edge cools down.'
+    : health.incident.reason === 'user-failures'
+      ? 'Some viewers are reporting native playback failures. The app is using an approved fallback where available.'
+      : 'Some primary routes are recovering. The app is using an approved native fallback where available.';
 
   return (
     <div

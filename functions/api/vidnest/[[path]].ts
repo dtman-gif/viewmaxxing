@@ -1,14 +1,17 @@
 import { readEdgeJson, writeEdgeJson } from '../../_shared/edgeCache';
+import { APPROVED_PROVIDER_IDS, isProviderEnabled, readProviderPolicy, type ProviderRuntimeEnv } from '../../_shared/providerPolicy';
 
 type PagesRequestContext = {
   request: Request;
+  env: ProviderRuntimeEnv;
   params: Record<string, string | string[]>;
 };
 
 const UPSTREAM_BASE = 'https://new.vidnest.fun';
-const PROVIDER_IDS = ['lamda', 'prime', 'moviebox', 'videasy', 'zeta'] as const;
+const PROVIDER_IDS = APPROVED_PROVIDER_IDS;
 const PROVIDER_MARKER_TTL_MS = 45_000;
 const GLOBAL_CIRCUIT_TTL_MS = 20_000;
+const CIRCUIT_FALLBACK_PROVIDERS = new Set(['moviebox', 'videasy', 'zeta']);
 const MEDIA_PROXY_HOST = 'megacloud.animanga.fun';
 const ANIME_PROXY_HOST = 'upcloud.animanga.fun';
 const ANIME_MEDIA_HOST = 'cdn.watching.onl';
@@ -52,6 +55,14 @@ async function noteProviderRateLimit(provider: string): Promise<number | null> {
   const until = now + GLOBAL_CIRCUIT_TTL_MS;
   await writeEdgeJson<CircuitState>('provider-circuit', 'global', { until }, GLOBAL_CIRCUIT_TTL_MS);
   return until;
+}
+
+async function allowCircuitFallbackProbe(provider: string): Promise<boolean> {
+  if (!CIRCUIT_FALLBACK_PROVIDERS.has(provider)) return false;
+  const key = `fallback-probe:${provider}`;
+  if (await readEdgeJson<boolean>('provider-circuit', key)) return false;
+  await writeEdgeJson('provider-circuit', key, true, GLOBAL_CIRCUIT_TTL_MS);
+  return true;
 }
 
 function retryAfterSeconds(until: number): number {
@@ -182,7 +193,7 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
   }
 }
 
-export const onRequest = async ({ request, params }: PagesRequestContext): Promise<Response> => {
+export const onRequest = async ({ request, env, params }: PagesRequestContext): Promise<Response> => {
   if (request.method === 'OPTIONS') {
     return new Response(null, {
       status: 204,
@@ -202,7 +213,7 @@ export const onRequest = async ({ request, params }: PagesRequestContext): Promi
   const provider = url.searchParams.get('server')?.toLowerCase() || 'lamda';
   let upstreamPath = '';
 
-  if (!['lamda', 'prime', 'moviebox', 'videasy', 'zeta'].includes(provider)) {
+  if (!['lamda', 'prime', 'moviebox', 'videasy', 'zeta'].includes(provider) && parts[0] !== 'anime') {
     return json({ error: 'This provider is not enabled for popup-free playback.' }, 404);
   }
 
@@ -237,8 +248,19 @@ export const onRequest = async ({ request, params }: PagesRequestContext): Promi
     return json({ error: 'Unsupported direct playback route.' }, 404);
   }
 
+  const policyProvider = parts[0] === 'anime' ? 'hianime' : provider;
+  const policy = await readProviderPolicy(env);
+  if (!isProviderEnabled(policy, policyProvider)) {
+    return json({
+      error: 'This provider is temporarily disabled while its route is reviewed.',
+      code: 'provider_disabled',
+    }, 503, {
+      'x-viewmaxxing-provider-state': 'disabled',
+    });
+  }
+
   const circuitUntil = await readGlobalCircuit();
-  if (circuitUntil) {
+  if (circuitUntil && !(await allowCircuitFallbackProbe(provider))) {
     const retryAfter = retryAfterSeconds(circuitUntil);
     return json({
       error: 'Provider network is cooling down after a rate-limit response.',
@@ -266,7 +288,7 @@ export const onRequest = async ({ request, params }: PagesRequestContext): Promi
     });
 
     if (upstream.status === 403 || upstream.status === 429) {
-      const circuit = await noteProviderRateLimit(provider);
+      const circuit = await noteProviderRateLimit(policyProvider);
       const retryAfter = circuit ? retryAfterSeconds(circuit) : Math.ceil(GLOBAL_CIRCUIT_TTL_MS / 1000);
       return json({
         error: 'Provider access is temporarily rate limited.',
