@@ -1,6 +1,7 @@
 import { readEdgeJson, writeEdgeJson } from '../_shared/edgeCache';
 import { isProviderEnabled, readProviderPolicy, type ProviderRuntimeEnv, type ProviderPolicy } from '../_shared/providerPolicy';
 import { readProviderTelemetry } from '../_shared/providerTelemetry';
+import { VIDNEST_PROVIDER_ROUTES } from '../_shared/vidnestProviderRoutes';
 
 type ProviderHealthContext = {
   request: Request;
@@ -46,11 +47,11 @@ const CANARIES: Canary[] = [
 ];
 
 const PROVIDERS = [
-  { id: 'lamda', route: 'allmovies' },
-  { id: 'prime', route: 'hollymoviehd' },
-  { id: 'moviebox', route: 'moviebox' },
-  { id: 'videasy', route: 'videasy' },
-  { id: 'zeta', route: 'nextgencloudfabric' },
+  { id: 'lamda', route: VIDNEST_PROVIDER_ROUTES.lamda.tv },
+  { id: 'prime', route: VIDNEST_PROVIDER_ROUTES.prime.tv },
+  { id: 'moviebox', route: VIDNEST_PROVIDER_ROUTES.moviebox.tv },
+  { id: 'videasy', route: VIDNEST_PROVIDER_ROUTES.videasy.tv },
+  { id: 'zeta', route: VIDNEST_PROVIDER_ROUTES.zeta.tv },
 ] as const;
 
 function json(body: Record<string, unknown>, status: number, extraHeaders: Record<string, string> = {}): Response {
@@ -87,6 +88,14 @@ function decodeVidNestPayload(body: unknown): any {
   }
 }
 
+function providerStreams(provider: typeof PROVIDERS[number], payload: any): any[] {
+  const streams = Array.isArray(payload?.streams) ? payload.streams : [];
+  const sources = provider.id === 'prime' && Array.isArray(payload?.sources)
+    ? payload.sources
+    : [];
+  return [...streams, ...sources];
+}
+
 function hasApprovedRoute(provider: typeof PROVIDERS[number], payload: any): boolean {
   if (provider.id === 'videasy' || provider.id === 'zeta') {
     if (typeof payload?.url !== 'string') return false;
@@ -108,11 +117,11 @@ function hasApprovedRoute(provider: typeof PROVIDERS[number], payload: any): boo
       quality: stream?.resolution,
       label: stream?.provider,
     }))
-    : (Array.isArray(payload?.streams) ? payload.streams : []).map((stream: any) => ({
+    : providerStreams(provider, payload).map((stream: any) => ({
       language: stream?.language,
       type: stream?.type,
       source: stream?.url || stream?.file,
-      quality: stream?.quality,
+      quality: stream?.quality || stream?.resolution,
       label: stream?.label || stream?.name,
     }));
 
@@ -139,8 +148,9 @@ function hasApprovedRoute(provider: typeof PROVIDERS[number], payload: any): boo
 function approvedRouteDetail(provider: typeof PROVIDERS[number], payload: any): string {
   if (provider.id === 'moviebox') return 'English MP4 route accepted';
   if (provider.id === 'videasy' || provider.id === 'zeta') return 'English-catalog HLS route accepted';
-  if (provider.id === 'prime' && Array.isArray(payload?.streams)
-    && payload.streams.some((stream: any) => String(stream?.language || '').toUpperCase() === 'MAIN' && stream?.type === 'mp4')) {
+  if (provider.id === 'prime'
+    && providerStreams(provider, payload).some((stream: any) =>
+      String(stream?.language || '').toUpperCase() === 'MAIN' && stream?.type === 'mp4')) {
     return 'MAIN MP4 route accepted';
   }
   return 'English route accepted';
@@ -186,6 +196,7 @@ async function isApprovedMediaReachable(
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(relayUrl.toString(), {
+      cache: 'no-store',
       headers: {
         Accept: headers.Accept || (provider.id === 'moviebox' ? 'video/mp4,*/*' : 'application/vnd.apple.mpegurl,*/*'),
         Range: 'bytes=0-1023',

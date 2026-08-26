@@ -244,6 +244,18 @@ function asDirectPlayback(
   };
 }
 
+function providerStreams(payload: any, provider: string): any[] {
+  if (provider === 'moviebox') return [];
+  const streams = Array.isArray(payload?.streams) ? payload.streams : [];
+  // VidNest's current Prime/VidRock handler calls the same records `sources`
+  // instead of `streams`. Preserve the explicit language/type checks below;
+  // this only adapts the response envelope, it does not broaden acceptance.
+  const sources = provider === 'prime' && Array.isArray(payload?.sources)
+    ? payload.sources
+    : [];
+  return [...streams, ...sources];
+}
+
 async function fetchProviderPayload(endpoint: string, provider: string, deadline: number): Promise<any> {
   let lastError: Error | null = null;
 
@@ -469,7 +481,7 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
 
     try {
       const payload = await fetchProviderPayload(endpoint, provider, deadline);
-      const streams = Array.isArray(payload?.streams) ? payload.streams : [];
+      const streams = providerStreams(payload, provider);
 
       if (provider === 'lamda') {
         const english = streams.find((stream: any) =>

@@ -1,5 +1,6 @@
 import { readEdgeJson, writeEdgeJson } from '../../_shared/edgeCache';
 import { APPROVED_PROVIDER_IDS, isProviderEnabled, readProviderPolicy, type ProviderRuntimeEnv } from '../../_shared/providerPolicy';
+import { VIDNEST_PROVIDER_ROUTES } from '../../_shared/vidnestProviderRoutes';
 
 type PagesRequestContext = {
   request: Request;
@@ -143,6 +144,9 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
     if (providerHeaders.Origin) upstreamHeaders.Origin = providerHeaders.Origin;
     if (providerHeaders['User-Agent']) upstreamHeaders['User-Agent'] = providerHeaders['User-Agent'];
     const upstream = await fetch(upstreamUrl, {
+      // Signed media URLs and short-lived provider responses must not be
+      // served from a stale Cloudflare cache entry.
+      cache: 'no-store',
       headers: upstreamHeaders,
     });
     const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
@@ -217,14 +221,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     return json({ error: 'This provider is not enabled for popup-free playback.' }, 404);
   }
 
-  const providerRoutes = {
-    lamda: { movie: 'allmovies', tv: 'allmovies' },
-    prime: { movie: 'hollymoviehd', tv: 'hollymoviehd' },
-    moviebox: { movie: 'moviebox', tv: 'moviebox' },
-    videasy: { movie: 'videasy', tv: 'videasy' },
-    zeta: { movie: 'nextgencloudfabric', tv: 'nextgencloudfabric' },
-  } as const;
-  const route = providerRoutes[provider as keyof typeof providerRoutes];
+  const route = VIDNEST_PROVIDER_ROUTES[provider as keyof typeof VIDNEST_PROVIDER_ROUTES];
 
   if (parts[0] === 'movie' && /^\d+$/.test(parts[1] || '') && parts.length === 2) {
     upstreamPath = `${route.movie}/movie/${parts[1]}`;
@@ -280,6 +277,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     const retry = url.searchParams.get('dt_retry');
     if (retry) upstreamUrl.searchParams.set('dt_retry', retry);
     const upstream = await fetch(upstreamUrl.toString(), {
+      cache: 'no-store',
       headers: {
         Accept: 'application/json',
         Referer: 'https://vidnest.fun/',
