@@ -3,7 +3,7 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
-## Native anime fallback repair - 2026-08-26 (local, unpublished)
+## Native anime fallback repair - 2026-08-26 (live)
 
 - When the Hianime resolver returns an upstream error, the native resolver now
   tries the APKBox-validated GogoAnimeBy/MegaVid path for the same AniList
@@ -24,13 +24,27 @@ checklist, not a promise that third-party providers will remain available.
 - A direct probe of the remaining VidNest alternatives found no additional
   native route that met the contract: Sigma returned a Cloudflare HTML
   challenge, Filxer returned an expired/HTML path, and OPhim's media host no
-  longer resolved. None was enabled. The full local catalog sweep is the
-  remaining verification step for this repair.
+  longer resolved. None was enabled. The combined catalog audit covered the
+  368-title catalog and 11,377 listed episodes at 1,665 resolver -> manifest ->
+  first-segment checkpoints (the full boundary sweep plus four standalone
+  anime-movie checks): 1,633 passed (98.1%). All 366 non-status titles had at
+  least one passing approved route; 349 passed every sampled checkpoint and 17
+  retained episode-specific upstream failures. The two status entries remain
+  explicitly closed: one CAM-only title and one offline title.
 
-Production state is unchanged. These changes are local to the isolated release
-tree and have not been committed, pushed, or deployed. Do not call the live
-site repaired until the final sweep, a fresh production build, and the custom
-domain resolver/media/advancing-playback checks pass.
+Production release: commit `2053b29` was pushed to `main` and deployed to the
+`viewmaxxing` Pages project at `460e2038.viewmaxxing.pages.dev`. The cache-busted
+custom domain served HTTP 200 and the new `index-C7YreCTs.js` bundle. Live
+provider health returned HTTP 200 with user-facing status `healthy`, Videasy as
+the approved fallback, and Zeta also accepted; Lamda and Prime still return
+upstream HTTP 502, while MovieBox is rejected at the production edge.
+
+Live browser checks on the custom domain verified both repaired anime and TV
+paths: Re:ZERO Season 3 Episode 1 reached 11.8 seconds and Teen Titans Season
+1 Episode 1 reached 10.79 seconds, each with `readyState 4`, no media error,
+active playback, and zero iframes. This proves the deployed native route at
+the check time; it does not guarantee third-party provider permanence or
+physical Android-TV playback.
 
 ## VidNest contract sync and playback closure - 2026-08-26
 
