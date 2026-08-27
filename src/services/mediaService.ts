@@ -4,18 +4,14 @@ const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
   's1e1': 'https://ia600407.us.archive.org/24/items/nicktoons-airings-2014-2018/Nicktoons%20Airing%20Supah%20Ninjas%20June%208%2C%202014%20at%20402am%20%28SD%20X2%20Version%29%20%28RECREATION%29.mp4',
 };
 
-// These AniList records are correct title identities, but VidNest's
-// AnimePahe endpoint currently returns its own fetch-error page for them.
-// Their TMDB TV routes were smoke-tested instead, so expose only the verified
-// original-audio fallback until a healthy English-dub route is available.
+// These records still use the verified TMDB route while their AniList/Hianime
+// identity is being reviewed. Titles with a valid AniList identity now use the
+// native Hianime -> MegaVid fallback chain instead of being forced through a
+// separate TV lookup.
 const ANIME_TMDB_FALLBACK_IDS = new Set([
   'overlord-anime',
   'mushoku-tensei-anime',
   'slime-isekai-anime',
-  'dandadan',
-  'bleach-thousand-year-blood-war',
-  'fate-apocrypha',
-  '91-days',
 ]);
 
 export function normalizeSearchText(value: string): string {

@@ -12,13 +12,30 @@ const UPSTREAM_BASE = 'https://new.vidnest.fun';
 const PROVIDER_IDS = APPROVED_PROVIDER_IDS;
 const PROVIDER_MARKER_TTL_MS = 45_000;
 const GLOBAL_CIRCUIT_TTL_MS = 20_000;
-const CIRCUIT_FALLBACK_PROVIDERS = new Set(['moviebox', 'videasy', 'zeta']);
+const CIRCUIT_FALLBACK_PROVIDERS = new Set(['moviebox', 'videasy', 'zeta', 'catflix']);
 const MEDIA_PROXY_HOST = 'megacloud.animanga.fun';
 const ANIME_PROXY_HOST = 'upcloud.animanga.fun';
 const ANIME_MEDIA_HOST = 'cdn.watching.onl';
 const APPROVED_MEDIA_HOSTS = ['i-arch-400.rasta428jem.com'];
 const DIRECT_MEDIA_HOSTS = ['bcdn.hakunaymatata.com'];
 const HLS_MEDIA_HOSTS = ['tiktoks.animanga.fun', 'authenticbrandbuilders.site', 'streamvaultsrc.click'];
+const ANILIST_GRAPHQL_URL = 'https://graphql.anilist.co';
+const MEGAVID_SOURCE_BASE = 'https://megavid.buzz/mal';
+const MEGAVID_SOURCE_HOSTS = new Set(['megavid.buzz', 'cp.megavid.buzz']);
+const GOGO_ANIME_ID_TTL_MS = 24 * 60 * 60 * 1000;
+const GOGO_ANIME_SOURCE_TTL_MS = 5 * 60 * 1000;
+// GogoAnimeBy currently publishes Re:ZERO Season 3 under MAL 54857, while
+// AniList intermittently returns no idMal for the same season. Keep this
+// narrow, source-verified mapping as a repair path; it is not a title search
+// or a general-purpose ID guesser.
+const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
+  '163581': 54857,
+};
+const GOGO_SOURCE_HEADERS = {
+  Accept: '*/*',
+  Referer: 'https://megavid.buzz/',
+  'User-Agent': 'Mozilla/5.0',
+};
 
 function json(body: Record<string, unknown>, status: number, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -29,6 +46,138 @@ function json(body: Record<string, unknown>, status: number, extraHeaders: Recor
       ...extraHeaders,
     },
   });
+}
+
+type GogoAnimePayload = {
+  provider: 'gogoanime';
+  sources: Array<{
+    file: string;
+    type: 'hls';
+    label: string;
+    language: 'English' | 'Japanese';
+    headers: Record<string, string>;
+  }>;
+  tracks: Array<{ file: string; label: string; kind: string }>;
+};
+
+async function fetchJsonValue(url: string, init: RequestInit, timeoutMs: number): Promise<any | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { ...init, cache: 'no-store', signal: controller.signal });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function isApprovedMegavidSource(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:'
+      && MEGAVID_SOURCE_HOSTS.has(url.hostname)
+      && (url.pathname.includes('/hls/') || url.pathname.includes('/vid/'));
+  } catch {
+    return false;
+  }
+}
+
+function isApprovedMegavidTrack(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:'
+      && MEGAVID_SOURCE_HOSTS.has(url.hostname)
+      && url.pathname.startsWith('/sub/');
+  } catch {
+    return false;
+  }
+}
+
+function makeMegacloudProxyUrl(source: string, headers: Record<string, string>): string {
+  const params = new URLSearchParams({
+    url: source,
+    headers: JSON.stringify(headers),
+  });
+  return `https://${MEDIA_PROXY_HOST}/proxy?${params.toString()}`;
+}
+
+async function isMegavidSourcePlayable(source: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch(makeMegacloudProxyUrl(source, GOGO_SOURCE_HEADERS), {
+      cache: 'no-store',
+      headers: { Accept: 'application/vnd.apple.mpegurl,application/x-mpegURL,*/*' },
+      signal: controller.signal,
+    });
+    if (!response.ok) return false;
+    return (await response.text()).trimStart().startsWith('#EXTM3U');
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function resolveGogoAnime(anilistId: string, episode: string, audio: 'dub' | 'sub'): Promise<GogoAnimePayload | null> {
+  const sourceKey = `${anilistId}:${episode}:${audio}`;
+  const cachedSource = await readEdgeJson<GogoAnimePayload>('gogo-anime', sourceKey);
+  if (cachedSource?.provider === 'gogoanime' && cachedSource.sources?.[0]?.file) return cachedSource;
+
+  let malId = GOGO_MAL_ID_OVERRIDES[anilistId]
+    ?? await readEdgeJson<number>('gogo-anime', `mal:${anilistId}`);
+  if (typeof malId !== 'number' || !Number.isInteger(malId) || malId <= 0) {
+    const anilist = await fetchJsonValue(ANILIST_GRAPHQL_URL, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        query: 'query($id:Int!){Media(id:$id,type:ANIME){idMal}}',
+        variables: { id: Number(anilistId) },
+      }),
+    }, 8000);
+    const resolvedMalId = Number(anilist?.data?.Media?.idMal);
+    if (!Number.isInteger(resolvedMalId) || resolvedMalId <= 0) return null;
+    malId = resolvedMalId;
+    await writeEdgeJson('gogo-anime', `mal:${anilistId}`, malId, GOGO_ANIME_ID_TTL_MS);
+  }
+  if (typeof malId !== 'number' || !Number.isInteger(malId) || malId <= 0) return null;
+
+  const sourcePayload = await fetchJsonValue(
+    `${MEGAVID_SOURCE_BASE}/${malId}/${episode}/${audio}/source`,
+    { headers: { Accept: 'application/json', Referer: 'https://megavid.buzz/', 'User-Agent': 'Mozilla/5.0' } },
+    9000,
+  );
+  if (sourcePayload?.status !== 'ok'
+    || !isApprovedMegavidSource(sourcePayload.source)
+    || !(await isMegavidSourcePlayable(sourcePayload.source))) return null;
+
+  const tracks = Array.isArray(sourcePayload.tracks)
+    ? sourcePayload.tracks
+      .filter((track: any) => isApprovedMegavidTrack(track?.file))
+      .map((track: any) => ({
+        file: makeMegacloudProxyUrl(track.file, GOGO_SOURCE_HEADERS),
+        label: typeof track.label === 'string' ? track.label : 'English',
+        kind: typeof track.kind === 'string' ? track.kind : 'subtitles',
+      }))
+    : [];
+  const payload: GogoAnimePayload = {
+    provider: 'gogoanime',
+    sources: [{
+      file: sourcePayload.source,
+      type: 'hls',
+      label: audio === 'dub' ? 'MegaVid · English Dub' : 'MegaVid · Japanese / Subtitles',
+      language: audio === 'dub' ? 'English' : 'Japanese',
+      headers: GOGO_SOURCE_HEADERS,
+    }],
+    tracks,
+  };
+  await writeEdgeJson('gogo-anime', sourceKey, payload, GOGO_ANIME_SOURCE_TTL_MS);
+  return payload;
 }
 
 type CircuitState = { until: number };
@@ -212,12 +361,13 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
 
   const url = new URL(request.url);
   const parts = routeParts(params.path);
+  const isAnimeRoute = parts[0] === 'anime';
   if (parts[0] === 'stream' && parts.length === 1) return relayStream(request, url);
 
   const provider = url.searchParams.get('server')?.toLowerCase() || 'lamda';
   let upstreamPath = '';
 
-  if (!['lamda', 'prime', 'moviebox', 'videasy', 'zeta'].includes(provider) && parts[0] !== 'anime') {
+  if (!['lamda', 'prime', 'moviebox', 'videasy', 'zeta', 'catflix'].includes(provider) && parts[0] !== 'anime') {
     return json({ error: 'This provider is not enabled for popup-free playback.' }, 404);
   }
 
@@ -245,7 +395,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     return json({ error: 'Unsupported direct playback route.' }, 404);
   }
 
-  const policyProvider = parts[0] === 'anime' ? 'hianime' : provider;
+  const policyProvider = isAnimeRoute ? 'hianime' : provider;
   const policy = await readProviderPolicy(env);
   if (!isProviderEnabled(policy, policyProvider)) {
     return json({
@@ -258,6 +408,12 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
 
   const circuitUntil = await readGlobalCircuit();
   if (circuitUntil && !(await allowCircuitFallbackProbe(provider))) {
+    if (isAnimeRoute) {
+      const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub');
+      if (fallback) {
+        return json(fallback, 200, { 'x-viewmaxxing-anime-fallback': 'gogoanime' });
+      }
+    }
     const retryAfter = retryAfterSeconds(circuitUntil);
     return json({
       error: 'Provider network is cooling down after a rate-limit response.',
@@ -284,6 +440,13 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
       },
       signal: controller.signal,
     });
+
+    if (isAnimeRoute && upstream.status >= 400) {
+      const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub');
+      if (fallback) {
+        return json(fallback, 200, { 'x-viewmaxxing-anime-fallback': 'gogoanime' });
+      }
+    }
 
     if (upstream.status === 403 || upstream.status === 429) {
       const circuit = await noteProviderRateLimit(policyProvider);

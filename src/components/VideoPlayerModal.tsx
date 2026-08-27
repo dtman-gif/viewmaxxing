@@ -271,10 +271,19 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
   const markActiveServerFailed = () => {
     if (!activeServer) return;
+    const nextServer = availableServers.find(server =>
+      server.id !== activeServer.id && !failedServerIds.includes(server.id)
+    );
     setFailedServerIds(previous => previous.includes(activeServer.id)
       ? previous
       : [...previous, activeServer.id]
     );
+    if (nextServer) {
+      setActiveServer(nextServer);
+      setIsLoading(true);
+      setHasTimeout(false);
+      return;
+    }
     setIsLoading(true);
     setHasTimeout(true);
   };

@@ -25,12 +25,22 @@ const DIRECT_RESOLVER_BASE = '/api/vidnest';
 // bearing VidNest page in an iframe.
 const VIDNEST_ALPHABET = 'RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/=';
 
-const SUPPORTED_DIRECT_PROVIDERS = new Set(['lamda', 'prime', 'moviebox', 'videasy', 'zeta']);
+const SUPPORTED_DIRECT_PROVIDERS = new Set(['lamda', 'prime', 'moviebox', 'videasy', 'zeta', 'catflix']);
 const MOVIEBOX_MEDIA_HOST = 'bcdn.hakunaymatata.com';
+const PROVIDER_PROXY_HOST = 'megacloud.animanga.fun';
 const ALTERNATE_HLS_MEDIA_HOSTS = {
   videasy: 'tiktoks.animanga.fun',
-  zeta: 'authenticbrandbuilders.site',
 } as const;
+const ANIME_PROVIDER_HEADERS: Record<string, string> = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:137.0) Gecko/20100101 Firefox/137.0',
+  Accept: '*/*',
+  'Accept-Language': 'en-US,en;q=0.5',
+  'Sec-Fetch-Dest': 'empty',
+  'Sec-Fetch-Mode': 'cors',
+  'Sec-Fetch-Site': 'cross-site',
+  Origin: 'https://megaplay.buzz',
+  Referer: 'https://megaplay.buzz/',
+};
 const MOVIEBOX_REQUEST_HEADERS = {
   // This CDN serves byte ranges to media-client requests but rejects browser
   // UA strings. Keep the request native and range-friendly; the URL remains
@@ -73,7 +83,7 @@ function providerErrorReason(error: ProviderRequestError): BrowserTelemetryReaso
 }
 
 function reportMediaFailure(provider: string): void {
-  if (!SUPPORTED_DIRECT_PROVIDERS.has(provider) && provider !== 'hianime') return;
+  if (!SUPPORTED_DIRECT_PROVIDERS.has(provider) && provider !== 'hianime' && provider !== 'gogoanime') return;
   reportProviderTelemetry({
     provider: provider as BrowserTelemetryProvider,
     phase: 'media',
@@ -183,6 +193,22 @@ function getMediaProxyUrl(url: string, headers: Record<string, string> = {}): st
   return `${DIRECT_RESOLVER_BASE}/stream?${params.toString()}`;
 }
 
+function getProviderProxyUrl(url: string, headers: Record<string, string> = {}): string | null {
+  try {
+    const source = new URL(url);
+    // Provider responses may rotate their CDN host. The source still must be
+    // HTTPS and remote before it is handed to the provider's HLS wrapper.
+    if (source.protocol !== 'https:' || /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(source.hostname)) return null;
+    const params = new URLSearchParams({
+      url: source.toString(),
+      headers: JSON.stringify(headers),
+    });
+    return `https://${PROVIDER_PROXY_HOST}/proxy?${params.toString()}`;
+  } catch {
+    return null;
+  }
+}
+
 async function probeDirectPlayback(playback: DirectPlayback): Promise<boolean> {
   const controller = new AbortController();
   const timeout = globalThis.setTimeout(() => controller.abort(), 4000);
@@ -213,7 +239,7 @@ function asDirectPlayback(
   stream: any,
   language: DirectPlayback['language'],
   subtitles?: DirectSubtitle[],
-  options: { proxy?: boolean; allowedHost?: string } = {},
+  options: { proxy?: boolean; allowedHost?: string; providerProxy?: boolean } = {},
 ): DirectPlayback | null {
   const sourceUrl = stream?.url || stream?.file;
   if (!sourceUrl) return null;
@@ -230,9 +256,16 @@ function asDirectPlayback(
     .join(' ');
   if (LOW_QUALITY_MARKERS.test(qualityText)) return null;
   const type = stream.type === 'mp4' ? 'mp4' : 'hls';
+  const sourceHeaders = stream.headers
+    && typeof stream.headers === 'object'
+    && Object.keys(stream.headers).length > 0
+    ? stream.headers
+    : {};
+  const relaySource = options.providerProxy ? getProviderProxyUrl(sourceUrl, sourceHeaders) : sourceUrl;
+  if (!relaySource) return null;
   const url = type === 'mp4' && !options.proxy
     ? sourceUrl
-    : getMediaProxyUrl(sourceUrl, stream.headers || {});
+    : getMediaProxyUrl(relaySource, sourceHeaders);
 
   return {
     url,
@@ -443,12 +476,33 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
           language: 'en',
         }))
       : [];
-    const playback = asDirectPlayback(source, route.audio === 'dub' ? 'English' : 'Japanese', subtitles);
+    // Hianime rotates its CDN host (currently cdn.kryntal.top). Use the
+    // provider's popup-free proxy before our same-origin relay so a CDN host
+    // rotation cannot turn into a 403 or an open arbitrary relay target.
+    const sourceWithHeaders = source.headers
+      && typeof source.headers === 'object'
+      && Object.keys(source.headers).length > 0
+      ? source
+      : { ...source, headers: ANIME_PROVIDER_HEADERS };
+    const playback = asDirectPlayback(
+      sourceWithHeaders,
+      route.audio === 'dub' ? 'English' : 'Japanese',
+      subtitles,
+      { providerProxy: true },
+    );
     if (!playback) {
       reportMediaFailure('hianime');
       return null;
     }
-    return { ...playback, provider: 'hianime' };
+    const sourceProvider = payload?.provider === 'gogoanime' ? 'gogoanime' : 'hianime';
+    // Resolve-time success is not media success. Reject a stale or dead
+    // fallback source before mounting Hls.js so the modal can advance to the
+    // next verified audio route automatically.
+    if (!(await probeDirectPlayback(playback))) {
+      reportMediaFailure(sourceProvider);
+      return null;
+    }
+    return { ...playback, provider: sourceProvider };
   }
 
   if (!SUPPORTED_DIRECT_PROVIDERS.has(route.provider)) return null;
@@ -460,14 +514,16 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
   // provider-labelled English-original MAIN stream, or an allow-listed HLS
   // source for this already-English catalog. It never guesses at Sub.
   const preferredProviders = route.provider === 'prime'
-    ? ['prime', 'lamda', 'videasy', 'zeta', 'moviebox']
+    ? ['prime', 'videasy', 'zeta', 'catflix', 'lamda', 'moviebox']
     : route.provider === 'moviebox'
-      ? ['moviebox', 'videasy', 'zeta', 'lamda', 'prime']
+      ? ['moviebox', 'videasy', 'zeta', 'catflix', 'prime', 'lamda']
       : route.provider === 'videasy'
-        ? ['videasy', 'zeta', 'moviebox', 'lamda', 'prime']
+        ? ['videasy', 'zeta', 'catflix', 'prime', 'moviebox', 'lamda']
       : route.provider === 'zeta'
-        ? ['zeta', 'videasy', 'moviebox', 'lamda', 'prime']
-        : ['lamda', 'prime', 'videasy', 'zeta', 'moviebox'];
+        ? ['zeta', 'videasy', 'catflix', 'prime', 'moviebox', 'lamda']
+      : route.provider === 'catflix'
+        ? ['catflix', 'videasy', 'zeta', 'prime', 'moviebox', 'lamda']
+        : ['videasy', 'zeta', 'catflix', 'prime', 'moviebox', 'lamda'];
   const healthyProviders = preferredProviders.filter(provider => !isProviderCoolingDown(provider));
   const providerOrder = rankProviders(healthyProviders.length > 0 ? healthyProviders : preferredProviders);
   const deadline = Date.now() + 15_000;
@@ -506,7 +562,9 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
           String(stream?.language || '').toLowerCase() === 'english'
           && stream?.url
         );
-        const englishPlayback = asDirectPlayback(english, 'English');
+        const englishPlayback = asDirectPlayback(english, 'English', undefined, {
+          providerProxy: english && String(english.type || '').toLowerCase() !== 'mp4',
+        });
           if (englishPlayback && await probeDirectPlayback(englishPlayback)) {
             recordProviderOutcome(provider, true);
             return { ...englishPlayback, provider };
@@ -548,19 +606,30 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
         }
       }
 
-      if (provider === 'videasy' || provider === 'zeta') {
-        const sourceUrl = payload?.url;
-        const allowedHost = ALTERNATE_HLS_MEDIA_HOSTS[provider];
-        const playback = asDirectPlayback({
-          url: sourceUrl,
-          type: 'hls',
-          quality: payload?.label,
-          label: 'English original catalog fallback',
-          headers: payload?.headers || {},
-        }, 'English original', undefined, { proxy: true, allowedHost });
-        if (playback && await probeDirectPlayback(playback)) {
-          recordProviderOutcome(provider, true);
-          return { ...playback, provider };
+      if (provider === 'videasy' || provider === 'zeta' || provider === 'catflix') {
+        const sourceUrls = [
+          payload?.url,
+          ...(Array.isArray(payload?.all_urls) ? payload.all_urls : []),
+        ].filter((sourceUrl, index, values): sourceUrl is string =>
+          typeof sourceUrl === 'string' && values.indexOf(sourceUrl) === index,
+        );
+        for (const sourceUrl of sourceUrls) {
+          const allowedHost = provider === 'videasy' ? ALTERNATE_HLS_MEDIA_HOSTS.videasy : undefined;
+          const playback = asDirectPlayback({
+            url: sourceUrl,
+            type: 'hls',
+            quality: payload?.label,
+            label: 'English original catalog fallback',
+            headers: payload?.headers || {},
+          }, 'English original', undefined, {
+            proxy: true,
+            allowedHost,
+            providerProxy: provider !== 'videasy',
+          });
+          if (playback && await probeDirectPlayback(playback)) {
+            recordProviderOutcome(provider, true);
+            return { ...playback, provider };
+          }
         }
       }
 

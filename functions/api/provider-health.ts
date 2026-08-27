@@ -25,9 +25,9 @@ const HEALTH_CACHE_TTL_MS = 15_000;
 const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const VIDNEST_ALPHABET = 'RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/=';
 const MOVIEBOX_MEDIA_HOST = 'bcdn.hakunaymatata.com';
+const PROVIDER_PROXY_HOST = 'megacloud.animanga.fun';
 const HLS_MEDIA_HOSTS = {
   videasy: 'tiktoks.animanga.fun',
-  zeta: 'authenticbrandbuilders.site',
 } as const;
 const MOVIEBOX_REQUEST_HEADERS = {
   'User-Agent': 'Lavf/60.3.100',
@@ -52,6 +52,7 @@ const PROVIDERS = [
   { id: 'moviebox', route: VIDNEST_PROVIDER_ROUTES.moviebox.tv },
   { id: 'videasy', route: VIDNEST_PROVIDER_ROUTES.videasy.tv },
   { id: 'zeta', route: VIDNEST_PROVIDER_ROUTES.zeta.tv },
+  { id: 'catflix', route: VIDNEST_PROVIDER_ROUTES.catflix.tv },
 ] as const;
 
 function json(body: Record<string, unknown>, status: number, extraHeaders: Record<string, string> = {}): Response {
@@ -96,17 +97,27 @@ function providerStreams(provider: typeof PROVIDERS[number], payload: any): any[
   return [...streams, ...sources];
 }
 
+function hlsSources(payload: any): string[] {
+  return [
+    payload?.url,
+    ...(Array.isArray(payload?.all_urls) ? payload.all_urls : []),
+  ].filter((source, index, values): source is string =>
+    typeof source === 'string' && values.indexOf(source) === index,
+  );
+}
+
 function hasApprovedRoute(provider: typeof PROVIDERS[number], payload: any): boolean {
-  if (provider.id === 'videasy' || provider.id === 'zeta') {
-    if (typeof payload?.url !== 'string') return false;
-    try {
-      const sourceUrl = new URL(payload.url);
-      return sourceUrl.protocol === 'https:'
-        && sourceUrl.hostname === HLS_MEDIA_HOSTS[provider.id]
-        && sourceUrl.pathname.endsWith('.m3u8');
-    } catch {
-      return false;
-    }
+  if (provider.id === 'videasy' || provider.id === 'zeta' || provider.id === 'catflix') {
+    return hlsSources(payload).some(source => {
+      try {
+        const sourceUrl = new URL(source);
+        return sourceUrl.protocol === 'https:'
+          && sourceUrl.pathname.endsWith('.m3u8')
+          && (provider.id !== 'videasy' || sourceUrl.hostname === HLS_MEDIA_HOSTS.videasy);
+      } catch {
+        return false;
+      }
+    });
   }
 
   const streams = provider.id === 'moviebox'
@@ -147,7 +158,7 @@ function hasApprovedRoute(provider: typeof PROVIDERS[number], payload: any): boo
 
 function approvedRouteDetail(provider: typeof PROVIDERS[number], payload: any): string {
   if (provider.id === 'moviebox') return 'English MP4 route accepted';
-  if (provider.id === 'videasy' || provider.id === 'zeta') return 'English-catalog HLS route accepted';
+  if (provider.id === 'videasy' || provider.id === 'zeta' || provider.id === 'catflix') return 'English-catalog HLS route accepted';
   if (provider.id === 'prime'
     && providerStreams(provider, payload).some((stream: any) =>
       String(stream?.language || '').toUpperCase() === 'MAIN' && stream?.type === 'mp4')) {
@@ -162,7 +173,7 @@ async function isApprovedMediaReachable(
   timeoutMs: number,
   origin: string,
 ): Promise<boolean> {
-  let source: string | null = null;
+  let sources: string[] = [];
   let headers: Record<string, string> = {};
 
   if (provider.id === 'moviebox') {
@@ -171,10 +182,10 @@ async function isApprovedMediaReachable(
       && String(candidate?.type || '').toLowerCase() === 'mp4'
       && candidate?.link,
     );
-    source = stream?.link || null;
+    sources = stream?.link ? [stream.link] : [];
     headers = MOVIEBOX_REQUEST_HEADERS;
-  } else if (provider.id === 'videasy' || provider.id === 'zeta') {
-    source = typeof payload?.url === 'string' ? payload.url : null;
+  } else if (provider.id === 'videasy' || provider.id === 'zeta' || provider.id === 'catflix') {
+    sources = hlsSources(payload);
     headers = payload?.headers && typeof payload.headers === 'object'
       ? Object.fromEntries(Object.entries(payload.headers).filter(([key, value]) =>
         ['Accept', 'Origin', 'Referer', 'User-Agent'].includes(key)
@@ -188,34 +199,52 @@ async function isApprovedMediaReachable(
     return true;
   }
 
-  if (!source) return false;
-  const relayUrl = new URL('/api/vidnest/stream', origin);
-  relayUrl.searchParams.set('source', source);
-  relayUrl.searchParams.set('headers', JSON.stringify(headers));
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(relayUrl.toString(), {
-      cache: 'no-store',
-      headers: {
-        Accept: headers.Accept || (provider.id === 'moviebox' ? 'video/mp4,*/*' : 'application/vnd.apple.mpegurl,*/*'),
-        Range: 'bytes=0-1023',
-        ...(headers.Origin ? { Origin: headers.Origin } : {}),
-        ...(headers.Referer ? { Referer: headers.Referer } : {}),
-        ...(headers['User-Agent'] ? { 'User-Agent': headers['User-Agent'] } : {}),
-      },
-      signal: controller.signal,
-    });
-    if (!response.ok) return false;
-    if (provider.id === 'videasy' || provider.id === 'zeta') {
-      return (await response.text()).trimStart().startsWith('#EXTM3U');
+  if (sources.length === 0) return false;
+  for (const source of sources) {
+    let relaySource = source;
+    if (provider.id !== 'moviebox' && provider.id !== 'videasy') {
+      try {
+        const sourceUrl = new URL(source);
+        const proxyParams = new URLSearchParams({
+          url: sourceUrl.toString(),
+          headers: JSON.stringify(headers),
+        });
+        relaySource = `https://${PROVIDER_PROXY_HOST}/proxy?${proxyParams.toString()}`;
+      } catch {
+        continue;
+      }
     }
-    return response.status === 200 || response.status === 206;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timeout);
+
+    const relayUrl = new URL('/api/vidnest/stream', origin);
+    relayUrl.searchParams.set('source', relaySource);
+    relayUrl.searchParams.set('headers', JSON.stringify(headers));
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(relayUrl.toString(), {
+        cache: 'no-store',
+        headers: {
+          Accept: headers.Accept || (provider.id === 'moviebox' ? 'video/mp4,*/*' : 'application/vnd.apple.mpegurl,*/*'),
+          Range: 'bytes=0-1023',
+          ...(headers.Origin ? { Origin: headers.Origin } : {}),
+          ...(headers.Referer ? { Referer: headers.Referer } : {}),
+          ...(headers['User-Agent'] ? { 'User-Agent': headers['User-Agent'] } : {}),
+        },
+        signal: controller.signal,
+      });
+      if (!response.ok) continue;
+      if (provider.id === 'videasy' || provider.id === 'zeta' || provider.id === 'catflix') {
+        if ((await response.text()).trimStart().startsWith('#EXTM3U')) return true;
+      } else if (response.status === 200 || response.status === 206) {
+        return true;
+      }
+    } catch {
+      // Try the next rotated source while the deadline allows it.
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+  return false;
 }
 
 function safeDetail(body: unknown, status: number): string {
@@ -367,7 +396,7 @@ export const onRequest = async ({ request, env }: ProviderHealthContext): Promis
     ? 'healthy'
     : legacyProviders.some(provider => provider.ok) ? 'degraded' : 'down';
   const fallback = providers.find(provider =>
-    (provider.id === 'moviebox' || provider.id === 'videasy' || provider.id === 'zeta') && provider.ok,
+    (provider.id === 'moviebox' || provider.id === 'videasy' || provider.id === 'zeta' || provider.id === 'catflix') && provider.ok,
   );
   // Health is about whether the app still has an approved native route. Keep
   // the legacy Lamda/Prime state visible so upstream repair is still obvious,

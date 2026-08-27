@@ -1,6 +1,6 @@
 import { readEdgeJson, writeEdgeJson } from './edgeCache';
 
-export const TELEMETRY_PROVIDER_IDS = ['lamda', 'prime', 'moviebox', 'videasy', 'zeta', 'hianime'] as const;
+export const TELEMETRY_PROVIDER_IDS = ['lamda', 'prime', 'moviebox', 'videasy', 'zeta', 'catflix', 'hianime', 'gogoanime'] as const;
 export type TelemetryProviderId = typeof TELEMETRY_PROVIDER_IDS[number];
 export type TelemetryPhase = 'resolve' | 'media' | 'playback';
 export type TelemetryOutcome = 'success' | 'failure';

@@ -3,6 +3,35 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Native anime fallback repair - 2026-08-26 (local, unpublished)
+
+- When the Hianime resolver returns an upstream error, the native resolver now
+  tries the APKBox-validated GogoAnimeBy/MegaVid path for the same AniList
+  identity and episode. The response stays native HLS; it never opens the
+  GogoAnimeBy page or an iframe. A narrow Re:ZERO Season 3 AniList-to-MAL
+  mapping covers the case where AniList returns no `idMal` even though the
+  source is present.
+- MegaVid sources are accepted only over HTTPS from `megavid.buzz` or
+  `cp.megavid.buzz` and only on `/hls/` or `/vid/` paths. Subtitle tracks are
+  separately limited to the provider's `/sub/` path and are wrapped through
+  the existing media proxy. The resolver preflights the proxy manifest before
+  caching a source; the browser preflights again before mounting Hls.js.
+- The player now automatically advances to the next verified audio route when
+  a resolved route is stale, preserving the requested language labels and the
+  fail-closed behavior. A local Re:ZERO Season 3 browser check used no iframe,
+  reached `readyState 4`, and advanced past ten seconds after the stale first
+  route was rejected.
+- A direct probe of the remaining VidNest alternatives found no additional
+  native route that met the contract: Sigma returned a Cloudflare HTML
+  challenge, Filxer returned an expired/HTML path, and OPhim's media host no
+  longer resolved. None was enabled. The full local catalog sweep is the
+  remaining verification step for this repair.
+
+Production state is unchanged. These changes are local to the isolated release
+tree and have not been committed, pushed, or deployed. Do not call the live
+site repaired until the final sweep, a fresh production build, and the custom
+domain resolver/media/advancing-playback checks pass.
+
 ## VidNest contract sync and playback closure - 2026-08-26
 
 - The current VidNest front end was rechecked against its live provider map.
