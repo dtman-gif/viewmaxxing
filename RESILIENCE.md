@@ -3,9 +3,9 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
-## Resolver egress recovery and English anime guard - 2026-08-27 (pre-publish)
+## Resolver egress recovery and English anime guard - 2026-08-27 (live)
 
-- The client now recognizes the encrypted 403/IP-rate-limit response from the
+- The client recognizes the encrypted 403/IP-rate-limit response from the
   same-origin Pages resolver and makes one bounded browser-side fallback to the
   first-party `new.vidnest.fun` route. A short in-page cooldown prevents a
   blocked Pages egress from being retried for every title.
@@ -19,9 +19,23 @@ checklist, not a promise that third-party providers will remain available.
 - The media relay rewrites only the known legacy anime CDN path to the current
   allow-listed alias and preserves content-disposition for identity checks.
 
-Local verification: `npm run build` passed after the changes. This checkpoint
-is not deployed; the commit, Pages deployment, cache-busted custom-domain
-bundle, resolver routes, and real browser playback remain release gates.
+Release state: commit `8a953bf` is pushed to `main`. The first upload from the
+named release worktree was preview deployment `7648a493`; the explicit
+production deployment to the `main` Pages branch is `83381135`. Both the
+deployment URL and `https://view.maxxtopia.com/` serve bundle
+`index-DJgG6lPi.js` after cache-busting.
+
+Live checks passed: the provider-health endpoint remains an honest HTTP 503
+with `provider-network/rate_limited` and six blocked canaries, while a normal
+browser fetched the direct first-party Hianime resolver at HTTP 200 after the
+same-origin route returned `provider_circuit_open`. Naruto: Shippuden Season 17
+Episode 1 (the catalog's overall Episode 362) rendered the English Dub with
+zero iframes, `readyState 4`, no media error, and an advancing playhead from
+about 10.9 to 16.9 seconds. Snowfall Season 1 Episode 1 passed the same native
+browser proof, advancing from about 10.3 to 16.3 seconds. The unsupported
+MegaPlay Naruto Episode 362 route returns HTTP 404, so the reported wrong-title
+source cannot be selected. This proves the deployed route at check time; it
+does not guarantee third-party provider permanence or physical-device playback.
 
 ## Native anime fallback repair - 2026-08-26 (live)
 
