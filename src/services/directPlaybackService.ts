@@ -19,6 +19,15 @@ export interface DirectSubtitle {
 }
 
 const DIRECT_RESOLVER_BASE = '/api/vidnest';
+const DIRECT_PROVIDER_BASE = 'https://new.vidnest.fun';
+const DIRECT_PROVIDER_ROUTES: Record<string, string> = {
+  lamda: 'allmovies',
+  prime: 'vidrock',
+  moviebox: 'moviebox',
+  videasy: 'videasy',
+  zeta: 'nextgencloudfabric',
+  catflix: 'buzz',
+};
 
 // VidNest's API response is a custom-base64 JSON envelope. Keeping the
 // decoder here lets the app consume the media URL without loading the ad
@@ -52,8 +61,10 @@ const TRANSIENT_PROVIDER_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504])
 const NON_RETRYABLE_PROVIDER_CODES = new Set(['provider_rate_limited', 'provider_circuit_open', 'provider_disabled']);
 const PROVIDER_REQUEST_TIMEOUT_MS = 6500;
 const PROVIDER_MAX_ATTEMPTS = 2;
+const RESOLVER_EGRESS_COOLDOWN_FALLBACK_MS = 10 * 60 * 1000;
 const PROVIDER_COOLDOWN_MS = 45_000;
 const providerCooldowns = new Map<string, number>();
+let resolverEgressBlockedUntil = 0;
 const PROVIDER_STATS_KEY = 'vm_direct_provider_stats_v1';
 const PROVIDER_STATS_CAP = 24;
 
@@ -209,6 +220,104 @@ function getProviderProxyUrl(url: string, headers: Record<string, string> = {}):
   }
 }
 
+function getProviderErrorDetail(payload: unknown): string {
+  try {
+    const decoded = decryptVidNestPayload(payload);
+    return typeof decoded?.error === 'string' ? decoded.error.slice(0, 180) : '';
+  } catch {
+    return '';
+  }
+}
+
+function isResolverRateLimitBlock(status: number, detail: string, code = ''): boolean {
+  return (status === 403 || status === 503)
+    && (code === 'provider_rate_limited' || code === 'provider_circuit_open'
+      || /ip blocked|rate.?limit|excessive|cooling down/i.test(detail));
+}
+
+function providerRetryDelay(detail: string): number {
+  const minutes = Number(/(\d+)\s*m/i.exec(detail)?.[1] || 0);
+  const seconds = Number(/(\d+)\s*s/i.exec(detail)?.[1] || 0);
+  const parsed = (minutes * 60 + seconds) * 1000;
+  return parsed > 0 ? parsed : RESOLVER_EGRESS_COOLDOWN_FALLBACK_MS;
+}
+
+function rememberResolverEgressBlock(detail: string): void {
+  resolverEgressBlockedUntil = Math.max(
+    resolverEgressBlockedUntil,
+    Date.now() + Math.max(60_000, providerRetryDelay(detail)),
+  );
+}
+
+function isResolverEgressBlocked(): boolean {
+  if (resolverEgressBlockedUntil <= Date.now()) {
+    resolverEgressBlockedUntil = 0;
+    return false;
+  }
+  return true;
+}
+
+type DirectProviderResult =
+  | { ok: true; payload: any }
+  | { ok: false; status: number | null; detail: string };
+
+async function fetchDirectProviderPayload(
+  path: string,
+  provider: string,
+  deadline: number,
+): Promise<DirectProviderResult> {
+  const remainingMs = deadline - Date.now();
+  if (remainingMs <= 0) {
+    return { ok: false, status: null, detail: `Provider ${provider} direct request timed out.` };
+  }
+
+  const controller = new AbortController();
+  const timeout = globalThis.setTimeout(
+    () => controller.abort(),
+    Math.min(PROVIDER_REQUEST_TIMEOUT_MS, remainingMs),
+  );
+  try {
+    const directUrl = new URL(`${DIRECT_PROVIDER_BASE}/${path}`);
+    directUrl.searchParams.set('dt_retry', String(Date.now()));
+    const response = await fetch(directUrl.toString(), {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    const rawBody = await response.text();
+    let body: any = null;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      body = null;
+    }
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        detail: getProviderErrorDetail(body) || `HTTP ${response.status}`,
+      };
+    }
+
+    try {
+      return { ok: true, payload: decryptVidNestPayload(body) };
+    } catch {
+      return { ok: false, status: response.status, detail: 'Provider response could not be decoded.' };
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      status: null,
+      detail: error instanceof Error && error.name === 'AbortError'
+        ? `Provider ${provider} direct request timed out.`
+        : `Provider ${provider} direct request was unavailable.`,
+    };
+  } finally {
+    globalThis.clearTimeout(timeout);
+  }
+}
+
 async function probeDirectPlayback(playback: DirectPlayback): Promise<boolean> {
   const controller = new AbortController();
   const timeout = globalThis.setTimeout(() => controller.abort(), 4000);
@@ -289,7 +398,22 @@ function providerStreams(payload: any, provider: string): any[] {
   return [...streams, ...sources];
 }
 
-async function fetchProviderPayload(endpoint: string, provider: string, deadline: number): Promise<any> {
+async function fetchProviderPayload(
+  endpoint: string,
+  provider: string,
+  deadline: number,
+  directPath?: string,
+): Promise<any> {
+  if (directPath && isResolverEgressBlocked()) {
+    const direct = await fetchDirectProviderPayload(directPath, provider, deadline);
+    if (direct.ok) return direct.payload;
+    throw new ProviderRequestError(
+      `Direct provider request failed (${direct.status ?? 'network'}). ${direct.detail}`,
+      direct.status,
+      direct.status === null || TRANSIENT_PROVIDER_STATUSES.has(direct.status),
+    );
+  }
+
   let lastError: Error | null = null;
 
   for (let attempt = 0; attempt < PROVIDER_MAX_ATTEMPTS; attempt += 1) {
@@ -316,8 +440,16 @@ async function fetchProviderPayload(endpoint: string, provider: string, deadline
 
       if (response.ok) return decryptVidNestPayload(body);
 
-      const detail = typeof body?.error === 'string' ? ` ${body.error}` : '';
       const code = typeof body?.code === 'string' ? body.code : '';
+      const decodedDetail = getProviderErrorDetail(body);
+      const plainDetail = typeof body?.error === 'string' ? body.error : '';
+      const detailText = decodedDetail || plainDetail;
+      if (directPath && isResolverRateLimitBlock(response.status, detailText, code)) {
+        rememberResolverEgressBlock(detailText);
+        const direct = await fetchDirectProviderPayload(directPath, provider, deadline);
+        if (direct.ok) return direct.payload;
+      }
+      const detail = detailText ? ` ${detailText}` : '';
       const requestError = new ProviderRequestError(
         `Provider request failed (${response.status}).${detail}`,
         response.status,
@@ -429,7 +561,7 @@ function parseVidNestRoute(embedUrl: string): {
     };
   }
 
-  const animeMatch = url.pathname.match(/^\/animepahe\/(\d+)\/(\d+)\/(dub|sub)\/?$/);
+  const animeMatch = url.pathname.match(/^\/(?:anime|animepahe)\/(\d+)\/(\d+)\/(dub|sub)\/?$/);
   if (animeMatch) {
     return {
       kind: 'anime',
@@ -458,9 +590,17 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
   if (route.kind === 'anime') {
     const deadline = Date.now() + 15_000;
     const endpoint = `${DIRECT_RESOLVER_BASE}/anime/${route.id}/${route.episode}/${route.audio}`;
-    const payload = await fetchProviderPayload(endpoint, 'hianime', deadline);
+    const payload = await fetchProviderPayload(
+      endpoint,
+      'hianime',
+      deadline,
+      `hianime/anime/${route.id}/${route.episode}/${route.audio}`,
+    );
     const source = (payload?.sources || payload?.multiSrc || []).find((candidate: any) =>
-      candidate?.file || candidate?.url
+      (candidate?.file || candidate?.url)
+        && (route.audio !== 'dub'
+          || !candidate?.language
+          || /english|dub|main|original/i.test(String(candidate.language)))
     );
     if (!source) {
       reportMediaFailure('hianime');
@@ -488,7 +628,6 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
       sourceWithHeaders,
       route.audio === 'dub' ? 'English' : 'Japanese',
       subtitles,
-      { providerProxy: true },
     );
     if (!playback) {
       reportMediaFailure('hianime');
@@ -534,9 +673,12 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
       ? `movie/${route.id}`
       : `tv/${route.id}/${route.season}/${route.episode}`;
     const endpoint = `${DIRECT_RESOLVER_BASE}/${providerPath}?server=${encodeURIComponent(provider)}`;
+    const directProviderPath = DIRECT_PROVIDER_ROUTES[provider]
+      ? `${DIRECT_PROVIDER_ROUTES[provider]}/${providerPath}`
+      : undefined;
 
     try {
-      const payload = await fetchProviderPayload(endpoint, provider, deadline);
+      const payload = await fetchProviderPayload(endpoint, provider, deadline, directProviderPath);
       const streams = providerStreams(payload, provider);
 
       if (provider === 'lamda') {

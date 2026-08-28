@@ -3,6 +3,26 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Resolver egress recovery and English anime guard - 2026-08-27 (pre-publish)
+
+- The client now recognizes the encrypted 403/IP-rate-limit response from the
+  same-origin Pages resolver and makes one bounded browser-side fallback to the
+  first-party `new.vidnest.fun` route. A short in-page cooldown prevents a
+  blocked Pages egress from being retried for every title.
+- Movie and TV fallback routes preserve the explicit English stream checks.
+  Anime `/dub` accepts only an English-labelled, Dub, MAIN, or Original source;
+  it never changes a requested Dub route into `/sub`.
+- When the Hianime route is unavailable, the server-side APKBox-style
+  GogoAnime/MegaVid fallback remains English-scoped and native. The reported
+  MegaPlay Naruto Shippuden Episode 362 route is not exposed by this web
+  player, so its known wrong-title result cannot be selected.
+- The media relay rewrites only the known legacy anime CDN path to the current
+  allow-listed alias and preserves content-disposition for identity checks.
+
+Local verification: `npm run build` passed after the changes. This checkpoint
+is not deployed; the commit, Pages deployment, cache-busted custom-domain
+bundle, resolver routes, and real browser playback remain release gates.
+
 ## Native anime fallback repair - 2026-08-26 (live)
 
 - When the Hianime resolver returns an upstream error, the native resolver now

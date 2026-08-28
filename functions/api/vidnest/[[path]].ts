@@ -16,9 +16,15 @@ const CIRCUIT_FALLBACK_PROVIDERS = new Set(['moviebox', 'videasy', 'zeta', 'catf
 const MEDIA_PROXY_HOST = 'megacloud.animanga.fun';
 const ANIME_PROXY_HOST = 'upcloud.animanga.fun';
 const ANIME_MEDIA_HOST = 'cdn.watching.onl';
+const LEGACY_ANIME_MEDIA_HOST = 'cdn.kryntal.top';
 const APPROVED_MEDIA_HOSTS = ['i-arch-400.rasta428jem.com'];
 const DIRECT_MEDIA_HOSTS = ['bcdn.hakunaymatata.com'];
-const HLS_MEDIA_HOSTS = ['tiktoks.animanga.fun', 'authenticbrandbuilders.site', 'streamvaultsrc.click'];
+const HLS_MEDIA_HOSTS = [
+  'tiktoks.animanga.fun',
+  'authenticbrandbuilders.site',
+  'streamvaultsrc.click',
+  'cdn6.streamraiwind.stream',
+];
 const ANILIST_GRAPHQL_URL = 'https://graphql.anilist.co';
 const MEGAVID_SOURCE_BASE = 'https://megavid.buzz/mal';
 const MEGAVID_SOURCE_HOSTS = new Set(['megavid.buzz', 'cp.megavid.buzz']);
@@ -229,7 +235,7 @@ function relayHeaders(): Headers {
   const headers = new Headers({
     'cache-control': 'no-store',
     'access-control-allow-origin': '*',
-    'access-control-expose-headers': 'Content-Length, Content-Range, Accept-Ranges',
+    'access-control-expose-headers': 'Content-Length, Content-Range, Content-Disposition, Accept-Ranges',
   });
   return headers;
 }
@@ -243,6 +249,14 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
     sourceUrl = new URL(source);
   } catch {
     return json({ error: 'Invalid stream source.' }, 400);
+  }
+
+  // Hianime/MegaPlay currently signs anime playlists on this legacy host,
+  // while the same path is served by the current CDN alias. Rewrite only the
+  // exact anime path; the relay must not become a broad hostname proxy.
+  if (sourceUrl.hostname === LEGACY_ANIME_MEDIA_HOST
+    && sourceUrl.pathname.startsWith('/anime/')) {
+    sourceUrl.hostname = ANIME_MEDIA_HOST;
   }
 
   const isProviderProxy = sourceUrl.hostname === MEDIA_PROXY_HOST
@@ -305,7 +319,7 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
     const bodyPrefix = new TextDecoder().decode(bytes.slice(0, 6));
     const headers = relayHeaders();
     headers.set('content-type', normalizedContentType);
-    for (const header of ['content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']) {
+    for (const header of ['content-length', 'content-range', 'content-disposition', 'accept-ranges', 'etag', 'last-modified']) {
       const value = upstream.headers.get(header);
       if (value) headers.set(header, value);
     }
