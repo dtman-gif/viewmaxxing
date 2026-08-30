@@ -408,6 +408,72 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
   'Re:ZERO - Starting Life in Another World': [ { season: 1, epCount: 25 }, { season: 2, epCount: 25 }, { season: 3, epCount: 16 } ]
 };
 
+// Conservative runtime profiles keep a trailer, studio reel, or intro-only
+// response from passing the native player's duration gate. These are catalog
+// profiles, not claims about an individual provider's exact encode length.
+const SHORT_FORM_SHOWS = [
+  'bluey',
+  'the penguins of madagascar',
+  "the emperor's new school",
+  'ed edd n eddy',
+  'kick buttowski',
+  'adventure time',
+  'regular show',
+].map(normalizeSearchText);
+
+const LONG_FORM_SHOWS = [
+  'snowfall',
+  'from',
+  'breaking bad',
+  'better call saul',
+  'game of thrones',
+  'house of the dragon',
+  'the boys',
+  'stranger things',
+  'the last of us',
+  'succession',
+  'severance',
+  'dexter',
+  'the mandalorian',
+  'peaky blinders',
+  'the sopranos',
+  'the wire',
+  'shogun',
+  'reacher',
+  'silo',
+  'fallout',
+  'yellowjackets',
+  'mayor of kingstown',
+  'tulsa king',
+  'yellowstone',
+  'the witcher',
+  'squid game',
+  'westworld',
+  'true detective',
+  'fargo',
+  'mindhunter',
+  'the crown',
+  'ozark',
+  'vikings',
+  'money heist',
+  'dark',
+  'cobra kai',
+  'supernatural',
+  'lost',
+  'the originals',
+].map(normalizeSearchText);
+
+function matchesRuntimeProfile(showTitle: string, titles: string[]): boolean {
+  const normalized = normalizeSearchText(showTitle);
+  return titles.some(title => normalized === title || normalized.startsWith(title + ' '));
+}
+
+function getGeneratedEpisodeRuntimeSeconds(showTitle: string, episodeNumber: number): number {
+  if (matchesRuntimeProfile(showTitle, SHORT_FORM_SHOWS)) return 660;
+  if (matchesRuntimeProfile(showTitle, LONG_FORM_SHOWS)) return 2700;
+  return 1440 + (episodeNumber * 37) % 600;
+}
+
 export function generateSeasons(
   showTitle: string,
   seasonConfigs: { season: number; epCount: number }[],
@@ -426,7 +492,7 @@ export function generateSeasons(
         episodeNumber: epNum,
         title: `Episode ${epNum}`,
         synopsis: `Season ${season}, Episode ${epNum} of ${showTitle}.`,
-        runtimeSeconds: 1440 + (epNum * 37) % 600,
+        runtimeSeconds: getGeneratedEpisodeRuntimeSeconds(showTitle, epNum),
         playbackAvailable: !(unavailableEpisodes[season] || []).includes(epNum),
       };
     });

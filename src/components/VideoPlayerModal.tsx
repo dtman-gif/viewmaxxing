@@ -4,6 +4,8 @@ import { MediaItem, StreamServer, Episode } from '../types/media';
 import { getServersForItem } from '../services/mediaService';
 import {
   DirectPlayback,
+  DirectPlaybackIdentity,
+  getMinimumPlayableDurationSeconds,
   isDirectVidNestRoute,
   recordDirectPlaybackOutcome,
   resolveDirectVidNestPlayback,
@@ -12,9 +14,10 @@ import {
 interface DirectVideoPlayerProps {
   playback: DirectPlayback;
   onReady: () => void;
-  onProgress: () => void;
-  onError: () => void;
+  onError: (reason?: string) => void;
   onEnded?: () => void;
+  minimumDurationSeconds: number;
+  onNeedUserGesture?: () => void;
 }
 
 function playbackErrorMessage(error: unknown): string {
@@ -28,54 +31,194 @@ function playbackErrorMessage(error: unknown): string {
   return message || 'Direct playback could not be resolved.';
 }
 
-const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady, onProgress, onError, onEnded }) => {
+type FrameAwareVideo = HTMLVideoElement & {
+  requestVideoFrameCallback?: (callback: (now: number, metadata: { mediaTime?: number }) => void) => number;
+  cancelVideoFrameCallback?: (handle: number) => void;
+};
+
+const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
+  playback,
+  onReady,
+  onError,
+  onEnded,
+  minimumDurationSeconds,
+  onNeedUserGesture,
+}) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const onReadyRef = useRef(onReady);
-  const onProgressRef = useRef(onProgress);
   const onErrorRef = useRef(onError);
+  const onNeedUserGestureRef = useRef(onNeedUserGesture);
+  const minimumDurationRef = useRef(minimumDurationSeconds);
   const readyReportedRef = useRef(false);
-  const progressReportedRef = useRef(false);
+  const failedRef = useRef(false);
+  const [needsUserGesture, setNeedsUserGesture] = useState(false);
+  const [isValidated, setIsValidated] = useState(false);
 
   useEffect(() => {
     onReadyRef.current = onReady;
-    onProgressRef.current = onProgress;
     onErrorRef.current = onError;
-  }, [onError, onProgress, onReady]);
+    onNeedUserGestureRef.current = onNeedUserGesture;
+    minimumDurationRef.current = minimumDurationSeconds;
+  }, [minimumDurationSeconds, onError, onNeedUserGesture, onReady]);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
+    const frameVideo = video as FrameAwareVideo;
     let hls: Hls | null = null;
-    const reportReady = () => {
-      if (readyReportedRef.current) return;
-      readyReportedRef.current = true;
-      onReadyRef.current();
-    };
-    const handleCanPlay = reportReady;
-    const handleError = () => onErrorRef.current();
-    const handleTimeUpdate = () => {
-      // canplay proves that media was accepted; advancing time proves the
-      // native player actually crossed the first playback boundary.
-      if (!progressReportedRef.current && video.currentTime >= 2) {
-        progressReportedRef.current = true;
-        onProgressRef.current();
+    let healthTimer: number | null = null;
+    let frameCallbackId: number | null = null;
+    let healthStartedAt: number | null = null;
+    let startingPosition = 0;
+    let renderedFrameCount = 0;
+    let lastObservedTime: number | null = null;
+    let lastSeekAt = 0;
+    let loopResetCount = 0;
+    let disposed = false;
+
+    readyReportedRef.current = false;
+    failedRef.current = false;
+    setNeedsUserGesture(false);
+    setIsValidated(false);
+
+    const clearHealthTimer = () => {
+      if (healthTimer !== null) {
+        window.clearTimeout(healthTimer);
+        healthTimer = null;
       }
     };
+
+    const fail = (reason: string) => {
+      if (disposed || failedRef.current) return;
+      failedRef.current = true;
+      clearHealthTimer();
+      onErrorRef.current(reason);
+    };
+
+    const reportReady = () => {
+      if (disposed || failedRef.current || readyReportedRef.current) return;
+      readyReportedRef.current = true;
+      setIsValidated(true);
+      clearHealthTimer();
+      onReadyRef.current();
+    };
+
+    const validateDuration = (elapsed: number): boolean => {
+      const duration = video.duration;
+      if (!Number.isFinite(duration) || duration <= 0) {
+        if (elapsed >= 6000) {
+          fail('The returned media did not expose a finite on-demand duration.');
+        }
+        return false;
+      }
+
+      const minimumDuration = minimumDurationRef.current;
+      if (duration < minimumDuration) {
+        fail('The returned media is too short for this title ('
+          + Math.round(duration)
+          + 's; expected at least '
+          + minimumDuration
+          + 's).');
+        return false;
+      }
+      return true;
+    };
+
+    const scheduleFrameObservation = () => {
+      if (disposed || typeof frameVideo.requestVideoFrameCallback !== 'function') return;
+      frameCallbackId = frameVideo.requestVideoFrameCallback(() => {
+        renderedFrameCount += 1;
+        scheduleFrameObservation();
+      });
+    };
+
+    const checkPlaybackHealth = () => {
+      if (disposed || failedRef.current || readyReportedRef.current) return;
+      if (video.error) {
+        fail('The media element reported a playback error before the episode became ready.');
+        return;
+      }
+
+      const elapsed = healthStartedAt === null ? 0 : performance.now() - healthStartedAt;
+      if (!validateDuration(elapsed)) {
+        if (!failedRef.current) {
+          healthTimer = window.setTimeout(checkPlaybackHealth, 500);
+        }
+        return;
+      }
+
+      const hasAdvanced = video.currentTime >= startingPosition + 1.25;
+      const hasRenderedFrames = typeof frameVideo.requestVideoFrameCallback !== 'function' || renderedFrameCount > 0;
+      if (
+        elapsed >= 2200
+        && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+        && !video.paused
+        && !video.seeking
+        && hasAdvanced
+        && hasRenderedFrames
+      ) {
+        reportReady();
+        return;
+      }
+
+      if (elapsed >= 4500 && video.paused) {
+        setNeedsUserGesture(true);
+        onNeedUserGestureRef.current?.();
+      }
+      healthTimer = window.setTimeout(checkPlaybackHealth, 500);
+    };
+
+    const beginHealthCheck = () => {
+      if (healthStartedAt !== null || disposed || failedRef.current) return;
+      healthStartedAt = performance.now();
+      startingPosition = video.currentTime;
+      checkPlaybackHealth();
+    };
+
     const disableCaptions = () => {
       Array.from(video.textTracks).forEach(track => {
         track.mode = 'disabled';
       });
     };
+
+    const handleCanPlay = beginHealthCheck;
+    const handlePlaying = beginHealthCheck;
+    const handleLoadedMetadata = () => {
+      disableCaptions();
+      beginHealthCheck();
+    };
+    const handleError = () => fail('The media element reported a playback error before the episode became ready.');
+    const handleSeeking = () => {
+      lastSeekAt = performance.now();
+      lastObservedTime = null;
+      loopResetCount = 0;
+    };
+    const handleTimeUpdate = () => {
+      if (performance.now() - lastSeekAt < 1500) {
+        lastObservedTime = video.currentTime;
+        return;
+      }
+      if (lastObservedTime !== null && !video.seeking && video.currentTime < lastObservedTime - 2) {
+        loopResetCount += 1;
+        if (loopResetCount >= 2) {
+          fail('The returned media is looping instead of continuing through the requested title.');
+          return;
+        }
+      }
+      lastObservedTime = video.currentTime;
+    };
     video.addEventListener('canplay', handleCanPlay);
+    video.addEventListener('playing', handlePlaying);
     video.addEventListener('error', handleError);
+    video.addEventListener('loadedmetadata', handleLoadedMetadata);
+    video.addEventListener('seeking', handleSeeking);
     video.addEventListener('timeupdate', handleTimeUpdate);
-    video.addEventListener('loadedmetadata', disableCaptions);
 
     if (playback.type === 'hls' && Hls.isSupported()) {
       hls = new Hls({ enableWorker: true, lowLatencyMode: false });
       hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal) onErrorRef.current();
+        if (data.fatal) fail('The HLS stream failed before the title became ready.');
       });
       hls.on(Hls.Events.MEDIA_ATTACHED, () => {
         hls?.loadSource(playback.url);
@@ -85,50 +228,78 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady
       video.src = playback.url;
       video.load();
     }
+    scheduleFrameObservation();
 
     const playTimer = window.setTimeout(() => {
       video.play().catch(() => {
-        // Browsers may require the user's first click before autoplay. The
-        // native controls remain available and the provider page is avoided.
+        setNeedsUserGesture(true);
+        onNeedUserGestureRef.current?.();
       });
     }, 150);
 
     return () => {
+      disposed = true;
       window.clearTimeout(playTimer);
+      clearHealthTimer();
+      if (frameCallbackId !== null) frameVideo.cancelVideoFrameCallback?.(frameCallbackId);
       video.removeEventListener('canplay', handleCanPlay);
+      video.removeEventListener('playing', handlePlaying);
       video.removeEventListener('error', handleError);
+      video.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      video.removeEventListener('seeking', handleSeeking);
       video.removeEventListener('timeupdate', handleTimeUpdate);
-      video.removeEventListener('loadedmetadata', disableCaptions);
       hls?.destroy();
       video.removeAttribute('src');
       video.load();
     };
-  }, [playback.url, playback.type]);
+  }, [playback.type, playback.url]);
+
+  const handleStartPlayback = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    setNeedsUserGesture(false);
+    video.play().catch(() => {
+      setNeedsUserGesture(true);
+      onNeedUserGestureRef.current?.();
+    });
+  };
 
   return (
-    <video
-      ref={videoRef}
-      controls
-      autoPlay
-      playsInline
-      onPlay={() => {
-        if (readyReportedRef.current) return;
-        readyReportedRef.current = true;
-        onReady();
-      }}
-      onEnded={onEnded}
-      className="w-full h-full object-contain bg-black"
-    >
-      {playback.subtitles?.map((subtitle, index) => (
-        <track
-          key={`${subtitle.url}:${index}`}
-          kind="subtitles"
-          src={subtitle.url}
-          srcLang={subtitle.language}
-          label={subtitle.label}
-        />
-      ))}
-    </video>
+    <div className="relative h-full w-full bg-black">
+      <video
+        ref={videoRef}
+        controls
+        autoPlay
+        playsInline
+        onPlay={() => setNeedsUserGesture(false)}
+        onEnded={onEnded}
+        className={[
+          'w-full h-full object-contain bg-black transition-opacity duration-150',
+          isValidated ? 'opacity-100' : 'opacity-0',
+        ].join(' ')}
+      >
+        {playback.subtitles?.map((subtitle, index) => (
+          <track
+            key={subtitle.url + ':' + index}
+            kind="subtitles"
+            src={subtitle.url}
+            srcLang={subtitle.language}
+            label={subtitle.label}
+          />
+        ))}
+      </video>
+      {needsUserGesture && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black/45 p-4">
+          <button
+            type="button"
+            onClick={handleStartPlayback}
+            className="rounded-xl bg-magenta px-5 py-3 text-sm font-bold text-white shadow-xl shadow-magenta/30 transition hover:brightness-110"
+          >
+            Start playback
+          </button>
+        </div>
+      )}
+    </div>
   );
 };
 
@@ -176,6 +347,16 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     : isSeries
     ? `Season ${seasonNumber} · Episode ${episodeNumber} · ${episodeTitle}`
     : `Anime special (${item.year})`;
+  const playbackIdentity: DirectPlaybackIdentity = {
+    title: item.title,
+    kind: item.kind === 'Movie' ? 'movie' : item.kind === 'Anime' ? 'anime' : 'tv',
+    ...(item.kind !== 'Movie' ? { season: seasonNumber, episode: episodeNumber } : {}),
+    ...(item.status === 'cam' ? { allowLowQuality: true } : {}),
+  };
+  const minimumPlayableDurationSeconds = getMinimumPlayableDurationSeconds(
+    playbackIdentity.kind,
+    currentEpisode?.runtimeSeconds,
+  );
 
   useEffect(() => {
     setActiveServer(availableServers[0] ?? null);
@@ -264,13 +445,17 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   };
 
   const handleReconnect = () => {
+    setFailedServerIds(previous => activeServer
+      ? previous.filter(id => id !== activeServer.id)
+      : previous
+    );
     setIsLoading(true);
     setHasTimeout(false);
     setReloadNonce(value => value + 1);
   };
 
-  const markActiveServerFailed = () => {
-    if (!activeServer) return;
+  const markActiveServerFailed = (showTimeout = true): boolean => {
+    if (!activeServer) return false;
     const nextServer = availableServers.find(server =>
       server.id !== activeServer.id && !failedServerIds.includes(server.id)
     );
@@ -282,17 +467,34 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       setActiveServer(nextServer);
       setIsLoading(true);
       setHasTimeout(false);
-      return;
+      return true;
     }
-    setIsLoading(true);
-    setHasTimeout(true);
+    setIsLoading(showTimeout);
+    setHasTimeout(showTimeout);
+    return false;
   };
 
   const embedUrl = activeServer?.getEmbedUrl(item, seasonNumber, episodeNumber) || '';
   const directRoute = isDirectVidNestRoute(embedUrl);
+  const normalizedEmbedUrl = embedUrl.toLowerCase();
+  const isNativeFileRoute = normalizedEmbedUrl.endsWith('.mp4')
+    || normalizedEmbedUrl.includes('.archive.org/')
+    || normalizedEmbedUrl.includes('/download/');
+  const isUnsupportedEmbedRoute = Boolean(embedUrl) && !directRoute && !isNativeFileRoute;
   const [directPlayback, setDirectPlayback] = useState<DirectPlayback | null>(null);
   const [directPlaybackError, setDirectPlaybackError] = useState<string | null>(null);
   const visibleServers = availableServers.filter(server => !failedServerIds.includes(server.id));
+
+  const handleDirectPlaybackFailure = (reason?: string) => {
+    if (directPlayback) recordDirectPlaybackOutcome(directPlayback, false);
+    setDirectPlayback(null);
+    setDirectPlaybackError(reason || 'The direct stream failed before the requested episode became ready.');
+    const movedToNextServer = markActiveServerFailed(false);
+    if (!movedToNextServer) {
+      setIsLoading(false);
+      setHasTimeout(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -302,13 +504,13 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     if (!directRoute) return () => { cancelled = true; };
 
     setIsLoading(true);
-    resolveDirectVidNestPlayback(embedUrl)
+    resolveDirectVidNestPlayback(embedUrl, playbackIdentity)
       .then(playback => {
         if (cancelled) return;
         if (!playback) {
-          setDirectPlaybackError('No popup-safe English stream was returned by this route.');
-          markActiveServerFailed();
-          setIsLoading(false);
+          setDirectPlaybackError('No verified title and episode identity was returned by this route.');
+          const movedToNextServer = markActiveServerFailed(false);
+          if (!movedToNextServer) setIsLoading(false);
           return;
         }
         setDirectPlayback(playback);
@@ -317,12 +519,30 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       .catch(error => {
         if (cancelled) return;
         setDirectPlaybackError(playbackErrorMessage(error));
-        markActiveServerFailed();
-        setIsLoading(false);
+        const movedToNextServer = markActiveServerFailed(false);
+        if (!movedToNextServer) setIsLoading(false);
       });
 
     return () => { cancelled = true; };
-  }, [directRoute, embedUrl, reloadNonce]);
+  }, [
+    directRoute,
+    embedUrl,
+    item.kind,
+    item.status,
+    item.title,
+    reloadNonce,
+    seasonNumber,
+    episodeNumber,
+    currentEpisode?.runtimeSeconds,
+  ]);
+
+  useEffect(() => {
+    if (!isUnsupportedEmbedRoute) return;
+    setDirectPlayback(null);
+    setDirectPlaybackError('This title did not return an approved native media route.');
+    setIsLoading(false);
+    setHasTimeout(false);
+  }, [embedUrl, isUnsupportedEmbedRoute]);
 
   if (!activeServer || !embedUrl) {
     return (
@@ -400,9 +620,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
           </div>
         )}
 
-        {/* Video Iframe Container */}
+        {/* Video Container */}
         <div className="relative flex-1 bg-black overflow-hidden group">
-          {/* Iframe Loading Banner Overlay */}
+          {/* Playback Loading Banner Overlay */}
           {isLoading && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/90 space-y-3 p-4 text-center">
               <div className="w-10 h-10 border-4 border-magenta border-t-transparent rounded-full animate-spin" />
@@ -435,19 +655,15 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
           {directPlayback ? (
             <DirectVideoPlayer
-              key={`${activeServer.id}:${directPlayback.url}:${reloadNonce}`}
+              key={activeServer.id + ':' + directPlayback.url + ':' + reloadNonce}
               playback={directPlayback}
               onReady={() => {
+                recordDirectPlaybackOutcome(directPlayback, true);
                 setIsLoading(false);
               }}
-              onProgress={() => recordDirectPlaybackOutcome(directPlayback, true)}
-              onError={() => {
-                recordDirectPlaybackOutcome(directPlayback, false);
-                setDirectPlayback(null);
-                setDirectPlaybackError('The direct stream failed before playback could start.');
-                setIsLoading(false);
-                markActiveServerFailed();
-              }}
+              onError={handleDirectPlaybackFailure}
+              onNeedUserGesture={() => setIsLoading(false)}
+              minimumDurationSeconds={minimumPlayableDurationSeconds}
               onEnded={onToggleWatched}
             />
           ) : directRoute ? (
@@ -478,33 +694,47 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 )}
               </div>
             </div>
-          ) : embedUrl.endsWith('.mp4') || embedUrl.includes('.archive.org/') || embedUrl.includes('/download/') ? (
-            <video
-              key={`${activeServer.id}:${embedUrl}:${reloadNonce}:${seasonNumber}:${episodeNumber}`}
-              src={embedUrl}
-              controls
-              autoPlay
-              onCanPlay={() => setIsLoading(false)}
-              onLoadedData={() => setIsLoading(false)}
-              onPlay={() => setIsLoading(false)}
-              onEnded={() => onToggleWatched?.()}
-              onError={markActiveServerFailed}
-              onLoadStart={() => setIsLoading(true)}
-              className="w-full h-full object-contain bg-black"
+          ) : isNativeFileRoute ? (
+            <DirectVideoPlayer
+              key={activeServer.id + ':' + embedUrl + ':' + reloadNonce + ':' + seasonNumber + ':' + episodeNumber}
+              playback={{
+                url: embedUrl,
+                type: 'mp4',
+                label: 'Native MP4',
+                language: 'English',
+                provider: activeServer.id,
+              }}
+              onReady={() => setIsLoading(false)}
+              onError={(reason) => {
+                const movedToNextServer = markActiveServerFailed(false);
+                if (!movedToNextServer) {
+                  setDirectPlaybackError(reason || 'The native media failed before the title became ready.');
+                  setIsLoading(false);
+                  setHasTimeout(false);
+                }
+              }}
+              onNeedUserGesture={() => setIsLoading(false)}
+              minimumDurationSeconds={minimumPlayableDurationSeconds}
+              onEnded={onToggleWatched}
             />
           ) : (
-            <iframe
-              key={`${activeServer.id}:${embedUrl}:${reloadNonce}`}
-              src={embedUrl}
-              title={`${item.title} Player`}
-              onLoad={() => setIsLoading(false)}
-              onError={markActiveServerFailed}
-              loading="eager"
-              className="w-full h-full border-0"
-              allowFullScreen
-              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-              referrerPolicy="origin"
-            />
+            <div className="flex h-full items-center justify-center bg-black p-6 text-center">
+              <div className="max-w-md space-y-3">
+                <p className="text-sm font-bold text-yellow-300">
+                  {directPlaybackError || 'No approved native media route is available for this title.'}
+                </p>
+                <p className="text-xs leading-relaxed text-gray-400">
+                  The player will stay closed instead of loading an unverified provider page or unrelated media.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleReconnect}
+                  className="rounded-xl bg-magenta px-4 py-2 text-xs font-bold text-white transition hover:brightness-110"
+                >
+                  Retry verified playback
+                </button>
+              </div>
+            </div>
           )}
 
           {/* Fullscreen Overlay Controls */}

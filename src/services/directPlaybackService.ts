@@ -18,6 +18,51 @@ export interface DirectSubtitle {
   language: string;
 }
 
+export interface DirectPlaybackIdentity {
+  title: string;
+  kind: 'movie' | 'tv' | 'anime';
+  season?: number;
+  episode?: number;
+  /** Only an explicitly marked CAM title may opt into low-quality markers. */
+  allowLowQuality?: boolean;
+}
+
+/**
+ * Provider labels and filenames are untrusted metadata. These markers are
+ * never a substitute for identity or duration checks, but they let us reject
+ * common trailer, intro, recap, and studio-logo routes before mounting media.
+ */
+const UNSAFE_MEDIA_MARKERS = /\b(?:intro|opening|trailer|teaser|preview|clip|promo|recap|highlight|featurette|sample|logo|theme\s+song|music\s+video)\b/i;
+const MEDIA_DURATION_RATIO = 0.82;
+
+export function hasUnsafeMediaMarker(...values: unknown[]): boolean {
+  return values
+    .filter((value): value is string => typeof value === 'string')
+    .some(value => UNSAFE_MEDIA_MARKERS.test(value));
+}
+
+/**
+ * A source must clear both the catalog estimate and a kind-specific floor.
+ * The floor is deliberately conservative: a short provider response must not
+ * become visible just because it answered canplay.
+ */
+export function getMinimumPlayableDurationSeconds(
+  kind: DirectPlaybackIdentity['kind'],
+  expectedDurationSeconds?: number,
+): number {
+  const expected = Number(expectedDurationSeconds);
+  const hasExpected = Number.isFinite(expected) && expected > 0;
+  const kindFloor = hasExpected && expected <= 900
+    ? 8 * 60
+    : kind === 'movie'
+    ? 45 * 60
+    : kind === 'anime'
+    ? 18 * 60
+    : 20 * 60;
+  const estimateFloor = hasExpected ? expected * MEDIA_DURATION_RATIO : 0;
+  return Math.ceil(Math.max(kindFloor, estimateFloor));
+}
+
 const DIRECT_RESOLVER_BASE = '/api/vidnest';
 const DIRECT_PROVIDER_BASE = 'https://new.vidnest.fun';
 const DIRECT_PROVIDER_ROUTES: Record<string, string> = {
@@ -61,6 +106,9 @@ const TRANSIENT_PROVIDER_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504])
 const NON_RETRYABLE_PROVIDER_CODES = new Set(['provider_rate_limited', 'provider_circuit_open', 'provider_disabled']);
 const PROVIDER_REQUEST_TIMEOUT_MS = 6500;
 const PROVIDER_MAX_ATTEMPTS = 2;
+const MEDIA_PROBE_TIMEOUT_MS = 3000;
+const MEDIA_PROBE_MAX_ATTEMPTS = 2;
+const MEDIA_PROBE_RETRY_DELAY_MS = 250;
 const RESOLVER_EGRESS_COOLDOWN_FALLBACK_MS = 10 * 60 * 1000;
 const PROVIDER_COOLDOWN_MS = 45_000;
 const providerCooldowns = new Map<string, number>();
@@ -204,6 +252,76 @@ function getMediaProxyUrl(url: string, headers: Record<string, string> = {}): st
   return `${DIRECT_RESOLVER_BASE}/stream?${params.toString()}`;
 }
 
+function normalizeIdentityText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+const IDENTITY_IGNORED_TOKENS = new Set(['the', 'a', 'an', 'series', 'show', 'animated', 'original']);
+
+function identityTokens(value: string): string[] {
+  return normalizeIdentityText(value)
+    .split(' ')
+    .filter(token => token.length > 1 && !IDENTITY_IGNORED_TOKENS.has(token));
+}
+
+function titleMatchesIdentity(text: string, identity: DirectPlaybackIdentity): boolean {
+  const candidate = normalizeIdentityText(text);
+  if (!candidate) return false;
+
+  const titleVariants = [
+    identity.title,
+    identity.title.replace(/\([^)]*\)/g, ' '),
+    identity.title.replace(/\b(?:animated|live action|series|show)\b/gi, ' '),
+  ];
+  return titleVariants.some(variant => {
+    const tokens = identityTokens(variant);
+    return tokens.length > 0 && tokens.every(token => candidate.includes(token));
+  });
+}
+
+function episodeMatchesIdentity(text: string, identity: DirectPlaybackIdentity): boolean {
+  if (identity.kind !== 'tv' || !identity.season || !identity.episode) return true;
+  const normalized = text.replace(/[^a-z0-9]+/gi, ' ');
+  if (!/(?:s\s*0*\d+\s*e\s*0*\d+|season\s*0*\d+\s*episode\s*0*\d+)/i.test(normalized)) {
+    return true;
+  }
+  return new RegExp(
+    `(?:s|season\\s*)0*${identity.season}\\s*(?:e|episode\\s*)0*${identity.episode}\\b`,
+    'i',
+  ).test(normalized);
+}
+
+function matchesProviderIdentity(text: string, identity: DirectPlaybackIdentity, requireEpisode: boolean): boolean {
+  return titleMatchesIdentity(text, identity) && (!requireEpisode || episodeMatchesIdentity(text, identity));
+}
+
+function getProviderIdentityText(value: any): string {
+  return [value?.title, value?.name, value?.label, value?.filename, value?.fileName, value?.provider]
+    .filter(valuePart => typeof valuePart === 'string')
+    .join(' ');
+}
+
+function isGenericProviderField(value: unknown): boolean {
+  const normalized = typeof value === 'string' ? normalizeIdentityText(value) : '';
+  return !normalized
+    || /^(?:video|file|source|stream)(?: \d+)?$/.test(normalized)
+    || /^(?:\d{3,4}p|4k|8k|hd|fhd|full hd|sd|english|english original|japanese|main|original|sub|dub|moviebox|hianime|gogoanime|lamda|prime|videasy|zeta|catflix|inline|attachment|binary|video mp4|application mp4)$/.test(normalized);
+}
+
+function hasProviderIdentitySignal(value: any): boolean {
+  const namedFields = [value?.title, value?.filename, value?.fileName, value?.name]
+    .filter(valuePart => typeof valuePart === 'string' && !isGenericProviderField(valuePart));
+  if (namedFields.length > 0) return true;
+  const label = typeof value?.label === 'string' ? normalizeIdentityText(value.label) : '';
+  return !!label && !isGenericProviderField(label);
+}
+
 function getProviderProxyUrl(url: string, headers: Record<string, string> = {}): string | null {
   try {
     const source = new URL(url);
@@ -318,37 +436,63 @@ async function fetchDirectProviderPayload(
   }
 }
 
-async function probeDirectPlayback(playback: DirectPlayback): Promise<boolean> {
-  const controller = new AbortController();
-  const timeout = globalThis.setTimeout(() => controller.abort(), 4000);
+async function probeDirectPlayback(
+  playback: DirectPlayback,
+  identity?: DirectPlaybackIdentity,
+  requireContentIdentity = false,
+): Promise<boolean> {
+  if (hasUnsafeMediaMarker(playback.url, playback.label, playback.language)) return false;
 
-  try {
-    const response = await fetch(playback.url, {
-      cache: 'no-store',
-      headers: {
-        Accept: playback.type === 'hls' ? 'application/vnd.apple.mpegurl,*/*' : 'video/mp4,*/*',
-        Range: 'bytes=0-1023',
-      },
-      signal: controller.signal,
-    });
-    if (!response.ok) return false;
-    if (playback.type === 'hls') {
-      const manifest = await response.text();
-      return manifest.trimStart().startsWith('#EXTM3U');
+  for (let attempt = 0; attempt < MEDIA_PROBE_MAX_ATTEMPTS; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = globalThis.setTimeout(() => controller.abort(), MEDIA_PROBE_TIMEOUT_MS);
+    try {
+      const response = await fetch(playback.url, {
+        cache: 'no-store',
+        headers: {
+          Accept: playback.type === 'hls' ? 'application/vnd.apple.mpegurl,*/*' : 'video/mp4,*/*',
+          Range: 'bytes=0-1023',
+        },
+        signal: controller.signal,
+      });
+      if (response.ok) {
+        if (identity && requireContentIdentity) {
+          const contentDisposition = response.headers.get('content-disposition') || '';
+          if (contentDisposition && !matchesProviderIdentity(contentDisposition, identity, identity.kind === 'tv')) {
+            return false;
+          }
+        }
+        if (playback.type === 'hls') {
+          const manifest = await response.text();
+          if (
+            manifest.trimStart().startsWith('#EXTM3U')
+            && !hasUnsafeMediaMarker(manifest)
+          ) {
+            return true;
+          }
+        } else if (response.status === 200 || response.status === 206) {
+          return true;
+        }
+      }
+    } catch {
+      // A provider can publish a valid token before its edge is ready. Use
+      // one bounded retry, then move on to the next verified route.
+    } finally {
+      globalThis.clearTimeout(timeout);
     }
-    return response.status === 200 || response.status === 206;
-  } catch {
-    return false;
-  } finally {
-    globalThis.clearTimeout(timeout);
+
+    if (attempt < MEDIA_PROBE_MAX_ATTEMPTS - 1) {
+      await new Promise(resolve => globalThis.setTimeout(resolve, MEDIA_PROBE_RETRY_DELAY_MS));
+    }
   }
+  return false;
 }
 
 function asDirectPlayback(
   stream: any,
   language: DirectPlayback['language'],
   subtitles?: DirectSubtitle[],
-  options: { proxy?: boolean; allowedHost?: string; providerProxy?: boolean } = {},
+  options: { proxy?: boolean; allowedHost?: string; providerProxy?: boolean; allowLowQuality?: boolean } = {},
 ): DirectPlayback | null {
   const sourceUrl = stream?.url || stream?.file;
   if (!sourceUrl) return null;
@@ -360,10 +504,21 @@ function asDirectPlayback(
   }
   if (parsedSource.protocol !== 'https:') return null;
   if (options.allowedHost && parsedSource.hostname !== options.allowedHost) return null;
+  if (hasUnsafeMediaMarker(
+    sourceUrl,
+    stream.quality,
+    stream.label,
+    stream.name,
+    stream.title,
+    stream.filename,
+    stream.fileName,
+  )) {
+    return null;
+  }
   const qualityText = [stream.quality, stream.label, stream.name]
     .filter(Boolean)
     .join(' ');
-  if (LOW_QUALITY_MARKERS.test(qualityText)) return null;
+  if (LOW_QUALITY_MARKERS.test(qualityText) && !options.allowLowQuality) return null;
   const type = stream.type === 'mp4' ? 'mp4' : 'hls';
   const sourceHeaders = stream.headers
     && typeof stream.headers === 'object'
@@ -579,8 +734,247 @@ export function isDirectVidNestRoute(embedUrl: string): boolean {
   return parseVidNestRoute(embedUrl) !== null;
 }
 
-export async function resolveDirectVidNestPlayback(embedUrl: string): Promise<DirectPlayback | null> {
-  return resolveDirectVidNestPlaybackUncached(embedUrl);
+export async function resolveDirectVidNestPlayback(
+  embedUrl: string,
+  identity?: DirectPlaybackIdentity,
+): Promise<DirectPlayback | null> {
+  return identity
+    ? resolveDirectVidNestPlaybackWithIdentity(embedUrl, identity)
+    : resolveDirectVidNestPlaybackUncached(embedUrl);
+}
+
+async function resolveDirectVidNestPlaybackWithIdentity(
+  embedUrl: string,
+  identity: DirectPlaybackIdentity,
+): Promise<DirectPlayback | null> {
+  const route = parseVidNestRoute(embedUrl);
+  if (!route || route.kind !== identity.kind) return null;
+
+  if (route.kind === 'anime') {
+    const deadline = Date.now() + 15_000;
+    const providerPath = 'anime/' + route.id + '/' + route.episode + '/' + route.audio;
+    const payload = await fetchProviderPayload(
+      DIRECT_RESOLVER_BASE + '/' + providerPath,
+      'hianime',
+      deadline,
+      'hianime/' + providerPath,
+    );
+    const providerIdentity = getProviderIdentityText(payload);
+    if (
+      hasProviderIdentitySignal(payload)
+      && (hasUnsafeMediaMarker(providerIdentity)
+        || !matchesProviderIdentity(providerIdentity, identity, false))
+    ) {
+      reportMediaFailure('hianime');
+      return null;
+    }
+
+    const sources = Array.isArray(payload?.sources)
+      ? payload.sources
+      : Array.isArray(payload?.multiSrc) ? payload.multiSrc : [];
+    const sourceCandidates = sources.filter((candidate: any) => {
+      if (!candidate?.file && !candidate?.url) return false;
+      if (route.audio !== 'dub') return true;
+      const language = String(candidate?.language || '').toLowerCase();
+      return !language || language.includes('english') || language.includes('dub') || language === 'main';
+    });
+    const subtitles = Array.isArray(payload?.tracks)
+      ? payload.tracks
+        .filter((track: any) => track?.file && String(track?.label || '').toLowerCase().includes('english'))
+        .map((track: any) => ({
+          url: getMediaProxyUrl(track.file),
+          label: track.label || 'English',
+          language: 'en',
+        }))
+      : [];
+
+    for (const source of sourceCandidates) {
+      const sourceIdentity = providerIdentity + ' ' + getProviderIdentityText(source);
+      if (
+        hasProviderIdentitySignal(source)
+        && (hasUnsafeMediaMarker(sourceIdentity)
+          || !matchesProviderIdentity(sourceIdentity, identity, false))
+      ) {
+        continue;
+      }
+      const sourceWithHeaders = source.headers
+        && typeof source.headers === 'object'
+        && Object.keys(source.headers).length > 0
+        ? source
+        : { ...source, headers: ANIME_PROVIDER_HEADERS };
+      const playback = asDirectPlayback(
+        sourceWithHeaders,
+        route.audio === 'dub' ? 'English' : 'Japanese',
+        subtitles,
+        { allowLowQuality: identity.allowLowQuality },
+      );
+      if (playback && await probeDirectPlayback(playback, identity, false)) {
+        recordProviderOutcome('hianime', true);
+        return { ...playback, provider: 'hianime' };
+      }
+    }
+    reportMediaFailure('hianime');
+    recordProviderOutcome('hianime', false);
+    return null;
+  }
+
+  if (!SUPPORTED_DIRECT_PROVIDERS.has(route.provider)) return null;
+
+  const preferredProviders = route.provider === 'prime'
+    ? ['prime', 'videasy', 'zeta', 'catflix', 'lamda', 'moviebox']
+    : route.provider === 'moviebox'
+      ? ['moviebox', 'videasy', 'zeta', 'catflix', 'prime', 'lamda']
+      : route.provider === 'videasy'
+        ? ['videasy', 'zeta', 'catflix', 'prime', 'moviebox', 'lamda']
+        : route.provider === 'zeta'
+          ? ['zeta', 'videasy', 'catflix', 'prime', 'moviebox', 'lamda']
+          : route.provider === 'catflix'
+            ? ['catflix', 'videasy', 'zeta', 'prime', 'moviebox', 'lamda']
+            : ['videasy', 'zeta', 'catflix', 'prime', 'moviebox', 'lamda'];
+  const healthyProviders = preferredProviders.filter(provider => !isProviderCoolingDown(provider));
+  const providerOrder = healthyProviders.length > 0 ? healthyProviders : preferredProviders;
+  const deadline = Date.now() + 15_000;
+  let lastProviderError: unknown = null;
+  let identityRejected = false;
+
+  for (const provider of providerOrder) {
+    const providerPath = route.kind === 'movie'
+      ? 'movie/' + route.id
+      : 'tv/' + route.id + '/' + route.season + '/' + route.episode;
+    const endpoint = DIRECT_RESOLVER_BASE + '/' + providerPath
+      + '?server=' + encodeURIComponent(provider);
+    const directProviderPath = DIRECT_PROVIDER_ROUTES[provider]
+      ? DIRECT_PROVIDER_ROUTES[provider] + '/' + providerPath
+      : undefined;
+    try {
+      const payload = await fetchProviderPayload(endpoint, provider, deadline, directProviderPath);
+      const streams = providerStreams(payload, provider);
+      const payloadIdentity = getProviderIdentityText(payload);
+      const verifyIdentity = (candidate: any, requireEpisode = false): boolean => {
+        const identityText = (payloadIdentity + ' ' + getProviderIdentityText(candidate)).trim();
+        if (!hasProviderIdentitySignal(payload) && !hasProviderIdentitySignal(candidate)) {
+          identityRejected = true;
+          return false;
+        }
+        if (
+          hasUnsafeMediaMarker(identityText)
+          || !matchesProviderIdentity(identityText, identity, requireEpisode)
+        ) {
+          identityRejected = true;
+          return false;
+        }
+        return true;
+      };
+
+      if (provider === 'lamda') {
+        const englishStreams = streams.filter((stream: any) =>
+          String(stream?.language || '').toLowerCase() === 'english'
+          && (stream?.url || stream?.file)
+        );
+        for (const english of englishStreams) {
+          if (!verifyIdentity(english, true)) continue;
+          const playback = asDirectPlayback(english, 'English', undefined, {
+            allowLowQuality: identity.allowLowQuality,
+          });
+          if (playback && await probeDirectPlayback(playback, identity, false)) {
+            recordProviderOutcome(provider, true);
+            return { ...playback, provider };
+          }
+        }
+        identityRejected = true;
+      } else if (provider === 'prime') {
+        const englishSources = streams.filter((stream: any) => {
+          const language = String(stream?.language || '').toLowerCase();
+          return (language === 'english' || language === 'main' || language === 'original')
+            && (stream?.url || stream?.file);
+        });
+        for (const english of englishSources) {
+          if (!verifyIdentity(english, true)) continue;
+          const originalPlayback = asDirectPlayback(english, 'English original', undefined, {
+            providerProxy: String(english.type || '').toLowerCase() !== 'mp4',
+            allowLowQuality: identity.allowLowQuality,
+          });
+          if (originalPlayback && await probeDirectPlayback(originalPlayback, identity, false)) {
+            recordProviderOutcome(provider, true);
+            return { ...originalPlayback, provider };
+          }
+        }
+        identityRejected = true;
+      } else if (provider === 'moviebox') {
+        const englishStreams = (Array.isArray(payload?.url) ? payload.url : []).filter((stream: any) =>
+          String(stream?.lang || '').toLowerCase() === 'english'
+          && String(stream?.type || '').toLowerCase() === 'mp4'
+          && stream?.link
+        );
+        for (const english of englishStreams) {
+          if (!verifyIdentity(english, true)) continue;
+          const playback = asDirectPlayback({
+            url: english.link,
+            type: 'mp4',
+            quality: english.resolution,
+            label: english.lang,
+            name: english.name,
+            filename: english.filename,
+            fileName: english.fileName,
+            headers: MOVIEBOX_REQUEST_HEADERS,
+          }, 'English', undefined, {
+            proxy: true,
+            allowedHost: MOVIEBOX_MEDIA_HOST,
+            allowLowQuality: identity.allowLowQuality,
+          });
+          if (playback && await probeDirectPlayback(playback, identity, false)) {
+            recordProviderOutcome(provider, true);
+            return { ...playback, provider };
+          }
+        }
+        identityRejected = true;
+      } else if (provider === 'videasy' || provider === 'zeta' || provider === 'catflix') {
+        const sourceUrls = [
+          payload?.url,
+          ...(Array.isArray(payload?.all_urls) ? payload.all_urls : []),
+        ].filter((sourceUrl, index, values): sourceUrl is string =>
+          typeof sourceUrl === 'string' && values.indexOf(sourceUrl) === index,
+        );
+        if (!verifyIdentity(payload, false)) {
+          recordProviderOutcome(provider, false);
+          continue;
+        }
+        for (const sourceUrl of sourceUrls) {
+          const allowedHost = provider === 'videasy' ? ALTERNATE_HLS_MEDIA_HOSTS.videasy : undefined;
+          const playback = asDirectPlayback({
+            url: sourceUrl,
+            type: 'hls',
+            quality: payload?.label,
+            label: 'English original catalog fallback',
+            headers: payload?.headers || {},
+          }, 'English original', undefined, {
+            proxy: true,
+            allowedHost,
+            providerProxy: provider !== 'videasy',
+            allowLowQuality: identity.allowLowQuality,
+          });
+          if (playback && await probeDirectPlayback(playback, identity, false)) {
+            recordProviderOutcome(provider, true);
+            return { ...playback, provider };
+          }
+        }
+        identityRejected = true;
+      }
+
+      reportMediaFailure(provider);
+      recordProviderOutcome(provider, false);
+    } catch (error) {
+      lastProviderError = error;
+      rememberProviderFailure(provider, error);
+      recordProviderOutcome(provider, false);
+    }
+  }
+
+  if (identityRejected) {
+    throw new Error('No provider returned verified title and episode identity for this route. Playback is paused rather than showing unrelated media.');
+  }
+  if (lastProviderError) throw lastProviderError;
+  return null;
 }
 
 async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<DirectPlayback | null> {
