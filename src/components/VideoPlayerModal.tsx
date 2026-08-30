@@ -234,6 +234,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       if (!applyingOpeningFloor) enforceOpeningFloor();
     };
     const handleTimeUpdate = () => {
+      if (!applyingOpeningFloor && !enforceOpeningFloor()) return;
       if (performance.now() - lastSeekAt < 1500) {
         lastObservedTime = video.currentTime;
         return;
