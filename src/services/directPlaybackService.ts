@@ -63,15 +63,23 @@ export function getMinimumPlayableDurationSeconds(
   return Math.ceil(Math.max(kindFloor, estimateFloor));
 }
 
+const OPENING_BUMPER_FLOOR_SECONDS: Record<DirectPlaybackIdentity['kind'], number> = {
+  movie: 45,
+  tv: 15,
+  anime: 15,
+};
+
 /**
- * Do not expose the opening studio reel on normal movie playback. The first
- * 45 seconds are kept outside the seekable experience; CAM items are exempt
- * because their opening frames are often part of the only available capture.
+ * Do not expose opening studio/distributor bumpers on normal playback. Movies
+ * start after 45 seconds; episodic titles start after 15 seconds, which covers
+ * the short reels seen before otherwise verified episodes. CAM items are
+ * exempt because their opening frames are often part of the only available
+ * capture.
  */
 export function getOpeningBumperSkipSeconds(
   identity: Pick<DirectPlaybackIdentity, 'kind' | 'allowLowQuality'>,
 ): number {
-  return identity.kind === 'movie' && !identity.allowLowQuality ? 45 : 0;
+  return identity.allowLowQuality ? 0 : OPENING_BUMPER_FLOOR_SECONDS[identity.kind];
 }
 
 const DIRECT_RESOLVER_BASE = '/api/vidnest';
