@@ -5,6 +5,7 @@ import { getServersForItem } from '../services/mediaService';
 import {
   DirectPlayback,
   DirectPlaybackIdentity,
+  getOpeningBumperSkipSeconds,
   getMinimumPlayableDurationSeconds,
   isDirectVidNestRoute,
   recordDirectPlaybackOutcome,
@@ -17,6 +18,7 @@ interface DirectVideoPlayerProps {
   onError: (reason?: string) => void;
   onEnded?: () => void;
   minimumDurationSeconds: number;
+  openingBumperSkipSeconds: number;
   onNeedUserGesture?: () => void;
 }
 
@@ -42,6 +44,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
   onError,
   onEnded,
   minimumDurationSeconds,
+  openingBumperSkipSeconds,
   onNeedUserGesture,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -49,6 +52,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
   const onErrorRef = useRef(onError);
   const onNeedUserGestureRef = useRef(onNeedUserGesture);
   const minimumDurationRef = useRef(minimumDurationSeconds);
+  const openingBumperSkipRef = useRef(openingBumperSkipSeconds);
   const readyReportedRef = useRef(false);
   const failedRef = useRef(false);
   const [needsUserGesture, setNeedsUserGesture] = useState(false);
@@ -59,7 +63,8 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     onErrorRef.current = onError;
     onNeedUserGestureRef.current = onNeedUserGesture;
     minimumDurationRef.current = minimumDurationSeconds;
-  }, [minimumDurationSeconds, onError, onNeedUserGesture, onReady]);
+    openingBumperSkipRef.current = openingBumperSkipSeconds;
+  }, [minimumDurationSeconds, onError, onNeedUserGesture, onReady, openingBumperSkipSeconds]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -68,6 +73,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     const frameVideo = video as FrameAwareVideo;
     let hls: Hls | null = null;
     let healthTimer: number | null = null;
+    let openingSeekTimer: number | null = null;
     let frameCallbackId: number | null = null;
     let healthStartedAt: number | null = null;
     let startingPosition = 0;
@@ -75,6 +81,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     let lastObservedTime: number | null = null;
     let lastSeekAt = 0;
     let loopResetCount = 0;
+    let applyingOpeningFloor = false;
     let disposed = false;
 
     readyReportedRef.current = false;
@@ -169,8 +176,39 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       healthTimer = window.setTimeout(checkPlaybackHealth, 500);
     };
 
+    const getOpeningFloor = () => {
+      const duration = video.duration;
+      if (
+        openingBumperSkipRef.current <= 0
+        || !Number.isFinite(duration)
+        || duration <= 0
+      ) {
+        return 0;
+      }
+      return Math.min(openingBumperSkipRef.current, Math.max(0, duration - 1));
+    };
+
+    const enforceOpeningFloor = (): boolean => {
+      const floor = getOpeningFloor();
+      const currentTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      if (floor <= 0 || currentTime >= floor - 0.25) return true;
+      applyingOpeningFloor = true;
+      video.currentTime = floor;
+      applyingOpeningFloor = false;
+      return false;
+    };
+
     const beginHealthCheck = () => {
       if (healthStartedAt !== null || disposed || failedRef.current) return;
+      if (!enforceOpeningFloor()) {
+        if (openingSeekTimer === null) {
+          openingSeekTimer = window.setTimeout(() => {
+            openingSeekTimer = null;
+            beginHealthCheck();
+          }, 250);
+        }
+        return;
+      }
       healthStartedAt = performance.now();
       startingPosition = video.currentTime;
       checkPlaybackHealth();
@@ -193,6 +231,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       lastSeekAt = performance.now();
       lastObservedTime = null;
       loopResetCount = 0;
+      if (!applyingOpeningFloor) enforceOpeningFloor();
     };
     const handleTimeUpdate = () => {
       if (performance.now() - lastSeekAt < 1500) {
@@ -241,6 +280,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       disposed = true;
       window.clearTimeout(playTimer);
       clearHealthTimer();
+      if (openingSeekTimer !== null) window.clearTimeout(openingSeekTimer);
       if (frameCallbackId !== null) frameVideo.cancelVideoFrameCallback?.(frameCallbackId);
       video.removeEventListener('canplay', handleCanPlay);
       video.removeEventListener('playing', handlePlaying);
@@ -357,6 +397,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     playbackIdentity.kind,
     currentEpisode?.runtimeSeconds,
   );
+  const openingBumperSkipSeconds = getOpeningBumperSkipSeconds(playbackIdentity);
 
   useEffect(() => {
     setActiveServer(availableServers[0] ?? null);
@@ -664,6 +705,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               onError={handleDirectPlaybackFailure}
               onNeedUserGesture={() => setIsLoading(false)}
               minimumDurationSeconds={minimumPlayableDurationSeconds}
+              openingBumperSkipSeconds={openingBumperSkipSeconds}
               onEnded={onToggleWatched}
             />
           ) : directRoute ? (
@@ -715,6 +757,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               }}
               onNeedUserGesture={() => setIsLoading(false)}
               minimumDurationSeconds={minimumPlayableDurationSeconds}
+              openingBumperSkipSeconds={openingBumperSkipSeconds}
               onEnded={onToggleWatched}
             />
           ) : (

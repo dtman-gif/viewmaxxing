@@ -63,6 +63,17 @@ export function getMinimumPlayableDurationSeconds(
   return Math.ceil(Math.max(kindFloor, estimateFloor));
 }
 
+/**
+ * Do not expose the opening studio reel on normal movie playback. The first
+ * 45 seconds are kept outside the seekable experience; CAM items are exempt
+ * because their opening frames are often part of the only available capture.
+ */
+export function getOpeningBumperSkipSeconds(
+  identity: Pick<DirectPlaybackIdentity, 'kind' | 'allowLowQuality'>,
+): number {
+  return identity.kind === 'movie' && !identity.allowLowQuality ? 45 : 0;
+}
+
 const DIRECT_RESOLVER_BASE = '/api/vidnest';
 const DIRECT_PROVIDER_BASE = 'https://new.vidnest.fun';
 const DIRECT_PROVIDER_ROUTES: Record<string, string> = {
