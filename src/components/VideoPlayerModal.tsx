@@ -8,24 +8,54 @@ import {
   recordDirectPlaybackOutcome,
   resolveDirectVidNestPlayback,
 } from '../services/directPlaybackService';
+import {
+  PlaybackPreferences,
+  readPlaybackPreferences,
+  subscribePlaybackPreferences,
+  writePlaybackPreferences,
+} from '../services/playbackPreferences';
 
 interface DirectVideoPlayerProps {
   playback: DirectPlayback;
   onReady: () => void;
   onError: () => void;
   onEnded?: () => void;
+  initialVolume: number;
+  initialMuted: boolean;
+  onVolumeChange: (volume: number, muted: boolean) => void;
 }
 
-const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady, onError, onEnded }) => {
+const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
+  playback,
+  onReady,
+  onError,
+  onEnded,
+  initialVolume,
+  initialMuted,
+  onVolumeChange,
+}) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const onReadyRef = useRef(onReady);
   const onErrorRef = useRef(onError);
+  const onVolumeChangeRef = useRef(onVolumeChange);
+  const initialVolumeRef = useRef(initialVolume);
+  const initialMutedRef = useRef(initialMuted);
   const readyReportedRef = useRef(false);
 
   useEffect(() => {
     onReadyRef.current = onReady;
     onErrorRef.current = onError;
-  }, [onError, onReady]);
+    onVolumeChangeRef.current = onVolumeChange;
+    initialVolumeRef.current = initialVolume;
+    initialMutedRef.current = initialMuted;
+  }, [initialMuted, initialVolume, onError, onReady, onVolumeChange]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.volume = initialVolume;
+    video.muted = initialMuted;
+  }, [initialMuted, initialVolume]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -44,9 +74,18 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady
         track.mode = 'disabled';
       });
     };
+    const applyVolume = () => {
+      video.volume = initialVolumeRef.current;
+      video.muted = initialMutedRef.current;
+    };
+    const handleVolumeChange = () => {
+      onVolumeChangeRef.current(video.volume, video.muted);
+    };
     video.addEventListener('canplay', handleCanPlay);
     video.addEventListener('error', handleError);
     video.addEventListener('loadedmetadata', disableCaptions);
+    video.addEventListener('loadedmetadata', applyVolume);
+    video.addEventListener('volumechange', handleVolumeChange);
 
     if (playback.type === 'hls' && Hls.isSupported()) {
       hls = new Hls({ enableWorker: true, lowLatencyMode: false });
@@ -74,6 +113,8 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({ playback, onReady
       video.removeEventListener('canplay', handleCanPlay);
       video.removeEventListener('error', handleError);
       video.removeEventListener('loadedmetadata', disableCaptions);
+      video.removeEventListener('loadedmetadata', applyVolume);
+      video.removeEventListener('volumechange', handleVolumeChange);
       hls?.destroy();
       video.removeAttribute('src');
       video.load();
@@ -139,6 +180,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [failedServerIds, setFailedServerIds] = useState<string[]>([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTheater, setIsTheater] = useState(false);
+  const [playbackPreferences, setPlaybackPreferences] = useState<PlaybackPreferences>(() => readPlaybackPreferences());
 
   const isSeries = item.kind !== 'Movie' && !!(item.seasons && item.seasons.length > 0);
   const currentSeason = isSeries ? item.seasons?.find(s => s.seasonNumber === seasonNumber) : undefined;
@@ -168,6 +210,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
     return () => clearTimeout(timer);
   }, [activeServer?.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading]);
+
+  useEffect(() => subscribePlaybackPreferences(setPlaybackPreferences), []);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -252,6 +296,18 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     );
     setIsLoading(true);
     setHasTimeout(true);
+  };
+
+  const handlePlaybackVolumeChange = (volume: number, muted: boolean) => {
+    if (Math.abs(playbackPreferences.volume - volume) < 0.001 && playbackPreferences.muted === muted) return;
+    const next = { volume, muted };
+    setPlaybackPreferences(next);
+    writePlaybackPreferences(next);
+  };
+
+  const applyNativeVideoPreferences = (video: HTMLVideoElement) => {
+    video.volume = playbackPreferences.volume;
+    video.muted = playbackPreferences.muted;
   };
 
   const embedUrl = activeServer?.getEmbedUrl(item, seasonNumber, episodeNumber) || '';
@@ -415,6 +471,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 markActiveServerFailed();
               }}
               onEnded={onToggleWatched}
+              initialVolume={playbackPreferences.volume}
+              initialMuted={playbackPreferences.muted}
+              onVolumeChange={handlePlaybackVolumeChange}
             />
           ) : directRoute ? (
             <div className="flex h-full items-center justify-center bg-black p-6 text-center">
@@ -450,9 +509,16 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               src={embedUrl}
               controls
               autoPlay
+              ref={(video) => {
+                if (video) applyNativeVideoPreferences(video);
+              }}
               onCanPlay={() => setIsLoading(false)}
-              onLoadedData={() => setIsLoading(false)}
+              onLoadedData={(event) => {
+                applyNativeVideoPreferences(event.currentTarget);
+                setIsLoading(false);
+              }}
               onPlay={() => setIsLoading(false)}
+              onVolumeChange={(event) => handlePlaybackVolumeChange(event.currentTarget.volume, event.currentTarget.muted)}
               onEnded={() => onToggleWatched?.()}
               onError={markActiveServerFailed}
               onLoadStart={() => setIsLoading(true)}
@@ -546,6 +612,31 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                   ? 'Original audio · captions off'
                   : 'English audio · CC off by default'}
               </span>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/20 px-2.5 py-1.5">
+              <label htmlFor="viewmaxxing-player-volume" className="text-[10px] font-mono text-gray-400 whitespace-nowrap">
+                Start volume {Math.round(playbackPreferences.volume * 100)}%
+              </label>
+              <input
+                id="viewmaxxing-player-volume"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value={Math.round(playbackPreferences.volume * 100)}
+                onChange={(event) => handlePlaybackVolumeChange(Number(event.target.value) / 100, playbackPreferences.muted)}
+                aria-label="Default native playback volume"
+                className="h-1.5 w-20 cursor-pointer accent-cyan"
+              />
+              <button
+                type="button"
+                onClick={() => handlePlaybackVolumeChange(playbackPreferences.volume, !playbackPreferences.muted)}
+                className="rounded-lg border border-white/10 px-2 py-1 text-[10px] font-bold text-gray-300 hover:border-cyan/50 hover:text-white"
+                aria-pressed={playbackPreferences.muted}
+              >
+                {playbackPreferences.muted ? 'Muted' : 'Sound on'}
+              </button>
             </div>
 
             {/* Episode Navigation Buttons */}

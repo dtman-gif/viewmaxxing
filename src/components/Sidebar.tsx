@@ -1,4 +1,10 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import {
+  PlaybackPreferences,
+  readPlaybackPreferences,
+  subscribePlaybackPreferences,
+  writePlaybackPreferences,
+} from '../services/playbackPreferences';
 
 interface SidebarProps {
   activeTab: string;
@@ -24,6 +30,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   showHidden,
   onToggleShowHidden,
 }) => {
+  const [playbackPreferences, setPlaybackPreferences] = useState<PlaybackPreferences>(() => readPlaybackPreferences());
+
+  useEffect(() => subscribePlaybackPreferences(setPlaybackPreferences), []);
+
+  const handleStartingVolumeChange = (value: number) => {
+    const next = { ...playbackPreferences, volume: value };
+    setPlaybackPreferences(next);
+    writePlaybackPreferences(next);
+  };
+
   const navItems = [
     {
       id: 'home',
@@ -114,18 +130,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Useful shortcuts */}
+        {/* Compact quick start */}
         <div className="px-1">
-          <div className="w-full rounded-2xl bg-gradient-to-br from-magenta/10 via-purple-950/25 to-cyan/10 border border-magenta/20 p-3.5 shadow-inner space-y-3">
+          <div className="w-full rounded-2xl bg-gradient-to-br from-magenta/10 via-purple-950/25 to-cyan/10 border border-magenta/20 p-3 shadow-inner space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan font-mono">Quick start</p>
-                <h2 className="mt-1 text-sm font-display font-extrabold text-white">Pick up where you left off</h2>
+                <h2 className="mt-1 text-sm font-display font-extrabold text-white">Start watching faster</h2>
               </div>
               <span className="rounded-full border border-white/10 bg-black/20 px-2 py-0.5 text-[9px] font-mono text-gray-400">LOCAL</span>
             </div>
             <p className="text-[11px] text-gray-400 leading-relaxed">
-              Resume a title or jump straight into movie night.
+              Resume a title or jump into movie night.
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -154,35 +170,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="truncate">Movie night</span>
               </button>
             </div>
+            <div className="rounded-xl border border-white/[0.08] bg-black/20 px-2.5 py-2">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="viewmaxxing-start-volume" className="text-[10px] font-bold text-gray-300">
+                  Starting volume
+                </label>
+                <span className="text-[10px] font-mono text-cyan">{Math.round(playbackPreferences.volume * 100)}%</span>
+              </div>
+              <input
+                id="viewmaxxing-start-volume"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value={Math.round(playbackPreferences.volume * 100)}
+                onChange={(event) => handleStartingVolumeChange(Number(event.target.value) / 100)}
+                aria-label="Default native playback volume"
+                className="mt-1.5 h-1.5 w-full cursor-pointer accent-cyan"
+                title="Choose the volume used when a native title starts"
+              />
+              <p className="mt-1 text-[9px] leading-relaxed text-gray-500">Used when the app owns the player.</p>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Honest playback guard */}
-      <div className="space-y-3">
-        <div className="p-3.5 glass-panel rounded-2xl border border-cyan/20 bg-gradient-to-br from-panel/90 to-[#0d071b] shadow-xl space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2 text-xs font-bold text-cyan">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan" />
-              </span>
-              <span>Playback guard</span>
-            </div>
-            <span className="text-[9px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-1.5 py-0.5 rounded">
-              IN APP
-            </span>
-          </div>
-          <div className="space-y-1.5 text-[10px] text-gray-400">
-            <div className="flex items-center gap-2"><span className="text-emerald-400">✓</span><span>Approved routes only</span></div>
-            <div className="flex items-center gap-2"><span className="text-emerald-400">✓</span><span>English-first source selection</span></div>
-            <div className="flex items-center gap-2"><span className="text-emerald-400">✓</span><span>Failed routes stay closed</span></div>
-          </div>
-        </div>
-        <p className="px-1 text-[10px] leading-relaxed text-gray-500">
-          A route can still be unavailable when its upstream server is down.
-        </p>
-      </div>
+      <p className="px-1 text-[10px] leading-relaxed text-gray-500">
+        Availability can vary by title and country; the app will not pretend an unavailable route works.
+      </p>
       {hiddenCount > 0 && (
         <button
           type="button"

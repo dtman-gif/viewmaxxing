@@ -58,6 +58,12 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     }
   };
 
+  const justWatchUrl = `https://www.justwatch.com/us/search?q=${encodeURIComponent(item.title)}`;
+  const tmdbType = item.seasons && item.seasons.length > 0 ? 'tv' : 'movie';
+  const tmdbWatchUrl = item.tmdbId
+    ? `https://www.themoviedb.org/${tmdbType}/${item.tmdbId}/watch?locale=US`
+    : null;
+
   return (
     <div
       onClick={handleBackdropClick}
@@ -148,6 +154,33 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               <p className="text-sm text-gray-300 leading-relaxed max-w-2xl">
                 {item.synopsis}
               </p>
+
+              <div className="max-w-2xl rounded-xl border border-cyan-500/20 bg-cyan-500/5 px-3 py-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-cyan">Where to watch legally</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-gray-400">
+                  Availability changes by country and release window. Check a current listing before choosing a service.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <a
+                    href={justWatchUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-lg border border-cyan/30 bg-cyan/10 px-2.5 py-1.5 text-[10px] font-bold text-cyan transition hover:bg-cyan/20"
+                  >
+                    JustWatch availability ↗
+                  </a>
+                  {tmdbWatchUrl && (
+                    <a
+                      href={tmdbWatchUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[10px] font-bold text-gray-300 transition hover:border-magenta/40 hover:text-white"
+                    >
+                      TMDB watch options ↗
+                    </a>
+                  )}
+                </div>
+              </div>
 
               {item.status && (
                 <p className="max-w-2xl rounded-xl border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs leading-relaxed text-yellow-200">
