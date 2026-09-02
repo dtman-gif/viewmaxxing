@@ -56,6 +56,9 @@ function providerApiDevProxy() {
             || sourceUrl.hostname === 'upcloud.animanga.fun';
           const isKnownMediaHost = sourceUrl.hostname === 'i-arch-400.rasta428jem.com'
             || sourceUrl.hostname.endsWith('.rasta428jem.com');
+          if (sourceUrl.hostname === 'cdn.kryntal.top' && sourceUrl.pathname.startsWith('/anime/')) {
+            sourceUrl.hostname = 'cdn.watching.onl';
+          }
           const isAnimeMediaHost = sourceUrl.hostname === 'cdn.watching.onl';
           if (!isProviderProxy && !isKnownMediaHost && !isAnimeMediaHost) {
             response.statusCode = 403;
@@ -137,7 +140,7 @@ function providerApiDevProxy() {
           if (parts[0] === 'movie' && /^\d+$/.test(parts[1] || '') && parts.length === 2) {
             upstreamPath = provider === 'lamda'
               ? `allmovies/movie/${parts[1]}`
-              : `hollymoviehd/movie/${parts[1]}`;
+              : `vidrock/movie/${parts[1]}`;
           } else if (
             parts[0] === 'tv'
             && /^\d+$/.test(parts[1] || '')
@@ -147,7 +150,7 @@ function providerApiDevProxy() {
           ) {
             upstreamPath = provider === 'lamda'
               ? `allmovies/tv/${parts[1]}/${parts[2]}/${parts[3]}`
-              : `hollymoviehd/tv/${parts[1]}/${parts[2]}/${parts[3]}`;
+              : `vidrock/tv/${parts[1]}/${parts[2]}/${parts[3]}`;
           } else if (
             parts[0] === 'anime'
             && /^\d+$/.test(parts[1] || '')

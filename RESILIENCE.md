@@ -3,6 +3,218 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Resolver egress recovery and English anime guard - 2026-08-27 (live)
+
+- The client recognizes the encrypted 403/IP-rate-limit response from the
+  same-origin Pages resolver and makes one bounded browser-side fallback to the
+  first-party `new.vidnest.fun` route. A short in-page cooldown prevents a
+  blocked Pages egress from being retried for every title.
+- Movie and TV fallback routes preserve the explicit English stream checks.
+  Anime `/dub` accepts only an English-labelled, Dub, MAIN, or Original source;
+  it never changes a requested Dub route into `/sub`.
+- When the Hianime route is unavailable, the server-side APKBox-style
+  GogoAnime/MegaVid fallback remains English-scoped and native. The reported
+  MegaPlay Naruto Shippuden Episode 362 route is not exposed by this web
+  player, so its known wrong-title result cannot be selected.
+- The media relay rewrites only the known legacy anime CDN path to the current
+  allow-listed alias and preserves content-disposition for identity checks.
+
+Release state: commit `8a953bf` is pushed to `main`. The first upload from the
+named release worktree was preview deployment `7648a493`; the explicit
+production deployment to the `main` Pages branch is `83381135`. Both the
+deployment URL and `https://view.maxxtopia.com/` serve bundle
+`index-DJgG6lPi.js` after cache-busting.
+
+Live checks passed: the provider-health endpoint remains an honest HTTP 503
+with `provider-network/rate_limited` and six blocked canaries, while a normal
+browser fetched the direct first-party Hianime resolver at HTTP 200 after the
+same-origin route returned `provider_circuit_open`. Naruto: Shippuden Season 17
+Episode 1 (the catalog's overall Episode 362) rendered the English Dub with
+zero iframes, `readyState 4`, no media error, and an advancing playhead from
+about 10.9 to 16.9 seconds. Snowfall Season 1 Episode 1 passed the same native
+browser proof, advancing from about 10.3 to 16.3 seconds. The unsupported
+MegaPlay Naruto Episode 362 route returns HTTP 404, so the reported wrong-title
+source cannot be selected. This proves the deployed route at check time; it
+does not guarantee third-party provider permanence or physical-device playback.
+
+## Native anime fallback repair - 2026-08-26 (live)
+
+- When the Hianime resolver returns an upstream error, the native resolver now
+  tries the APKBox-validated GogoAnimeBy/MegaVid path for the same AniList
+  identity and episode. The response stays native HLS; it never opens the
+  GogoAnimeBy page or an iframe. A narrow Re:ZERO Season 3 AniList-to-MAL
+  mapping covers the case where AniList returns no `idMal` even though the
+  source is present.
+- MegaVid sources are accepted only over HTTPS from `megavid.buzz` or
+  `cp.megavid.buzz` and only on `/hls/` or `/vid/` paths. Subtitle tracks are
+  separately limited to the provider's `/sub/` path and are wrapped through
+  the existing media proxy. The resolver preflights the proxy manifest before
+  caching a source; the browser preflights again before mounting Hls.js.
+- The player now automatically advances to the next verified audio route when
+  a resolved route is stale, preserving the requested language labels and the
+  fail-closed behavior. A local Re:ZERO Season 3 browser check used no iframe,
+  reached `readyState 4`, and advanced past ten seconds after the stale first
+  route was rejected.
+- A direct probe of the remaining VidNest alternatives found no additional
+  native route that met the contract: Sigma returned a Cloudflare HTML
+  challenge, Filxer returned an expired/HTML path, and OPhim's media host no
+  longer resolved. None was enabled. The combined catalog audit covered the
+  368-title catalog and 11,377 listed episodes at 1,665 resolver -> manifest ->
+  first-segment checkpoints (the full boundary sweep plus four standalone
+  anime-movie checks): 1,633 passed (98.1%). All 366 non-status titles had at
+  least one passing approved route; 349 passed every sampled checkpoint and 17
+  retained episode-specific upstream failures. The two status entries remain
+  explicitly closed: one CAM-only title and one offline title.
+
+Production release: commit `2053b29` was pushed to `main` and deployed to the
+`viewmaxxing` Pages project at `460e2038.viewmaxxing.pages.dev`. The cache-busted
+custom domain served HTTP 200 and the new `index-C7YreCTs.js` bundle. Live
+provider health returned HTTP 200 with user-facing status `healthy`, Videasy as
+the approved fallback, and Zeta also accepted; Lamda and Prime still return
+upstream HTTP 502, while MovieBox is rejected at the production edge.
+
+Live browser checks on the custom domain verified both repaired anime and TV
+paths: Re:ZERO Season 3 Episode 1 reached 11.8 seconds and Teen Titans Season
+1 Episode 1 reached 10.79 seconds, each with `readyState 4`, no media error,
+active playback, and zero iframes. This proves the deployed native route at
+the check time; it does not guarantee third-party provider permanence or
+physical Android-TV playback.
+
+## VidNest contract sync and playback closure - 2026-08-26
+
+- The current VidNest front end was rechecked against its live provider map.
+  Prime now uses the `vidrock` TV/movie handlers and returns its media records
+  under `sources`; the relay previously called the retired Prime
+  `hollymoviehd` handler and only understood `streams`.
+- A shared provider-route registry now feeds both the native relay and the
+  health canary. Resolver and media fetches use `cache: no-store`, so signed
+  media URLs and short-lived provider responses cannot be reused from a stale
+  Cloudflare cache entry.
+- The repair is committed as `8593352`, pushed to the release branch, and is
+  live in Pages deployment `ab75deb8`. The custom domain serves the new bundle
+  `index-BMvY7x82.js`.
+- Live health checks for all five rotating canaries report service `healthy`
+  with Videasy as the approved native fallback. Browser checks of Drake & Josh,
+  Zoey 101, Teen Titans, and Avatar: The Last Airbender each reached
+  `readyState 4`, advanced beyond two seconds, had no media error, and used
+  zero iframes.
+- The remaining provider-specific failures are upstream and were reproduced
+  after the repair: Lamda `allmovies` and corrected Prime `vidrock` return
+  Cloudflare HTTP 502; MovieBox returns an English MP4 URL but its media edge
+  returns HTTP 427 to the Pages relay. Current unapproved VidNest alternatives
+  also returned upstream 502s. No unsafe or unapproved route was enabled.
+
+The site is therefore playable for the reported titles through the approved
+native fallback, but Lamda, Prime, and MovieBox are not individually healthy.
+Their recovery remains visible to the canary and must be revalidated through
+resolver, media, and advancing-playback checks before being called restored.
+
+## Release closure and live verification - 2026-08-26
+
+- Viewmaxxing source commit `7eea643` is pushed to `main`. The verified build
+  is live in the production Pages deployment `40d602d7` and the custom domain
+  serves the new bundle `index-C7FYcVoT.js`.
+- The production `VIEWMAXXING_RUNTIME` KV namespace is initialized with an
+  empty provider policy, so no approved route is intentionally disabled. The
+  suite-monitor source is pushed as `7f31b6b` and the live Worker version is
+  `12908db2-86dc-4fec-948a-5ccfe3a58697`.
+- Cache-busted live checks returned site HTTP 200, provider telemetry HTTP 200,
+  and a JSON provider-health response. The provider-health response is still
+  HTTP 503 with all five approved routes returning 403 and
+  `incident.scope=provider-network` / `reason=rate_limited`; the same result
+  persisted after a 22-second cooldown recheck. This is the upstream condition
+  the release now surfaces and contains, not a failed Pages deployment.
+- The live monitor returned valid JSON (HTTP 503 because the provider canary is
+  genuinely down), included both Viewmaxxing checks, and did not reproduce the
+  prior Worker exception. Telemetry was quiet at the verification moment, with
+  no synthetic production failures injected.
+
+The remaining playback gate is a real browser/device long-play check after the
+approved provider edge recovers. No unverified APKBox iframe or mirror route
+was enabled to make the current 403 look healthy.
+
+## Provider edge rate-limit hardening - 2026-08-26
+
+The 403 incident exposed an availability gap rather than a route-safety gap:
+all five logical providers share the `new.vidnest.fun` resolver edge, so an
+IP-level rate-limit block could remove every native route at once.
+
+- The native relay now keeps a short, best-effort edge circuit state in the
+  Cloudflare Cache API. Two provider paths showing 403/429 responses open a
+  20-second shared cooldown; later requests return a safe circuit response
+  without calling the upstream again. Each approved native fallback gets at
+  most one bounded probe per cooldown, so two legacy failures cannot hide a
+  healthy MovieBox/Videasy/Zeta route. Cache failures are fail-open and leave
+  the existing approved-route checks in charge.
+- The health canary now exercises the same `/api/vidnest` resolver and media
+  relay path used by the browser, rather than validating only a separate direct
+  Worker-to-upstream path. Health responses are edge-cached for 15 seconds so
+  the status panel cannot create a probe storm.
+- The web app polls the status channel without making it a startup dependency.
+  It shows a clear provider-network incident or approved backup-route notice;
+  browsing and local progress remain available while playback recovers.
+- The player keeps its English-only, exact-host, no-CAM, no-watermark,
+  popup-free, fail-closed rules. A status banner or circuit is not proof that
+  every title or physical TV device is playable.
+
+### Current risk register
+
+| Risk | Blast radius | Detection | Fix class | Plan B |
+| --- | --- | --- | --- | --- |
+| Shared provider edge rate-limits the native resolver | EVERYONE | Two relay paths return 403/429; canary marks `provider-network` | HOT | Open the short edge circuit, show the incident state, and retry after cooldown |
+| One title/provider has a route-specific miss | SOME users | Canary has no approved route but no provider-network incident | REBUILD | Keep the title fail-closed and revalidate another approved route |
+| Health endpoint becomes unavailable | EVERYONE for status visibility | App receives no valid health payload | HOT | Fail open to normal playback logic; do not block browsing or startup |
+| A provider response changes after health is green | SOME users | Native media preflight or advancing-playback failure | REBUILD | Use the approved in-player fallback, report the bounded aggregate, and retain the unavailable state |
+| Browser failure reports are abused or become noisy | EVERYONE for monitoring signal | Per-browser daily cap, strict event schema, and short-lived edge rate limit | HOT | Drop malformed/excess events; playback never depends on telemetry |
+| A provider must be retired before a rebuild | EVERYONE for that route | Operator policy read by relay and health check | HOT | Disable only the failing provider in `VIEWMAXXING_RUNTIME`; fail open if the control channel itself is unavailable |
+
+### Safeguard closure - 2026-08-26
+
+- Anonymous browser outcome reporting is now bounded to 20 events per browser
+  per UTC day, accepts only provider/phase/outcome enums, hard-limits request
+  body streaming to 1 KB, stores ten minutes of aggregate counts, and keeps no
+  title, episode, account, device, or raw IP.
+  The health payload exposes an elevated user-failure signal for the monitor;
+  telemetry failure cannot block playback.
+- A runtime provider policy is now read from the dedicated
+  `VIEWMAXXING_RUNTIME` KV namespace through a 15-second fail-open cache. A
+  provider can be disabled within that bounded cache window while it is reviewed, without a new
+  bundle; an expired or unavailable policy returns to the normal approved
+  behavior. The policy is operator-written only, not browser-writable.
+  The production namespace is `499980cb0210476883bcb0b588acadd4`, and the
+  control key is `provider-policy`. To temporarily retire a route, write a
+  short-lived JSON policy with Wrangler and include only an approved provider
+  ID in `disabledProviders`; write an empty list to restore it after the
+  resolver, media, and advancing-playback checks pass.
+- The native player now treats `canplay` as media acceptance and records a
+  success only after the playhead advances past two seconds. This preserves the
+  full resolver -> media -> advancing-playback distinction in live evidence.
+- APKBox route research found `vidlink.pro` and `vidsrc.mov` are embed-player
+  surfaces, not independently proven native media origins; earlier device notes
+  also recorded dead or transport-unsafe mirrors. No new route met the current
+  popup-free, native, English, host-allowlisted acceptance contract, so none
+  was enabled. Adding a second label under `new.vidnest.fun` would not solve the
+  shared-edge failure.
+
+The remaining human gate is long-play and physical Android-TV/VSeeBox behavior;
+software cannot prove that from a desktop canary. The release now detects and
+contains the known all-user failure classes, fails closed when proof is absent,
+and gives the operator a hot route-disable control for future provider changes.
+
+Example operator controls (run from the release repo; never put credentials in
+the JSON):
+
+```text
+npx wrangler kv key put provider-policy '{"version":1,"disabledProviders":["lamda"],"reason":"reviewing upstream failures","updatedAt":"2026-08-26T00:00:00.000Z","expiresAt":1798329600000}' --binding=VIEWMAXXING_RUNTIME --remote
+npx wrangler kv key put provider-policy '{"version":1,"disabledProviders":[],"reason":null,"updatedAt":"2026-08-26T00:00:00.000Z"}' --binding=VIEWMAXXING_RUNTIME --remote
+```
+
+The monitor now checks both the provider canary and the aggregate browser
+failure signal. Those checks are intentionally separate: a canary proves a
+route from the edge, while telemetry catches failures that a rotating title
+or a 15-minute sweep could miss. The aggregate is bounded best-effort signal,
+not an exact analytics ledger; it cannot block or redirect playback.
+
 ## Catalog-first live ranking and sidebar utility - 2026-08-26
 
 - The live catalog service remains active as a cache-first ranking signal, but

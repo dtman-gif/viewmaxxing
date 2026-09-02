@@ -7,8 +7,10 @@ import { MediaDetailsModal } from './components/MediaDetailsModal';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { WatchHistoryModal } from './components/WatchHistoryModal';
 import { AccountModal } from './components/AccountModal';
+import { ProviderStatusBanner } from './components/ProviderStatusBanner';
 import { MediaItem, Episode, WatchProgress } from './types/media';
 import { fetchLiveCatalogPulse, LiveCatalogSource } from './services/liveCatalogService';
+import { fetchProviderHealth, ProviderHealthSnapshot } from './services/providerHealthService';
 import {
   AccountState,
   AccountUser,
@@ -91,6 +93,7 @@ export default function App() {
     ? 'tv'
     : 'trending';
   const [liveCatalogItems, setLiveCatalogItems] = useState<MediaItem[]>([]);
+  const [providerHealth, setProviderHealth] = useState<ProviderHealthSnapshot | null>(null);
 
   useEffect(() => {
     const enabled = !searchQuery && activeCategory !== 'Anime';
@@ -105,6 +108,25 @@ export default function App() {
     });
     return () => { cancelled = true; };
   }, [activeCategory, liveCatalogSource, searchQuery]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number | null = null;
+
+    const poll = async () => {
+      const next = await fetchProviderHealth();
+      if (cancelled) return;
+      setProviderHealth(next);
+      const delay = next?.incident.scope === 'provider-network' ? 30_000 : 90_000;
+      timer = window.setTimeout(() => { void poll(); }, delay);
+    };
+
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, []);
 
   // Playing state for Video Player Modal
   const [playingState, setPlayingState] = useState<{
@@ -621,6 +643,8 @@ export default function App() {
         accountUser={accountUser}
         onOpenAccount={() => setIsAccountOpen(true)}
       />
+
+      {providerHealth && <ProviderStatusBanner health={providerHealth} />}
 
       <div className="flex flex-1 overflow-hidden">
         {/* Left Sidebar */}

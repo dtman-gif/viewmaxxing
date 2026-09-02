@@ -4,18 +4,14 @@ const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
   's1e1': 'https://ia600407.us.archive.org/24/items/nicktoons-airings-2014-2018/Nicktoons%20Airing%20Supah%20Ninjas%20June%208%2C%202014%20at%20402am%20%28SD%20X2%20Version%29%20%28RECREATION%29.mp4',
 };
 
-// These AniList records are correct title identities, but VidNest's
-// AnimePahe endpoint currently returns its own fetch-error page for them.
-// Their TMDB TV routes were smoke-tested instead, so expose only the verified
-// original-audio fallback until a healthy English-dub route is available.
+// These records still use the verified TMDB route while their AniList/Hianime
+// identity is being reviewed. Titles with a valid AniList identity now use the
+// native Hianime -> MegaVid fallback chain instead of being forced through a
+// separate TV lookup.
 const ANIME_TMDB_FALLBACK_IDS = new Set([
   'overlord-anime',
   'mushoku-tensei-anime',
   'slime-isekai-anime',
-  'dandadan',
-  'bleach-thousand-year-blood-war',
-  'fate-apocrypha',
-  '91-days',
 ]);
 
 export function normalizeSearchText(value: string): string {
@@ -412,6 +408,72 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
   'Re:ZERO - Starting Life in Another World': [ { season: 1, epCount: 25 }, { season: 2, epCount: 25 }, { season: 3, epCount: 16 } ]
 };
 
+// Conservative runtime profiles keep a trailer, studio reel, or intro-only
+// response from passing the native player's duration gate. These are catalog
+// profiles, not claims about an individual provider's exact encode length.
+const SHORT_FORM_SHOWS = [
+  'bluey',
+  'the penguins of madagascar',
+  "the emperor's new school",
+  'ed edd n eddy',
+  'kick buttowski',
+  'adventure time',
+  'regular show',
+].map(normalizeSearchText);
+
+const LONG_FORM_SHOWS = [
+  'snowfall',
+  'from',
+  'breaking bad',
+  'better call saul',
+  'game of thrones',
+  'house of the dragon',
+  'the boys',
+  'stranger things',
+  'the last of us',
+  'succession',
+  'severance',
+  'dexter',
+  'the mandalorian',
+  'peaky blinders',
+  'the sopranos',
+  'the wire',
+  'shogun',
+  'reacher',
+  'silo',
+  'fallout',
+  'yellowjackets',
+  'mayor of kingstown',
+  'tulsa king',
+  'yellowstone',
+  'the witcher',
+  'squid game',
+  'westworld',
+  'true detective',
+  'fargo',
+  'mindhunter',
+  'the crown',
+  'ozark',
+  'vikings',
+  'money heist',
+  'dark',
+  'cobra kai',
+  'supernatural',
+  'lost',
+  'the originals',
+].map(normalizeSearchText);
+
+function matchesRuntimeProfile(showTitle: string, titles: string[]): boolean {
+  const normalized = normalizeSearchText(showTitle);
+  return titles.some(title => normalized === title || normalized.startsWith(title + ' '));
+}
+
+function getGeneratedEpisodeRuntimeSeconds(showTitle: string, episodeNumber: number): number {
+  if (matchesRuntimeProfile(showTitle, SHORT_FORM_SHOWS)) return 660;
+  if (matchesRuntimeProfile(showTitle, LONG_FORM_SHOWS)) return 2700;
+  return 1440 + (episodeNumber * 37) % 600;
+}
+
 export function generateSeasons(
   showTitle: string,
   seasonConfigs: { season: number; epCount: number }[],
@@ -430,7 +492,7 @@ export function generateSeasons(
         episodeNumber: epNum,
         title: `Episode ${epNum}`,
         synopsis: `Season ${season}, Episode ${epNum} of ${showTitle}.`,
-        runtimeSeconds: 1440 + (epNum * 37) % 600,
+        runtimeSeconds: getGeneratedEpisodeRuntimeSeconds(showTitle, epNum),
         playbackAvailable: !(unavailableEpisodes[season] || []).includes(epNum),
       };
     });
