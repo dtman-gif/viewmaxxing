@@ -45,7 +45,6 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick, isHidden, o
               referrerPolicy="no-referrer"
               className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
               loading={priority ? 'eager' : 'lazy'}
-              fetchPriority={priority ? 'high' : 'low'}
               decoding="async"
             />
             {/* Cinematic Gradient Vignette */}

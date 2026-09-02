@@ -33,7 +33,13 @@ export interface DirectPlaybackIdentity {
  * common trailer, intro, recap, and studio-logo routes before mounting media.
  */
 const UNSAFE_MEDIA_MARKERS = /\b(?:intro|opening|trailer|teaser|preview|clip|promo|recap|highlight|featurette|sample|logo|theme\s+song|music\s+video)\b/i;
-const MEDIA_DURATION_RATIO = 0.82;
+/**
+ * Legitimate releases can omit an opening/ending or use a slightly different
+ * cut. Keep the lower bound aligned with the evidence panel's 15% tolerance,
+ * while still rejecting short intros, trailers, and truncated provider media.
+ */
+export const ACCEPTED_DURATION_VARIANCE = 0.15;
+const MEDIA_DURATION_RATIO = 1 - ACCEPTED_DURATION_VARIANCE;
 
 export function hasUnsafeMediaMarker(...values: unknown[]): boolean {
   return values
@@ -128,6 +134,8 @@ const PROVIDER_MAX_ATTEMPTS = 2;
 const MEDIA_PROBE_TIMEOUT_MS = 3000;
 const MEDIA_PROBE_MAX_ATTEMPTS = 2;
 const MEDIA_PROBE_RETRY_DELAY_MS = 250;
+const RESOLUTION_MAX_ATTEMPTS = 2;
+const RESOLUTION_RETRY_DELAY_MS = 650;
 const RESOLVER_EGRESS_COOLDOWN_FALLBACK_MS = 10 * 60 * 1000;
 const PROVIDER_COOLDOWN_MS = 45_000;
 const providerCooldowns = new Map<string, number>();
@@ -757,9 +765,33 @@ export async function resolveDirectVidNestPlayback(
   embedUrl: string,
   identity?: DirectPlaybackIdentity,
 ): Promise<DirectPlayback | null> {
-  return identity
-    ? resolveDirectVidNestPlaybackWithIdentity(embedUrl, identity)
-    : resolveDirectVidNestPlaybackUncached(embedUrl);
+  const route = parseVidNestRoute(embedUrl);
+  if (!route) return null;
+
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < RESOLUTION_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      const playback = identity
+        ? await resolveDirectVidNestPlaybackWithIdentity(embedUrl, identity)
+        : await resolveDirectVidNestPlaybackUncached(embedUrl);
+      if (playback || attempt === RESOLUTION_MAX_ATTEMPTS - 1) return playback;
+
+      // A provider can return an empty result during a short edge hiccup. A
+      // single delayed retry gives the route a chance to repopulate without
+      // looping forever or bypassing identity checks.
+      await new Promise(resolve => globalThis.setTimeout(resolve, RESOLUTION_RETRY_DELAY_MS));
+    } catch (error) {
+      lastError = error;
+      const retryable = error instanceof ProviderRequestError
+        ? error.retryable
+        : error instanceof Error && /timed out|temporarily|unavailable|upstream|network|provider request failed/i.test(error.message);
+      if (!retryable || attempt === RESOLUTION_MAX_ATTEMPTS - 1) throw error;
+      await new Promise(resolve => globalThis.setTimeout(resolve, RESOLUTION_RETRY_DELAY_MS));
+    }
+  }
+
+  if (lastError) throw lastError;
+  return null;
 }
 
 async function resolveDirectVidNestPlaybackWithIdentity(

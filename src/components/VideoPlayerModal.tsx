@@ -11,6 +11,7 @@ import {
   recordDirectPlaybackOutcome,
   resolveDirectVidNestPlayback,
 } from '../services/directPlaybackService';
+import { recordPlaybackEvidence } from '../services/mediaStatusService';
 import {
   PlaybackPreferences,
   readPlaybackPreferences,
@@ -21,6 +22,8 @@ import {
 interface DirectVideoPlayerProps {
   playback: DirectPlayback;
   onReady: () => void;
+  onVisualReady?: () => void;
+  onPlaybackEvidence?: (durationSeconds: number) => void;
   onError: (reason?: string) => void;
   onEnded?: () => void;
   minimumDurationSeconds: number;
@@ -49,6 +52,8 @@ type FrameAwareVideo = HTMLVideoElement & {
 const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
   playback,
   onReady,
+  onVisualReady,
+  onPlaybackEvidence,
   onError,
   onEnded,
   minimumDurationSeconds,
@@ -60,6 +65,8 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const onReadyRef = useRef(onReady);
+  const onVisualReadyRef = useRef(onVisualReady);
+  const onPlaybackEvidenceRef = useRef(onPlaybackEvidence);
   const onErrorRef = useRef(onError);
   const onNeedUserGestureRef = useRef(onNeedUserGesture);
   const minimumDurationRef = useRef(minimumDurationSeconds);
@@ -69,11 +76,16 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
   const initialMutedRef = useRef(initialMuted);
   const readyReportedRef = useRef(false);
   const failedRef = useRef(false);
+  const visualReadyRef = useRef(false);
+  const applyingVolumeRef = useRef(false);
   const [needsUserGesture, setNeedsUserGesture] = useState(false);
+  const [isVisualReady, setIsVisualReady] = useState(false);
   const [isValidated, setIsValidated] = useState(false);
 
   useEffect(() => {
     onReadyRef.current = onReady;
+    onVisualReadyRef.current = onVisualReady;
+    onPlaybackEvidenceRef.current = onPlaybackEvidence;
     onErrorRef.current = onError;
     onNeedUserGestureRef.current = onNeedUserGesture;
     minimumDurationRef.current = minimumDurationSeconds;
@@ -81,13 +93,13 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     onVolumeChangeRef.current = onVolumeChange;
     initialVolumeRef.current = initialVolume;
     initialMutedRef.current = initialMuted;
-  }, [initialMuted, initialVolume, minimumDurationSeconds, onError, onNeedUserGesture, onReady, onVolumeChange, openingBumperSkipSeconds]);
+  }, [initialMuted, initialVolume, minimumDurationSeconds, onError, onNeedUserGesture, onPlaybackEvidence, onReady, onVisualReady, onVolumeChange, openingBumperSkipSeconds]);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
     video.volume = initialVolume;
-    video.muted = initialMuted;
+    video.muted = visualReadyRef.current ? initialMuted : true;
   }, [initialMuted, initialVolume]);
 
   useEffect(() => {
@@ -110,8 +122,14 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
 
     readyReportedRef.current = false;
     failedRef.current = false;
+    visualReadyRef.current = false;
     setNeedsUserGesture(false);
+    setIsVisualReady(false);
     setIsValidated(false);
+    // Autoplay is allowed to warm the decoder, but never release sound before
+    // the first frame is ready to show. This prevents an audio-only loading
+    // state when a provider takes longer to paint than to buffer audio.
+    video.muted = true;
 
     const clearHealthTimer = () => {
       if (healthTimer !== null) {
@@ -125,14 +143,6 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       failedRef.current = true;
       clearHealthTimer();
       onErrorRef.current(reason);
-    };
-
-    const reportReady = () => {
-      if (disposed || failedRef.current || readyReportedRef.current) return;
-      readyReportedRef.current = true;
-      setIsValidated(true);
-      clearHealthTimer();
-      onReadyRef.current();
     };
 
     const validateDuration = (elapsed: number): boolean => {
@@ -156,10 +166,40 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       return true;
     };
 
+    const applyVolume = () => {
+      applyingVolumeRef.current = true;
+      video.volume = initialVolumeRef.current;
+      video.muted = visualReadyRef.current ? initialMutedRef.current : true;
+      applyingVolumeRef.current = false;
+    };
+
+    const markVisualReady = (): boolean => {
+      if (disposed || failedRef.current || visualReadyRef.current) return visualReadyRef.current;
+      if (!validateDuration(0)) return false;
+      visualReadyRef.current = true;
+      setIsVisualReady(true);
+      applyVolume();
+      onVisualReadyRef.current?.();
+      return true;
+    };
+
+    const reportReady = () => {
+      if (disposed || failedRef.current || readyReportedRef.current) return;
+      if (!markVisualReady()) return;
+      readyReportedRef.current = true;
+      setIsValidated(true);
+      clearHealthTimer();
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        onPlaybackEvidenceRef.current?.(video.duration);
+      }
+      onReadyRef.current();
+    };
+
     const scheduleFrameObservation = () => {
       if (disposed || typeof frameVideo.requestVideoFrameCallback !== 'function') return;
       frameCallbackId = frameVideo.requestVideoFrameCallback(() => {
         renderedFrameCount += 1;
+        markVisualReady();
         scheduleFrameObservation();
       });
     };
@@ -243,11 +283,8 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
         track.mode = 'disabled';
       });
     };
-    const applyVolume = () => {
-      video.volume = initialVolumeRef.current;
-      video.muted = initialMutedRef.current;
-    };
     const handleVolumeChange = () => {
+      if (applyingVolumeRef.current || !visualReadyRef.current) return;
       onVolumeChangeRef.current(video.volume, video.muted);
     };
     const handleCanPlay = beginHealthCheck;
@@ -256,6 +293,11 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       disableCaptions();
       applyVolume();
       beginHealthCheck();
+    };
+    const handleLoadedData = () => {
+      // requestVideoFrameCallback gives the strongest visual signal. The
+      // loadeddata fallback keeps older browsers from staying audio-gated.
+      if (typeof frameVideo.requestVideoFrameCallback !== 'function') markVisualReady();
     };
     const handleError = () => fail('The media element reported a playback error before the episode became ready.');
     const handleSeeking = () => {
@@ -283,6 +325,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     video.addEventListener('playing', handlePlaying);
     video.addEventListener('error', handleError);
     video.addEventListener('loadedmetadata', handleLoadedMetadata);
+    video.addEventListener('loadeddata', handleLoadedData);
     video.addEventListener('volumechange', handleVolumeChange);
     video.addEventListener('seeking', handleSeeking);
     video.addEventListener('timeupdate', handleTimeUpdate);
@@ -319,6 +362,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       video.removeEventListener('playing', handlePlaying);
       video.removeEventListener('error', handleError);
       video.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      video.removeEventListener('loadeddata', handleLoadedData);
       video.removeEventListener('volumechange', handleVolumeChange);
       video.removeEventListener('seeking', handleSeeking);
       video.removeEventListener('timeupdate', handleTimeUpdate);
@@ -349,7 +393,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
         onEnded={onEnded}
         className={[
           'w-full h-full object-contain bg-black transition-opacity duration-150',
-          isValidated ? 'opacity-100' : 'opacity-0',
+          isVisualReady || isValidated ? 'opacity-100' : 'opacity-0',
         ].join(' ')}
       >
         {playback.subtitles?.map((subtitle, index) => (
@@ -570,8 +614,33 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [directPlaybackError, setDirectPlaybackError] = useState<string | null>(null);
   const visibleServers = availableServers.filter(server => !failedServerIds.includes(server.id));
 
+  const recordCurrentPlaybackEvidence = (
+    outcome: 'ready' | 'failed',
+    provider: string | undefined,
+    actualDurationSeconds?: number,
+    error?: string,
+  ) => {
+    recordPlaybackEvidence({
+      mediaId: item.id,
+      title: item.title,
+      kind: item.kind,
+      ...(item.kind !== 'Movie' ? { seasonNumber, episodeNumber } : {}),
+      expectedDurationSeconds: currentEpisode?.runtimeSeconds,
+      actualDurationSeconds,
+      provider,
+      outcome,
+      error,
+    });
+  };
+
   const handleDirectPlaybackFailure = (reason?: string) => {
     if (directPlayback) recordDirectPlaybackOutcome(directPlayback, false);
+    recordCurrentPlaybackEvidence(
+      'failed',
+      directPlayback?.provider || activeServer?.id,
+      undefined,
+      reason,
+    );
     setDirectPlayback(null);
     setDirectPlaybackError(reason || 'The direct stream failed before the requested episode became ready.');
     const movedToNextServer = markActiveServerFailed(false);
@@ -593,7 +662,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       .then(playback => {
         if (cancelled) return;
         if (!playback) {
-          setDirectPlaybackError('No verified title and episode identity was returned by this route.');
+          const reason = 'No verified title and episode identity was returned by this route.';
+          recordCurrentPlaybackEvidence('failed', activeServer?.id, undefined, reason);
+          setDirectPlaybackError(reason);
           const movedToNextServer = markActiveServerFailed(false);
           if (!movedToNextServer) setIsLoading(false);
           return;
@@ -603,7 +674,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       })
       .catch(error => {
         if (cancelled) return;
-        setDirectPlaybackError(playbackErrorMessage(error));
+        const reason = playbackErrorMessage(error);
+        recordCurrentPlaybackEvidence('failed', activeServer?.id, undefined, reason);
+        setDirectPlaybackError(reason);
         const movedToNextServer = markActiveServerFailed(false);
         if (!movedToNextServer) setIsLoading(false);
       });
@@ -742,6 +815,10 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             <DirectVideoPlayer
               key={activeServer.id + ':' + directPlayback.url + ':' + reloadNonce}
               playback={directPlayback}
+              onVisualReady={() => setIsLoading(false)}
+              onPlaybackEvidence={(durationSeconds) => {
+                recordCurrentPlaybackEvidence('ready', directPlayback.provider, durationSeconds);
+              }}
               onReady={() => {
                 recordDirectPlaybackOutcome(directPlayback, true);
                 setIsLoading(false);
@@ -793,8 +870,13 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 language: 'English',
                 provider: activeServer.id,
               }}
+              onVisualReady={() => setIsLoading(false)}
+              onPlaybackEvidence={(durationSeconds) => {
+                recordCurrentPlaybackEvidence('ready', activeServer.id, durationSeconds);
+              }}
               onReady={() => setIsLoading(false)}
               onError={(reason) => {
+                recordCurrentPlaybackEvidence('failed', activeServer.id, undefined, reason);
                 const movedToNextServer = markActiveServerFailed(false);
                 if (!movedToNextServer) {
                   setDirectPlaybackError(reason || 'The native media failed before the title became ready.');

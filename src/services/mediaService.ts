@@ -463,12 +463,21 @@ const LONG_FORM_SHOWS = [
   'the originals',
 ].map(normalizeSearchText);
 
+// Some catalog entries do not have a trustworthy per-episode runtime source.
+// Keep known, repeatable runtimes explicit instead of letting the generic
+// synthetic estimate create an overly strict minimum for a valid cut.
+const RUNTIME_PROFILE_OVERRIDES: Record<string, number> = {
+  'teen titans': 1424,
+};
+
 function matchesRuntimeProfile(showTitle: string, titles: string[]): boolean {
   const normalized = normalizeSearchText(showTitle);
   return titles.some(title => normalized === title || normalized.startsWith(title + ' '));
 }
 
 function getGeneratedEpisodeRuntimeSeconds(showTitle: string, episodeNumber: number): number {
+  const override = RUNTIME_PROFILE_OVERRIDES[normalizeSearchText(showTitle)];
+  if (override) return override;
   if (matchesRuntimeProfile(showTitle, SHORT_FORM_SHOWS)) return 660;
   if (matchesRuntimeProfile(showTitle, LONG_FORM_SHOWS)) return 2700;
   return 1440 + (episodeNumber * 37) % 600;

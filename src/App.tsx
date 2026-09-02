@@ -8,9 +8,11 @@ import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { WatchHistoryModal } from './components/WatchHistoryModal';
 import { AccountModal } from './components/AccountModal';
 import { ProviderStatusBanner } from './components/ProviderStatusBanner';
+import { PlaybackStatusPanel } from './components/PlaybackStatusPanel';
 import { MediaItem, Episode, WatchProgress } from './types/media';
 import { fetchLiveCatalogPulse, LiveCatalogSource } from './services/liveCatalogService';
 import { fetchProviderHealth, ProviderHealthSnapshot } from './services/providerHealthService';
+import { getPlaybackStatusEventName } from './services/mediaStatusService';
 import {
   AccountState,
   AccountUser,
@@ -94,6 +96,15 @@ export default function App() {
     : 'trending';
   const [liveCatalogItems, setLiveCatalogItems] = useState<MediaItem[]>([]);
   const [providerHealth, setProviderHealth] = useState<ProviderHealthSnapshot | null>(null);
+  const [isStatusOpen, setIsStatusOpen] = useState<boolean>(false);
+  const [playbackStatusRevision, setPlaybackStatusRevision] = useState(0);
+
+  useEffect(() => {
+    const handleStatusUpdate = () => setPlaybackStatusRevision(value => value + 1);
+    const eventName = getPlaybackStatusEventName();
+    window.addEventListener(eventName, handleStatusUpdate);
+    return () => window.removeEventListener(eventName, handleStatusUpdate);
+  }, []);
 
   useEffect(() => {
     const enabled = !searchQuery && activeCategory !== 'Anime';
@@ -231,6 +242,7 @@ export default function App() {
     series: searchCatalog('', 'TV Shows').length,
     anime: searchCatalog('', 'Anime').length,
   };
+  const statusCatalogItems = searchCatalog('', 'All');
   const hiddenIdSet = new Set(hiddenMediaIds);
   const featuredItems = getFeaturedItems(activeCategory)
     .filter(item => showHidden || !hiddenIdSet.has(item.id));
@@ -640,11 +652,21 @@ export default function App() {
         onCategoryChange={handleCategoryChange}
         historyCount={history.length}
         onOpenHistory={() => setIsHistoryOpen(true)}
+        onOpenStatus={() => setIsStatusOpen(true)}
         accountUser={accountUser}
         onOpenAccount={() => setIsAccountOpen(true)}
       />
 
       {providerHealth && <ProviderStatusBanner health={providerHealth} />}
+
+      {isStatusOpen && (
+        <PlaybackStatusPanel
+          items={statusCatalogItems}
+          providerHealth={providerHealth}
+          revision={playbackStatusRevision}
+          onClose={() => setIsStatusOpen(false)}
+        />
+      )}
 
       <div className="flex flex-1 overflow-hidden">
         {/* Left Sidebar */}

@@ -136,11 +136,18 @@ function providerApiDevProxy() {
         const provider = parsed.searchParams.get('server')?.toLowerCase() || 'lamda';
         let upstreamPath = '';
 
-        if (provider === 'lamda' || provider === 'prime') {
+        const providerRoutes: Record<string, string> = {
+          lamda: 'allmovies',
+          prime: 'vidrock',
+          moviebox: 'moviebox',
+          videasy: 'videasy',
+          zeta: 'nextgencloudfabric',
+          catflix: 'buzz',
+        };
+        const providerRoute = providerRoutes[provider];
+        if (providerRoute) {
           if (parts[0] === 'movie' && /^\d+$/.test(parts[1] || '') && parts.length === 2) {
-            upstreamPath = provider === 'lamda'
-              ? `allmovies/movie/${parts[1]}`
-              : `vidrock/movie/${parts[1]}`;
+            upstreamPath = `${providerRoute}/movie/${parts[1]}`;
           } else if (
             parts[0] === 'tv'
             && /^\d+$/.test(parts[1] || '')
@@ -148,9 +155,7 @@ function providerApiDevProxy() {
             && /^\d+$/.test(parts[3] || '')
             && parts.length === 4
           ) {
-            upstreamPath = provider === 'lamda'
-              ? `allmovies/tv/${parts[1]}/${parts[2]}/${parts[3]}`
-              : `vidrock/tv/${parts[1]}/${parts[2]}/${parts[3]}`;
+            upstreamPath = `${providerRoute}/tv/${parts[1]}/${parts[2]}/${parts[3]}`;
           } else if (
             parts[0] === 'anime'
             && /^\d+$/.test(parts[1] || '')
@@ -170,7 +175,10 @@ function providerApiDevProxy() {
         }
 
         try {
-          const upstream = await fetch(`https://new.vidnest.fun/${upstreamPath}`, {
+          const upstreamUrl = new URL(`https://new.vidnest.fun/${upstreamPath}`);
+          const retry = parsed.searchParams.get('dt_retry');
+          if (retry) upstreamUrl.searchParams.set('dt_retry', retry);
+          const upstream = await fetch(upstreamUrl.toString(), {
             headers: { Accept: 'application/json' },
           });
           response.statusCode = upstream.status;
