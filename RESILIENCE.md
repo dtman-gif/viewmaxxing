@@ -3,6 +3,51 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Playback recovery, duration tolerance, and evidence status - 2026-09-01 (live)
+
+- The native VidNest resolver now gives a temporarily empty or retryable route
+  one delayed second attempt before it records failure. The existing approved
+  provider fallback order, identity checks, unsafe-media checks, and media
+  probing remain in force; this is bounded recovery, not an infinite retry or
+  a bypass around provider policy.
+- Native playback stays muted during decoder warm-up and restores the user's
+  selected volume only after the browser has rendered a video frame. A ready
+  result also requires a valid duration, identity validation, no media error,
+  and forward playhead progress, so audible audio cannot get ahead of a still
+  blank loading surface.
+- The runtime profile for Teen Titans is explicitly 1,424 seconds instead of
+  the generic synthetic estimate. The shared lower-bound policy now accepts a
+  legitimate cut within 15% of the catalog estimate while retaining the
+  kind-specific floor and rejecting short intros, trailers, and truncated
+  media. The reported 1,305-second Season 1 Episode 8 therefore plays and is
+  recorded as Verified after native frame and progress checks.
+- The new Status button opens a responsive title and episode evidence drawer.
+  It reports Verified, Review, Unavailable, or Not checked from native browser
+  evidence, keeps disabled catalog entries explicit, and never guesses that an
+  unplayed episode works. It uses local browser storage plus the existing
+  provider-health pulse; it does not create a background episode crawl, new
+  worker, or new paid service.
+- The local Vite provider proxy now mirrors every already-approved production
+  route (Lamda, Prime, MovieBox, Videasy, Zeta, and Catflix), so local playback
+  failures cannot be caused by a test proxy that only knows two providers.
+
+Release state: commit `4d64470` is pushed to `main` and is live in production
+Pages deployment `6883f2d7`. The cache-busted custom domain
+`https://view.maxxtopia.com/?v=4d64470` serves bundle
+`index-nuFW6CUW.js`. `npm run build` and `git diff --check` passed before the
+release.
+
+Live browser checks passed: The Eminence in Shadow Season 1 Episode 1 reached
+`readyState 4`, an advancing playhead at about 24 seconds, a 1,472-second
+duration, no media error, unmuted 50% playback, and visible video on the
+custom domain. Local checks also reached an advancing playhead for Teen Titans
+Season 1 Episode 8 through Zeta at 1,305 seconds, with the Status drawer
+recording that episode as Verified. The provider-health endpoint returned
+HTTP 200 at release time. This proves the deployed route at check time; it
+does not prove every one of the 11,377 listed episodes through every provider,
+nor physical-device playback. Unplayed episodes remain Not checked until a
+real browser plays them.
+
 ## Resolver egress recovery and English anime guard - 2026-08-27 (live)
 
 - The client recognizes the encrypted 403/IP-rate-limit response from the
