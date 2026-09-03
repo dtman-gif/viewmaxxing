@@ -20,10 +20,19 @@ checklist, not a promise that third-party providers will remain available.
   evidence. Known legacy Lamda/Prime failures remain visible but do not count
   as independent outage evidence.
 
-Release state: the source changes are ready for the focused build and live
-verification. Record the final Pages and monitor deployment identifiers below
-after publishing; this boundary does not claim that every title or physical
+Release state: commit `fd30fd1` is pushed to `main` and deployed to Cloudflare
+Pages as deployment `819bcea1` (`https://819bcea1.viewmaxxing.pages.dev`). The
+cache-busted custom domain served `index-BBfkxfAK.js` with the new verified,
+browser-scope, and catalog-block copy; both the custom domain and the
+Maxxtopia `/viewmaxxing` page returned HTTP 200, and the latter still shows the
+requested Beta label. This release does not claim that every title or physical
 device has been tested.
+
+Live provider verification at `2026-09-03T00:29Z` and again 20 seconds later
+found all six approved routes returning HTTP 403 for two different canaries.
+The app therefore correctly showed `alertLevel: page`, `Down · no approved
+route`, and HTTP 503. That is a provider-edge incident at verification time,
+not evidence that the UI deployment failed.
 
 ## Playback recovery, duration tolerance, and evidence status - 2026-09-01 (live)
 
