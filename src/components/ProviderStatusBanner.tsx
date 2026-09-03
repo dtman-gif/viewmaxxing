@@ -9,20 +9,25 @@ export const ProviderStatusBanner: React.FC<ProviderStatusBannerProps> = ({ heal
   const isNetworkIncident = health.incident.scope === 'provider-network';
   const hasBackup = Boolean(health.approvedFallback);
   const isRuntimePolicyIncident = health.incident.reason === 'runtime-policy';
-  const isDegraded = isNetworkIncident || isRuntimePolicyIncident
+  const isCanaryObservation = health.alertLevel === 'observe';
+  const isDegraded = isCanaryObservation || isNetworkIncident || isRuntimePolicyIncident
     || (health.status === 'healthy' && health.legacyStatus !== 'healthy' && hasBackup);
 
   if (!isDegraded) return null;
 
-  const isDown = health.status === 'down';
-  const title = isDown
+  const isDown = health.alertLevel === 'page' && health.status === 'down';
+  const title = isCanaryObservation
+    ? 'One canary title needs review'
+    : isDown
     ? health.incident.reason === 'runtime-policy'
       ? 'Playback routes are temporarily under review'
       : health.incident.reason === 'user-failures'
         ? 'Playback issues are being investigated'
         : 'Playback routes are temporarily rate-limited'
     : 'Backup playback route active';
-  const message = isDown
+  const message = isCanaryObservation
+    ? `No approved route was confirmed for ${health.canary.title} S${health.canary.season} E${health.canary.episode}. This is a canary observation, not proof that the catalog or app is down.`
+    : isDown
     ? health.incident.reason === 'runtime-policy'
       ? 'The catalog is still available. This provider route is disabled until it passes the native playback checks again.'
       : health.incident.reason === 'user-failures'
@@ -41,20 +46,20 @@ export const ProviderStatusBanner: React.FC<ProviderStatusBannerProps> = ({ heal
           : 'border-cyan/20 bg-cyan-950/20 shadow-cyan-950/15'
       }`}
     >
-      <span className={`relative flex h-2.5 w-2.5 shrink-0 ${isDown ? 'text-amber-300' : 'text-cyan'}`}>
+      <span className={`relative flex h-2.5 w-2.5 shrink-0 ${isDown ? 'text-amber-300' : isCanaryObservation ? 'text-amber-300' : 'text-cyan'}`}>
         {isDown && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-50" />}
         <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-current" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className={`text-xs font-extrabold tracking-wide ${isDown ? 'text-amber-200' : 'text-cyan'}`}>{title}</p>
+        <p className={`text-xs font-extrabold tracking-wide ${isDown || isCanaryObservation ? 'text-amber-200' : 'text-cyan'}`}>{title}</p>
         <p className="mt-0.5 text-[11px] leading-relaxed text-gray-400">{message}</p>
       </div>
       <span className={`hidden shrink-0 rounded-full border px-2 py-1 text-[9px] font-mono font-bold uppercase tracking-wider sm:inline-flex ${
-        isDown
+        isDown || isCanaryObservation
           ? 'border-amber-400/25 bg-amber-400/10 text-amber-200'
           : 'border-cyan/20 bg-cyan/10 text-cyan'
       }`}>
-        {hasBackup ? `Native ${health.approvedFallback} ready` : 'Retrying automatically'}
+        {isCanaryObservation ? 'Canary only' : hasBackup ? `Native ${health.approvedFallback} ready` : 'Retrying automatically'}
       </span>
     </div>
   );

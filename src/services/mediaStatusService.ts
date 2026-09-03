@@ -58,6 +58,8 @@ export interface TitlePlaybackStatus extends PlaybackStatusEntry {
   verifiedEpisodes: number;
   degradedEpisodes: number;
   unavailableEpisodes: number;
+  catalogUnavailableEpisodes: number;
+  notCheckedEpisodes: number;
   episodes: EpisodePlaybackStatus[];
 }
 
@@ -269,18 +271,23 @@ export function getEpisodePlaybackStatus(
 ): EpisodePlaybackStatus {
   const staticStatus = staticEpisodeStatus(item, episode);
   const evidence = getPlaybackEvidence(item.id, item.kind, seasonNumber, episode.episodeNumber);
-  const entry = staticStatus || (evidence
+  const entry = staticStatus
     ? {
-      status: evidence.status,
-      label: statusLabel(evidence.status),
-      message: evidence.message,
-      evidence,
+      ...staticStatus,
+      ...(evidence ? { evidence } : {}),
     }
-    : {
-      status: 'not-checked' as const,
-      label: 'Not checked',
-      message: 'This episode has not been played through the native player in this browser yet.',
-    });
+    : evidence
+      ? {
+        status: evidence.status,
+        label: statusLabel(evidence.status),
+        message: evidence.message,
+        evidence,
+      }
+      : {
+        status: 'not-checked' as const,
+        label: 'Not checked',
+        message: 'This episode has not been played through the native player in this browser yet.',
+      };
   return {
     ...entry,
     seasonNumber,
@@ -296,7 +303,7 @@ export function getTitlePlaybackStatus(item: MediaItem): TitlePlaybackStatus {
 
   if (item.kind === 'Movie' || episodes.length === 0) {
     const evidence = getPlaybackEvidence(item.id, item.kind);
-    const status: PlaybackStatusEntry = item.status === 'offline'
+    const staticStatus: PlaybackStatusEntry | null = item.status === 'offline'
       ? {
         status: 'unavailable',
         label: 'Unavailable',
@@ -305,10 +312,17 @@ export function getTitlePlaybackStatus(item: MediaItem): TitlePlaybackStatus {
       : item.status === 'cam'
         ? {
           status: 'degraded',
-          label: 'Review',
-          message: item.statusNote || 'This title is marked as a low-quality CAM source.',
+        label: 'Review',
+        message: item.statusNote || 'This title is marked as a low-quality CAM source.',
         }
-        : evidence
+      : null;
+    const status: PlaybackStatusEntry = staticStatus
+      ? {
+        ...staticStatus,
+        message: evidence ? staticStatus.message : `${staticStatus.message} This browser has not played it through the native player yet.`,
+        ...(evidence ? { evidence } : {}),
+      }
+      : evidence
           ? { status: evidence.status, label: statusLabel(evidence.status), message: evidence.message, evidence }
           : {
             status: 'not-checked',
@@ -320,18 +334,26 @@ export function getTitlePlaybackStatus(item: MediaItem): TitlePlaybackStatus {
       item,
       totalEpisodes: 0,
       checkedEpisodes: evidence ? 1 : 0,
-      verifiedEpisodes: evidence?.status === 'verified' ? 1 : 0,
-      degradedEpisodes: evidence?.status === 'degraded' ? 1 : 0,
-      unavailableEpisodes: evidence?.status === 'unavailable' ? 1 : 0,
+      verifiedEpisodes: status.status === 'verified' && evidence ? 1 : 0,
+      degradedEpisodes: status.status === 'degraded' && evidence ? 1 : 0,
+      unavailableEpisodes: status.status === 'unavailable' && evidence ? 1 : 0,
+      catalogUnavailableEpisodes: status.status === 'unavailable' && !evidence ? 1 : 0,
+      notCheckedEpisodes: status.status === 'not-checked' ? 1 : 0,
       episodes,
     };
   }
 
-  const verifiedEpisodes = episodes.filter(entry => entry.status === 'verified').length;
-  const degradedEpisodes = episodes.filter(entry => entry.status === 'degraded').length;
-  const unavailableEpisodes = episodes.filter(entry => entry.status === 'unavailable').length;
-  const checkedEpisodes = verifiedEpisodes + degradedEpisodes + unavailableEpisodes;
-  const allUnavailable = unavailableEpisodes === episodes.length;
+  // A catalog block is not a browser playback check. Keep the title's current
+  // status honest while counting browser evidence separately, so an offline
+  // catalog entry cannot masquerade as a sweep of every episode.
+  const checkedEpisodes = episodes.filter(entry => Boolean(entry.evidence)).length;
+  const verifiedEpisodes = episodes.filter(entry => entry.status === 'verified' && Boolean(entry.evidence)).length;
+  const degradedEpisodes = episodes.filter(entry => entry.status === 'degraded' && Boolean(entry.evidence)).length;
+  const unavailableEpisodes = episodes.filter(entry => entry.status === 'unavailable' && Boolean(entry.evidence)).length;
+  const catalogUnavailableEpisodes = episodes.filter(entry => entry.status === 'unavailable' && !entry.evidence).length;
+  const notCheckedEpisodes = episodes.filter(entry => entry.status === 'not-checked').length;
+  const allUnavailable = episodes.every(entry => entry.status === 'unavailable');
+  const attentionEpisodes = unavailableEpisodes + degradedEpisodes + catalogUnavailableEpisodes;
   let status: PlaybackStatus;
   let label: string;
   let message: string;
@@ -339,12 +361,27 @@ export function getTitlePlaybackStatus(item: MediaItem): TitlePlaybackStatus {
   if (allUnavailable) {
     status = 'unavailable';
     label = 'Unavailable';
-    message = 'Every episode currently has an unavailable or failed playback status.';
-  } else if (unavailableEpisodes > 0 || degradedEpisodes > 0) {
+    if (catalogUnavailableEpisodes === episodes.length && checkedEpisodes === 0) {
+      message = `The catalog currently blocks all ${episodes.length} episodes; none has been played in this browser. This is a route-policy result, not a background crawl.`;
+    } else if (catalogUnavailableEpisodes > 0) {
+      message = `${catalogUnavailableEpisodes} of ${episodes.length} episodes are catalog-blocked and untested here; ${unavailableEpisodes} browser check${unavailableEpisodes === 1 ? '' : 's'} also failed.`;
+    } else {
+      message = `All ${episodes.length} episodes have a recorded browser playback failure; retrying a failed episode can replace this status.`;
+    }
+  } else if (attentionEpisodes > 0) {
     status = 'degraded';
     label = 'Review';
-    message = `${unavailableEpisodes + degradedEpisodes} of ${episodes.length} episodes need attention; retrying a failed episode can replace this status. `
-      + `${episodes.length - checkedEpisodes} remain untested in this browser.`;
+    const browserAttention = unavailableEpisodes + degradedEpisodes;
+    const browserNote = browserAttention > 0
+      ? `${browserAttention} browser check${browserAttention === 1 ? '' : 's'} need review.`
+      : 'No browser playback failure is recorded.';
+    const catalogNote = catalogUnavailableEpisodes > 0
+      ? ` ${catalogUnavailableEpisodes} catalog-blocked episode${catalogUnavailableEpisodes === 1 ? '' : 's'} remain untested here.`
+      : '';
+    const notCheckedNote = notCheckedEpisodes > 0
+      ? ` ${notCheckedEpisodes} other episode${notCheckedEpisodes === 1 ? '' : 's'} remain untested in this browser.`
+      : '';
+    message = `${attentionEpisodes} of ${episodes.length} episodes need attention; ${browserNote}${catalogNote}${notCheckedNote}`;
   } else if (verifiedEpisodes === episodes.length) {
     status = 'verified';
     label = 'Verified';
@@ -352,7 +389,7 @@ export function getTitlePlaybackStatus(item: MediaItem): TitlePlaybackStatus {
   } else {
     status = 'not-checked';
     label = 'Not checked';
-    message = `${episodes.length - checkedEpisodes} of ${episodes.length} episodes have not been played through the native player in this browser.`;
+    message = `${notCheckedEpisodes} of ${episodes.length} episodes have not been played through the native player in this browser.`;
   }
 
   return {
@@ -365,6 +402,8 @@ export function getTitlePlaybackStatus(item: MediaItem): TitlePlaybackStatus {
     verifiedEpisodes,
     degradedEpisodes,
     unavailableEpisodes,
+    catalogUnavailableEpisodes,
+    notCheckedEpisodes,
     episodes,
   };
 }

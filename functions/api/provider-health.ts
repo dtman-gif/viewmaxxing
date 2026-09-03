@@ -54,6 +54,7 @@ const PROVIDERS = [
   { id: 'zeta', route: VIDNEST_PROVIDER_ROUTES.zeta.tv },
   { id: 'catflix', route: VIDNEST_PROVIDER_ROUTES.catflix.tv },
 ] as const;
+const APPROVED_FALLBACK_PROVIDER_IDS = new Set(['moviebox', 'videasy', 'zeta', 'catflix']);
 
 function json(body: Record<string, unknown>, status: number, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -254,6 +255,14 @@ function safeDetail(body: unknown, status: number): string {
   return status >= 200 && status < 300 ? 'payload received' : `HTTP ${status}`;
 }
 
+function responseStatus(payload: Record<string, any>): number {
+  // A canary-only observation is deliberately a successful status response:
+  // callers can see the warning without turning a title-specific miss into an
+  // outage signal. Only a page-level incident returns 503.
+  if (payload.alertLevel === 'page') return 503;
+  return payload.alertLevel === 'observe' || payload.status === 'healthy' ? 200 : 503;
+}
+
 async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin: string, policy: ProviderPolicy) {
   if (!isProviderEnabled(policy, provider.id)) {
     return {
@@ -380,7 +389,7 @@ export const onRequest = async ({ request, env }: ProviderHealthContext): Promis
     'cache-control': 'public, max-age=15, stale-while-revalidate=45',
   };
   if (cached) {
-    return json(cached, cached.status === 'healthy' ? 200 : 503, {
+    return json(cached, responseStatus(cached), {
       ...healthHeaders,
       'x-viewmaxxing-health-cache': 'hit',
     });
@@ -403,23 +412,38 @@ export const onRequest = async ({ request, env }: ProviderHealthContext): Promis
   // but do not page while the English MovieBox fallback is serving users.
   const healthy = providers.some(provider => provider.ok);
   const status = healthy ? 'healthy' : 'down';
-  const rateLimitedProviders = providers.filter(provider => provider.rateLimited).length;
-  const directProviderIncident = rateLimitedProviders >= 2 || providers.some(provider => provider.circuitOpen);
+  // Lamda and Prime remain visible as legacyStatus, but they are already
+  // known to be degraded in production. They cannot be independent outage
+  // evidence for a page; only approved fallback routes can promote a
+  // title-specific miss into a provider incident.
+  const approvedFallbackProviders = providers.filter(provider => APPROVED_FALLBACK_PROVIDER_IDS.has(provider.id));
+  const rateLimitedProviders = approvedFallbackProviders.filter(provider => provider.rateLimited).length;
+  const directProviderIncident = rateLimitedProviders >= 2 || approvedFallbackProviders.some(provider => provider.circuitOpen);
+  const providerNetworkFailureCount = approvedFallbackProviders.filter(provider => !provider.disabled
+    && !provider.ok
+    && (provider.status === 0 || provider.status >= 500 || provider.rateLimited || provider.circuitOpen)).length;
   const userTelemetryIncident = userTelemetry.status === 'elevated';
-  const providerNetworkIncident = directProviderIncident || userTelemetryIncident;
+  const providerNetworkIncident = directProviderIncident || userTelemetryIncident || providerNetworkFailureCount >= 2;
   const allPlaybackProvidersDisabled = !healthy
     && PROVIDERS.every(provider => policy.disabledProviders.includes(provider.id));
   const incidentReason = directProviderIncident
     ? 'rate_limited'
     : userTelemetryIncident
       ? 'user-failures'
+      : providerNetworkFailureCount >= 2
+        ? 'provider-network'
       : allPlaybackProvidersDisabled
         ? 'runtime-policy'
         : healthy ? null : 'no-approved-route';
+  const alertLevel = healthy
+    ? 'none'
+    : providerNetworkIncident || allPlaybackProvidersDisabled ? 'page' : 'observe';
+  const approvedProviders = providers.filter(provider => provider.ok).map(provider => provider.id);
 
   const health = {
     service: 'viewmaxxing',
     status,
+    alertLevel,
     checkedAt: new Date().toISOString(),
     canary: {
       key: canary.key,
@@ -429,6 +453,11 @@ export const onRequest = async ({ request, env }: ProviderHealthContext): Promis
     },
     legacyStatus,
     approvedFallback: fallback?.id || null,
+    routeCoverage: {
+      approved: approvedProviders.length,
+      total: providers.length,
+      providers: approvedProviders,
+    },
     policy: {
       version: policy.version,
       disabledProviders: policy.disabledProviders,
@@ -445,5 +474,5 @@ export const onRequest = async ({ request, env }: ProviderHealthContext): Promis
   };
 
   await writeEdgeJson('provider-health', cacheKey, health, HEALTH_CACHE_TTL_MS);
-  return json(health, healthy ? 200 : 503, healthHeaders);
+  return json(health, responseStatus(health), healthHeaders);
 };

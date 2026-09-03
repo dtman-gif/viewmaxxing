@@ -3,6 +3,28 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Evidence accounting and provider pulse trust boundary - 2026-09-02
+
+- Catalog-level offline or unavailable flags remain visible, but they no longer
+  count as browser playback checks. A title with eight catalog-blocked
+  episodes now reports `0/8 checked here · 8 blocked`; an episode is counted as
+  checked only when this browser has recorded native playback evidence.
+- The Status drawer labels browser evidence, catalog policy blocks, and
+  not-yet-played episodes separately. Its title counts are explicitly title
+  counts, and its provider pulse identifies the one rotating canary and any
+  approved fallback instead of implying that it tested the whole catalog.
+- The provider-health response now distinguishes `alertLevel: observe` from
+  `alertLevel: page`. A canary-only missing route remains visible to the app
+  without becoming an outage signal; page-level status requires independent
+  approved-fallback network, elevated telemetry, or all-route runtime-policy
+  evidence. Known legacy Lamda/Prime failures remain visible but do not count
+  as independent outage evidence.
+
+Release state: the source changes are ready for the focused build and live
+verification. Record the final Pages and monitor deployment identifiers below
+after publishing; this boundary does not claim that every title or physical
+device has been tested.
+
 ## Playback recovery, duration tolerance, and evidence status - 2026-09-01 (live)
 
 - The native VidNest resolver now gives a temporarily empty or retryable route

@@ -35,6 +35,19 @@ function formatCheckedAt(value: string | undefined): string {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
+function titleEpisodeSummary(title: TitlePlaybackStatus): string | null {
+  if (title.totalEpisodes === 0) return null;
+  const parts = [
+    `${title.checkedEpisodes}/${title.totalEpisodes} checked here`,
+    `${title.verifiedEpisodes} verified`,
+  ];
+  if (title.degradedEpisodes > 0) parts.push(`${title.degradedEpisodes} review`);
+  if (title.unavailableEpisodes > 0) parts.push(`${title.unavailableEpisodes} unavailable`);
+  if (title.catalogUnavailableEpisodes > 0) parts.push(`${title.catalogUnavailableEpisodes} blocked`);
+  if (title.notCheckedEpisodes > 0) parts.push(`${title.notCheckedEpisodes} not checked`);
+  return parts.join(' · ');
+}
+
 function StatusChip({ status, label }: { status: PlaybackStatus; label: string }) {
   return (
     <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-bold uppercase tracking-wider ${STATUS_STYLES[status]}`}>
@@ -45,6 +58,8 @@ function StatusChip({ status, label }: { status: PlaybackStatus; label: string }
 }
 
 function TitleRow({ title, expanded, onToggle }: { title: TitlePlaybackStatus; expanded: boolean; onToggle: () => void }) {
+  const episodeSummary = titleEpisodeSummary(title);
+
   return (
     <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-black/20">
       <button
@@ -62,9 +77,9 @@ function TitleRow({ title, expanded, onToggle }: { title: TitlePlaybackStatus; e
             <span className="text-[10px] font-mono uppercase tracking-wider text-gray-500">{title.item.kind}</span>
           </span>
           <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">{title.message}</span>
-          {title.totalEpisodes > 0 && (
+          {episodeSummary && (
             <span className="mt-1 block text-[10px] font-mono text-gray-500">
-              {title.checkedEpisodes}/{title.totalEpisodes} checked · {title.verifiedEpisodes} verified · {title.unavailableEpisodes} unavailable
+              {episodeSummary}
             </span>
           )}
         </span>
@@ -84,6 +99,11 @@ function TitleRow({ title, expanded, onToggle }: { title: TitlePlaybackStatus; e
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xs font-semibold text-gray-200">{episode.episode.title}</span>
                 <span className="mt-0.5 block text-[10px] leading-relaxed text-gray-500">{episode.message}</span>
+                <span className="mt-0.5 block text-[10px] font-semibold text-gray-600">
+                  {episode.evidence
+                    ? episode.status === 'unavailable' ? 'Browser check · current catalog block' : 'Browser check'
+                    : episode.status === 'unavailable' ? 'Catalog policy · not played here' : 'No browser check recorded yet'}
+                </span>
                 {episode.evidence?.provider && (
                   <span className="mt-0.5 block text-[10px] font-mono text-gray-600">
                     {episode.evidence.provider}
@@ -122,6 +142,29 @@ export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }
     total[title.status] += 1;
     return total;
   }, { verified: 0, degraded: 0, unavailable: 0, 'not-checked': 0 });
+  const providerPulseLabel = !providerHealth
+    ? 'No recent result'
+    : providerHealth.alertLevel === 'page'
+      ? 'Down · no approved route'
+      : providerHealth.alertLevel === 'observe'
+        ? 'Review · canary only'
+        : providerHealth.status === 'healthy'
+          ? providerHealth.legacyStatus === 'healthy' ? 'Healthy' : 'Healthy · fallback active'
+          : 'Review';
+  const providerPulseClass = !providerHealth || providerHealth.alertLevel === 'page'
+    ? 'text-amber-300'
+    : providerHealth.alertLevel === 'observe'
+      ? 'text-amber-300'
+      : 'text-emerald-300';
+  const providerCanaryLabel = providerHealth
+    ? `${providerHealth.canary.title} S${providerHealth.canary.season} · E${providerHealth.canary.episode}`
+    : 'Episode checks run when you play them';
+  const providerRouteLabel = providerHealth?.approvedFallback
+    ? `approved ${providerHealth.approvedFallback} fallback`
+    : providerHealth ? 'no approved fallback confirmed' : '';
+  const providerCoverageLabel = providerHealth
+    ? `${providerHealth.routeCoverage.approved}/${providerHealth.routeCoverage.total} routes approved`
+    : '';
 
   return (
     <div className="fixed inset-0 z-[60] flex items-stretch justify-end bg-black/65 p-0 backdrop-blur-sm sm:p-4" role="dialog" aria-modal="true" aria-labelledby="playback-status-title">
@@ -133,16 +176,17 @@ export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }
               <h2 id="playback-status-title" className="font-display text-lg font-extrabold text-white">Playback status</h2>
             </div>
             <p className="mt-2 max-w-xl text-xs leading-relaxed text-gray-400">
-              A title becomes Verified only after this browser confirms identity, duration, a rendered frame, and forward progress. Unplayed episodes stay Not checked instead of being guessed.
+              Verified is earned, not inferred. This browser must confirm identity, a plausible duration, a rendered frame, and forward progress. Unplayed episodes remain Not checked.
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setRefreshToken(value => value + 1)}
+              aria-label="Refresh local playback status view"
               className="rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[11px] font-bold text-gray-300 transition hover:border-cyan/40 hover:text-white focus:outline-none focus:ring-2 focus:ring-cyan/50"
             >
-              Refresh
+              Refresh local view
             </button>
             <button
               type="button"
@@ -158,6 +202,11 @@ export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }
         </header>
 
         <div className="shrink-0 space-y-3 border-b border-white/[0.08] px-4 py-3 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-gray-500">
+            <span>Title-level summary · {titles.length} titles</span>
+            <span className="rounded-full border border-cyan/20 bg-cyan/10 px-2 py-1 font-bold text-cyan">This browser only</span>
+          </div>
+
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/[0.06] p-2.5">
               <p className="text-lg font-extrabold text-emerald-200">{counts.verified}</p>
@@ -177,11 +226,16 @@ export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }
             </div>
           </div>
 
+          <div role="note" className="rounded-xl border border-cyan/15 bg-cyan/[0.04] px-3 py-2 text-[10px] leading-relaxed text-gray-400">
+            <strong className="text-cyan/90">How to read this:</strong> the tiles count titles, not a catalog-wide crawl. Expand a title to see which episodes have browser evidence, which are catalog-blocked, and which have not been played here.
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-black/20 px-3 py-2 text-[10px] text-gray-500">
-            <span>
-              Provider pulse: <strong className={providerHealth?.status === 'healthy' ? 'text-emerald-300' : 'text-amber-300'}>{providerHealth ? (providerHealth.status === 'healthy' ? 'Healthy' : 'Review') : 'No recent result'}</strong>
+            <span className="min-w-0">
+              Provider pulse: <strong className={providerPulseClass}>{providerPulseLabel}</strong>
+              {providerHealth && <span className="ml-2 text-gray-600">{providerCanaryLabel}</span>}
             </span>
-            <span>{providerHealth ? `checked ${formatCheckedAt(providerHealth.checkedAt)}` : 'Episode checks run when you play them'}</span>
+            <span className="text-right">{providerHealth ? `${providerRouteLabel} · ${providerCoverageLabel} · checked ${formatCheckedAt(providerHealth.checkedAt)}` : providerCanaryLabel}</span>
           </div>
 
           <label className="relative block">
@@ -212,7 +266,7 @@ export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }
         </div>
 
         <footer className="shrink-0 border-t border-white/[0.08] px-4 py-3 text-[10px] leading-relaxed text-gray-500 sm:px-6">
-          Status is maintained locally in this browser. The provider pulse refreshes periodically; the app does not crawl every episode in the background or create a new server bill. Failed playback is retried through the approved resolver paths before it is recorded here.
+          Scope: this browser only. Status counts describe titles; episode totals distinguish browser checks from catalog-blocked routes and untested episodes. No background crawl or unreviewed fallback runs here. Failed playback is retried through approved resolver paths before it is recorded.
         </footer>
       </section>
     </div>

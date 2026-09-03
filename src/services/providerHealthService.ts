@@ -1,9 +1,16 @@
 export type ProviderHealthIncidentScope = 'none' | 'provider-network' | 'canary';
+export type ProviderHealthAlertLevel = 'none' | 'observe' | 'page';
 
 export interface ProviderHealthSnapshot {
   status: 'healthy' | 'down';
+  alertLevel: ProviderHealthAlertLevel;
   legacyStatus: 'healthy' | 'degraded' | 'down';
   approvedFallback: string | null;
+  routeCoverage: {
+    approved: number;
+    total: number;
+    providers: string[];
+  };
   checkedAt: string;
   canary: {
     key: string;
@@ -13,7 +20,7 @@ export interface ProviderHealthSnapshot {
   };
   incident: {
     scope: ProviderHealthIncidentScope;
-    reason: 'rate_limited' | 'user-failures' | 'runtime-policy' | 'no-approved-route' | null;
+    reason: 'rate_limited' | 'provider-network' | 'user-failures' | 'runtime-policy' | 'no-approved-route' | null;
     retryAfterSeconds: number | null;
   };
   policy: {
@@ -37,6 +44,10 @@ function isHealthScope(value: unknown): value is ProviderHealthIncidentScope {
   return value === 'none' || value === 'provider-network' || value === 'canary';
 }
 
+function isAlertLevel(value: unknown): value is ProviderHealthAlertLevel {
+  return value === 'none' || value === 'observe' || value === 'page';
+}
+
 function parseHealthSnapshot(value: unknown): ProviderHealthSnapshot | null {
   if (!value || typeof value !== 'object') return null;
   const payload = value as Record<string, any>;
@@ -50,20 +61,35 @@ function parseHealthSnapshot(value: unknown): ProviderHealthSnapshot | null {
     ? incident.scope
     : payload.status === 'down' ? 'canary' : 'none';
   const reason = incident?.reason === 'rate_limited'
+    || incident?.reason === 'provider-network'
     || incident?.reason === 'user-failures'
     || incident?.reason === 'runtime-policy'
     || incident?.reason === 'no-approved-route'
     ? incident.reason
     : scope === 'provider-network'
-      ? 'rate_limited'
+      ? 'provider-network'
       : payload.status === 'down' ? 'no-approved-route' : null;
+  const alertLevel = isAlertLevel(payload.alertLevel)
+    ? payload.alertLevel
+    : payload.status === 'healthy' ? 'none' : 'page';
+  const routeCoverage = payload.routeCoverage && typeof payload.routeCoverage === 'object'
+    ? payload.routeCoverage
+    : {};
 
   return {
     status: payload.status,
+    alertLevel,
     legacyStatus: payload.legacyStatus === 'healthy' || payload.legacyStatus === 'degraded' || payload.legacyStatus === 'down'
       ? payload.legacyStatus
       : 'healthy',
     approvedFallback: typeof payload.approvedFallback === 'string' ? payload.approvedFallback : null,
+    routeCoverage: {
+      approved: Number.isFinite(routeCoverage.approved) ? Math.max(0, Number(routeCoverage.approved)) : 0,
+      total: Number.isFinite(routeCoverage.total) ? Math.max(0, Number(routeCoverage.total)) : 0,
+      providers: Array.isArray(routeCoverage.providers)
+        ? routeCoverage.providers.filter((provider: unknown): provider is string => typeof provider === 'string').slice(0, 6)
+        : [],
+    },
     checkedAt: typeof payload.checkedAt === 'string' ? payload.checkedAt : new Date().toISOString(),
     canary: {
       key: canary.key,
