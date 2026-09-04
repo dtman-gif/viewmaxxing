@@ -11,7 +11,7 @@ import {
   recordDirectPlaybackOutcome,
   resolveDirectVidNestPlayback,
 } from '../services/directPlaybackService';
-import { recordPlaybackEvidence } from '../services/mediaStatusService';
+import { recordPlaybackEvidence } from '../services/playbackStatusService';
 import {
   PlaybackPreferences,
   readPlaybackPreferences,
@@ -40,7 +40,7 @@ function playbackErrorMessage(error: unknown): string {
     return 'Playback routes are cooling down after a provider rate limit. Try again in a few seconds.';
   }
   if (/provider_disabled|temporarily disabled/i.test(message)) {
-    return 'This playback route is temporarily under review. Try again later or use an approved fallback.';
+    return 'This playback route is temporarily disabled because recent checks were not reliable. Try again later or use an approved fallback.';
   }
   return message || 'Direct playback could not be resolved.';
 }

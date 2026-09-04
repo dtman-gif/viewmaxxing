@@ -7,12 +7,14 @@ import { MediaDetailsModal } from './components/MediaDetailsModal';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { WatchHistoryModal } from './components/WatchHistoryModal';
 import { AccountModal } from './components/AccountModal';
-import { ProviderStatusBanner } from './components/ProviderStatusBanner';
 import { PlaybackStatusPanel } from './components/PlaybackStatusPanel';
 import { MediaItem, Episode, WatchProgress } from './types/media';
 import { fetchLiveCatalogPulse, LiveCatalogSource } from './services/liveCatalogService';
 import { fetchProviderHealth, ProviderHealthSnapshot } from './services/providerHealthService';
-import { getPlaybackStatusEventName } from './services/mediaStatusService';
+import {
+  getPlaybackReport,
+  getPlaybackStatusEventName,
+} from './services/playbackStatusService';
 import {
   AccountState,
   AccountUser,
@@ -97,8 +99,9 @@ export default function App() {
   const [liveCatalogItems, setLiveCatalogItems] = useState<MediaItem[]>([]);
   const [providerHealth, setProviderHealth] = useState<ProviderHealthSnapshot | null>(null);
   const [isProviderHealthRefreshing, setIsProviderHealthRefreshing] = useState(false);
-  const [providerHealthReadFailed, setProviderHealthReadFailed] = useState(false);
-  const providerHealthRefreshRef = useRef<(() => void) | null>(null);
+  const [providerHealthError, setProviderHealthError] = useState<string | null>(null);
+  const providerHealthRefreshRef = useRef<((force?: boolean) => void) | null>(null);
+  const providerHealthInFlightRef = useRef(false);
   const [isStatusOpen, setIsStatusOpen] = useState<boolean>(false);
   const [playbackStatusRevision, setPlaybackStatusRevision] = useState(0);
 
@@ -126,44 +129,45 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     let timer: number | null = null;
-    let inFlight = false;
-    let latestHealth: ProviderHealthSnapshot | null = null;
 
-    const poll = async (force = false) => {
-      if (inFlight) return;
-      inFlight = true;
+    const schedule = (snapshot: ProviderHealthSnapshot | null) => {
+      if (cancelled) return;
+      if (timer !== null) window.clearTimeout(timer);
+      const delay = snapshot?.incident.scope === 'provider-network' ? 30_000 : 90_000;
+      timer = window.setTimeout(() => {
+        timer = null;
+        void refresh(false);
+      }, delay);
+    };
+
+    const refresh = async (force: boolean) => {
+      if (cancelled || providerHealthInFlightRef.current) return;
       if (timer !== null) {
         window.clearTimeout(timer);
         timer = null;
       }
-      if (force) setIsProviderHealthRefreshing(true);
-
-      let next: ProviderHealthSnapshot | null = null;
+      providerHealthInFlightRef.current = true;
+      setIsProviderHealthRefreshing(true);
       try {
-        next = await fetchProviderHealth({ force });
-      } catch {
-        next = null;
+        const snapshot = await fetchProviderHealth({ force });
+        if (cancelled) return;
+        setProviderHealth(snapshot);
+        setProviderHealthError(null);
+        schedule(snapshot);
+      } catch (error) {
+        if (cancelled) return;
+        setProviderHealthError(error instanceof Error ? error.message : 'The provider pulse could not be read.');
+        // Keep the last known snapshot visible so a transient read failure
+        // cannot make the status drawer look falsely clear.
+        schedule(providerHealth);
       } finally {
-        inFlight = false;
-        if (force) setIsProviderHealthRefreshing(false);
+        providerHealthInFlightRef.current = false;
+        if (!cancelled) setIsProviderHealthRefreshing(false);
       }
-
-      if (cancelled) return;
-      if (next) {
-        latestHealth = next;
-        setProviderHealth(next);
-        setProviderHealthReadFailed(false);
-      } else {
-        // A health read is informational. Preserve the last known result so
-        // a transient edge failure cannot make the UI look falsely healthy.
-        setProviderHealthReadFailed(true);
-      }
-      const delay = latestHealth?.incident.scope === 'provider-network' ? 30_000 : 90_000;
-      timer = window.setTimeout(() => { void poll(); }, delay);
     };
 
-    providerHealthRefreshRef.current = () => { void poll(true); };
-    void poll();
+    providerHealthRefreshRef.current = (force = true) => { void refresh(force); };
+    void refresh(false);
     return () => {
       cancelled = true;
       providerHealthRefreshRef.current = null;
@@ -172,7 +176,7 @@ export default function App() {
   }, []);
 
   const handleRefreshProviderHealth = () => {
-    providerHealthRefreshRef.current?.();
+    providerHealthRefreshRef.current?.(true);
   };
 
   // Playing state for Video Player Modal
@@ -279,6 +283,12 @@ export default function App() {
     anime: searchCatalog('', 'Anime').length,
   };
   const statusCatalogItems = searchCatalog('', 'All');
+  const playbackReport = getPlaybackReport(statusCatalogItems);
+  const playbackStatusState = playbackReport.downCount > 0
+    ? 'down'
+    : playbackReport.limitedCount > 0
+    ? 'limited'
+    : 'clear';
   const hiddenIdSet = new Set(hiddenMediaIds);
   const featuredItems = getFeaturedItems(activeCategory)
     .filter(item => showHidden || !hiddenIdSet.has(item.id));
@@ -688,17 +698,12 @@ export default function App() {
         onCategoryChange={handleCategoryChange}
         historyCount={history.length}
         onOpenHistory={() => setIsHistoryOpen(true)}
-        onOpenStatus={() => setIsStatusOpen(true)}
+        onOpenPlaybackStatus={() => setIsStatusOpen(true)}
+        playbackStatusState={playbackStatusState}
+        playbackIssueCount={playbackReport.downCount + playbackReport.limitedCount}
         accountUser={accountUser}
         onOpenAccount={() => setIsAccountOpen(true)}
       />
-
-      {providerHealth && (
-        <ProviderStatusBanner
-          health={providerHealth}
-          onOpenStatus={() => setIsStatusOpen(true)}
-        />
-      )}
 
       {isStatusOpen && (
         <PlaybackStatusPanel
@@ -708,7 +713,7 @@ export default function App() {
           onClose={() => setIsStatusOpen(false)}
           onRefreshProviderHealth={handleRefreshProviderHealth}
           isRefreshingProviderHealth={isProviderHealthRefreshing}
-          providerHealthReadFailed={providerHealthReadFailed}
+          providerHealthError={providerHealthError}
         />
       )}
 

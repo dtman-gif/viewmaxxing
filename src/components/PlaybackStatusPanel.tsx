@@ -1,323 +1,377 @@
-import { useEffect, useMemo, useState } from 'react';
-import { MediaItem } from '../types/media';
+import React, { useEffect, useMemo, useState } from 'react';
+import { MediaItem, MediaKind } from '../types/media';
 import {
-  getProviderHealthAgeMs,
+  formatEpisodeLabel,
+  formatMediaKind,
+  getPlaybackReport,
+  PlaybackState,
+  PlaybackTitleReport,
+} from '../services/playbackStatusService';
+import {
+  formatProviderHealthAge,
+  getProviderCanaryLabel,
+  getProviderHealthReason,
+  getProviderHealthState,
+  getProviderRouteCoverageLabel,
+  getProviderRouteDetail,
   isProviderHealthStale,
   ProviderHealthSnapshot,
 } from '../services/providerHealthService';
-import {
-  getTitlePlaybackStatus,
-  PlaybackStatus,
-  TitlePlaybackStatus,
-} from '../services/mediaStatusService';
 
 interface PlaybackStatusPanelProps {
   items: MediaItem[];
   providerHealth: ProviderHealthSnapshot | null;
-  revision: number;
-  onClose: () => void;
-  onRefreshProviderHealth: () => void;
+  providerHealthError: string | null;
   isRefreshingProviderHealth: boolean;
-  providerHealthReadFailed: boolean;
+  revision: number;
+  onRefreshProviderHealth: () => void;
+  onClose: () => void;
 }
 
-const STATUS_ORDER: Record<PlaybackStatus, number> = {
-  unavailable: 0,
-  degraded: 1,
-  'not-checked': 2,
-  verified: 3,
+type KindFilter = 'All' | 'Shows' | 'Movies' | 'Anime';
+type ViewMode = 'issues' | 'all';
+
+const stateCopy: Record<PlaybackState, { label: string; description: string; classes: string }> = {
+  down: {
+    label: 'Down now',
+    description: 'Playback is unavailable for the affected title or episode.',
+    classes: 'border-rose-300/25 bg-rose-300/[0.08] text-rose-100',
+  },
+  limited: {
+    label: 'Limited',
+    description: 'A route is restricted, degraded, or not safe to use yet.',
+    classes: 'border-amber-200/25 bg-amber-200/[0.08] text-amber-100',
+  },
+  clear: {
+    label: 'Clear',
+    description: 'No confirmed playback outage is recorded right now.',
+    classes: 'border-cyan/25 bg-cyan/[0.07] text-cyan-100',
+  },
 };
 
-const STATUS_STYLES: Record<PlaybackStatus, string> = {
-  verified: 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200',
-  degraded: 'border-amber-400/25 bg-amber-400/10 text-amber-200',
-  unavailable: 'border-rose-400/25 bg-rose-400/10 text-rose-200',
-  'not-checked': 'border-slate-400/20 bg-slate-400/10 text-slate-300',
-};
+const kindFilters: { id: KindFilter; label: string }[] = [
+  { id: 'All', label: 'Everything' },
+  { id: 'Shows', label: 'Shows' },
+  { id: 'Movies', label: 'Movies' },
+  { id: 'Anime', label: 'Anime' },
+];
 
-function formatCheckedAt(value: string | undefined): string {
-  if (!value) return 'not available';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'not available';
-  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function matchesKind(kind: MediaKind, filter: KindFilter): boolean {
+  if (filter === 'All') return true;
+  if (filter === 'Shows') return kind === 'Series';
+  if (filter === 'Movies') return kind === 'Movie';
+  return kind === 'Anime';
 }
 
-function formatHealthAge(ageMs: number | null): string {
-  if (ageMs === null) return 'age unknown';
-  if (ageMs < 60_000) return 'just now';
-  const minutes = Math.floor(ageMs / 60_000);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
+function StatusGlyph({ state }: { state: PlaybackState }) {
+  if (state === 'down') {
+    return <span aria-hidden="true" className="text-base leading-none">×</span>;
+  }
+  if (state === 'limited') {
+    return <span aria-hidden="true" className="text-sm leading-none">!</span>;
+  }
+  return <span aria-hidden="true" className="text-sm leading-none">✓</span>;
 }
 
-function titleEpisodeSummary(title: TitlePlaybackStatus): string | null {
-  if (title.totalEpisodes === 0) return null;
-  const parts = [
-    `${title.checkedEpisodes}/${title.totalEpisodes} checked here`,
-    `${title.verifiedEpisodes} verified`,
-  ];
-  if (title.degradedEpisodes > 0) parts.push(`${title.degradedEpisodes} review`);
-  if (title.unavailableEpisodes > 0) parts.push(`${title.unavailableEpisodes} unavailable`);
-  if (title.catalogUnavailableEpisodes > 0) parts.push(`${title.catalogUnavailableEpisodes} blocked`);
-  if (title.notCheckedEpisodes > 0) parts.push(`${title.notCheckedEpisodes} not checked`);
-  return parts.join(' · ');
-}
-
-function StatusChip({ status, label }: { status: PlaybackStatus; label: string }) {
+function StatePill({ state }: { state: PlaybackState }) {
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-bold uppercase tracking-wider ${STATUS_STYLES[status]}`}>
-      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
-      {label}
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold tracking-wide ${stateCopy[state].classes}`}>
+      <StatusGlyph state={state} />
+      {stateCopy[state].label}
     </span>
   );
 }
 
-function TitleRow({ title, expanded, onToggle }: { title: TitlePlaybackStatus; expanded: boolean; onToggle: () => void }) {
-  const episodeSummary = titleEpisodeSummary(title);
+function titleMatchesQuery(title: PlaybackTitleReport, query: string): boolean {
+  if (!query.trim()) return true;
+  const needle = query.trim().toLowerCase();
+  return title.item.title.toLowerCase().includes(needle)
+    || title.episodes.some(episode => episode.title.toLowerCase().includes(needle));
+}
+
+function TitleReportRow({
+  report,
+  expanded,
+  onToggle,
+}: {
+  report: PlaybackTitleReport;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const affectedEpisodes = report.episodes.filter(episode => episode.state !== 'clear');
+  const episodeSummary = report.totalEpisodes > 0
+    ? affectedEpisodes.length > 0
+      ? `${affectedEpisodes.length} of ${report.totalEpisodes} episode${report.totalEpisodes === 1 ? '' : 's'} affected`
+      : `${report.totalEpisodes} episode${report.totalEpisodes === 1 ? '' : 's'} tracked`
+    : 'Title-level route';
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-black/20">
+    <div className="border-b border-white/[0.07] last:border-b-0">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={expanded}
-        className="flex w-full items-start gap-3 p-3 text-left transition hover:bg-white/[0.04] focus:outline-none focus:ring-2 focus:ring-magenta/60"
+        className="group flex w-full items-start gap-3 px-1 py-4 text-left transition hover:bg-white/[0.035] sm:gap-4"
       >
-        <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-sm" aria-hidden="true">
-          {title.item.kind === 'Movie' ? '🎬' : title.item.kind === 'Anime' ? '⚔️' : '📺'}
-        </span>
+        <span className={`mt-1 h-10 w-1 shrink-0 rounded-full ${report.state === 'down' ? 'bg-rose-300' : report.state === 'limited' ? 'bg-amber-200' : 'bg-cyan'}`} />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-bold text-white">{title.item.title}</span>
-            <span className="text-[10px] font-mono uppercase tracking-wider text-gray-500">{title.item.kind}</span>
+            <span className="truncate text-sm font-bold text-white group-hover:text-cyan-50">{report.item.title}</span>
+            <span className="text-[10px] font-medium text-gray-500">{formatMediaKind(report.item.kind)}</span>
           </span>
-          <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">{title.message}</span>
-          {episodeSummary && (
-            <span className="mt-1 block text-[10px] font-mono text-gray-500">
-              {episodeSummary}
-            </span>
-          )}
+          <span className="mt-1 block max-w-xl text-xs leading-relaxed text-gray-300">{report.reason}</span>
+          <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-gray-500">
+            <span>{episodeSummary}</span>
+            <span aria-hidden="true" className="text-gray-700">·</span>
+            <span>{expanded ? 'Hide details' : 'See details'}</span>
+          </span>
         </span>
-        <span className="flex shrink-0 flex-col items-end gap-2">
-          <StatusChip status={title.status} label={title.label} />
-          <span className="text-xs text-gray-500" aria-hidden="true">{expanded ? '−' : '+'}</span>
-        </span>
+        <span className="shrink-0 pt-0.5"><StatePill state={report.state} /></span>
       </button>
 
-      {expanded && title.episodes.length > 0 && (
-        <div className="border-t border-white/[0.08] bg-black/15 px-3 py-2">
-          {title.episodes.map(episode => (
-            <div key={`${episode.seasonNumber}:${episode.episodeNumber}`} className="flex items-start gap-3 border-b border-white/[0.06] py-2 last:border-b-0">
-              <span className="w-16 shrink-0 pt-0.5 text-[10px] font-mono text-gray-500">
-                S{episode.seasonNumber} · E{episode.episodeNumber}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-semibold text-gray-200">{episode.episode.title}</span>
-                <span className="mt-0.5 block text-[10px] leading-relaxed text-gray-500">{episode.message}</span>
-                <span className="mt-0.5 block text-[10px] font-semibold text-gray-600">
-                  {episode.evidence
-                    ? episode.status === 'unavailable' ? 'Browser check · current catalog block' : 'Browser check'
-                    : episode.status === 'unavailable' ? 'Catalog policy · not played here' : 'No browser check recorded yet'}
-                </span>
-                {episode.evidence?.provider && (
-                  <span className="mt-0.5 block text-[10px] font-mono text-gray-600">
-                    {episode.evidence.provider}
-                    {episode.evidence.durationSeconds ? ` · ${Math.round(episode.evidence.durationSeconds)}s` : ''}
-                    {` · checked ${formatCheckedAt(episode.evidence.checkedAt)}`}
-                  </span>
-                )}
-              </span>
-              <StatusChip status={episode.status} label={episode.label} />
+      {expanded && (
+        <div className="mb-3 ml-4 border-l border-white/[0.1] pl-4 sm:ml-5 sm:pl-5">
+          {affectedEpisodes.length > 0 ? (
+            <div className="space-y-2">
+              {affectedEpisodes.map(episode => (
+                <div key={`${episode.seasonNumber}:${episode.episodeNumber}`} className="grid gap-1 rounded-xl bg-black/20 px-3 py-2.5 sm:grid-cols-[5.5rem_1fr_auto] sm:items-center sm:gap-3">
+                  <span className="text-[11px] font-bold text-gray-200">{formatEpisodeLabel(episode.seasonNumber, episode.episodeNumber)}</span>
+                  <span className="min-w-0 text-xs text-gray-400">{episode.title}: {episode.reason}</span>
+                  <span className="text-[10px] text-gray-600">{episode.source === 'browser' ? 'Browser report' : 'Catalog rule'}</span>
+                </div>
+              ))}
             </div>
-          ))}
+          ) : (
+            <p className="text-xs text-gray-500">No episode-level issue is currently confirmed for this title.</p>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-export function PlaybackStatusPanel({
+export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
   items,
   providerHealth,
-  revision,
-  onClose,
-  onRefreshProviderHealth,
+  providerHealthError,
   isRefreshingProviderHealth,
-  providerHealthReadFailed,
-}: PlaybackStatusPanelProps) {
+  revision,
+  onRefreshProviderHealth,
+  onClose,
+}) => {
+  const [kindFilter, setKindFilter] = useState<KindFilter>('All');
+  const [viewMode, setViewMode] = useState<ViewMode>('issues');
   const [query, setQuery] = useState('');
-  const [expandedTitleId, setExpandedTitleId] = useState<string | null>(null);
-  const [refreshToken, setRefreshToken] = useState(0);
-  const [now, setNow] = useState(() => Date.now());
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const report = useMemo(() => getPlaybackReport(items), [items, revision]);
+  const visibleTitles = report.titles.filter(title =>
+    matchesKind(title.item.kind, kindFilter)
+      && titleMatchesQuery(title, query)
+      && (viewMode === 'all' || title.state !== 'clear'),
+  );
+  const providerState = providerHealth ? getProviderHealthState(providerHealth) : 'limited';
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const titles = useMemo(() => items
-    .map(getTitlePlaybackStatus)
-    .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.item.title.localeCompare(b.item.title)), [items, refreshToken, revision]);
-  const filteredTitles = titles.filter(title => title.item.title.toLowerCase().includes(query.trim().toLowerCase()));
-  const counts = titles.reduce<Record<PlaybackStatus, number>>((total, title) => {
-    total[title.status] += 1;
-    return total;
-  }, { verified: 0, degraded: 0, unavailable: 0, 'not-checked': 0 });
-  const providerHealthAgeMs = providerHealth ? getProviderHealthAgeMs(providerHealth, now) : null;
-  const providerHealthIsStale = !providerHealth || isProviderHealthStale(providerHealth, now);
-  const providerPulseBaseLabel = !providerHealth
-    ? 'No recent result'
-    : providerHealth.alertLevel === 'page'
-      ? 'Down · no approved route'
-      : providerHealth.alertLevel === 'observe'
-        ? 'Review · canary only'
-        : providerHealth.status === 'healthy'
-          ? providerHealth.legacyStatus === 'healthy' ? 'Healthy' : 'Healthy · fallback active'
-          : 'Review';
-  const providerPulseLabel = providerHealth && providerHealthIsStale
-    ? `${providerPulseBaseLabel} · last known`
-    : providerPulseBaseLabel;
-  const providerPulseClass = providerHealthIsStale || providerHealth?.alertLevel === 'page'
-    ? 'text-amber-300'
-    : providerHealth?.alertLevel === 'observe'
-      ? 'text-amber-300'
-      : 'text-emerald-300';
-  const providerCanaryLabel = providerHealth
-    ? `${providerHealth.canary.title} S${providerHealth.canary.season} · E${providerHealth.canary.episode}`
-    : 'Episode checks run when you play them';
-  const providerRouteLabel = providerHealth?.approvedFallback
-    ? `approved ${providerHealth.approvedFallback} fallback`
-    : providerHealth ? 'no approved fallback confirmed' : '';
-  const providerCoverageLabel = providerHealth
-    ? `${providerHealth.routeCoverage.approved}/${providerHealth.routeCoverage.total} routes approved`
-    : '';
-  const providerCheckedLabel = providerHealth
-    ? `${providerRouteLabel} · ${providerCoverageLabel} · checked ${formatHealthAge(providerHealthAgeMs)} (${formatCheckedAt(providerHealth.checkedAt)})`
-    : providerCanaryLabel;
-
   return (
-    <div className="fixed inset-0 z-[60] flex items-stretch justify-end bg-black/65 p-0 backdrop-blur-sm sm:p-4" role="dialog" aria-modal="true" aria-labelledby="playback-status-title">
-      <section className="flex h-full w-full max-w-2xl flex-col overflow-hidden border-l border-magenta/25 bg-[#0b0b16] shadow-2xl shadow-black/60 sm:rounded-3xl sm:border">
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-white/[0.08] bg-gradient-to-r from-magenta/[0.12] via-transparent to-cyan/[0.08] px-4 py-4 sm:px-6">
+    <div
+      className="fixed inset-0 z-[60] flex justify-end bg-[#05030b]/75 p-0 backdrop-blur-sm sm:p-4"
+      role="presentation"
+      onMouseDown={event => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="playback-status-title"
+        className="flex h-full w-full max-w-2xl flex-col overflow-hidden border-l border-magenta/30 bg-[#0b0815] shadow-2xl shadow-black/60 sm:rounded-[26px] sm:border"
+      >
+        <div className="h-1 shrink-0 bg-gradient-to-r from-magenta via-fuchsia-500 to-cyan" />
+
+        <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] px-5 pb-5 pt-5 sm:px-7 sm:pt-7">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-magenta/25 bg-magenta/10 text-magenta" aria-hidden="true">◉</span>
-              <h2 id="playback-status-title" className="font-display text-lg font-extrabold text-white">Playback status</h2>
-            </div>
-            <p className="mt-2 max-w-xl text-xs leading-relaxed text-gray-400">
-              Verified is earned, not inferred. This browser must confirm identity, a plausible duration, a rendered frame, and forward progress. Unplayed episodes remain Not checked.
+            <p className="text-[10px] font-bold tracking-[0.18em] text-cyan/80">PLAYBACK PULSE</p>
+            <h2 id="playback-status-title" className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">The short version</h2>
+            <p className="mt-2 max-w-xl text-xs leading-relaxed text-gray-400 sm:text-sm">
+              Confirmed issues only: what is down, what is limited, and why. A clear title means no confirmed outage is recorded; it is not a promise that every route was just played.
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setRefreshToken(value => value + 1);
-                onRefreshProviderHealth();
-              }}
-              disabled={isRefreshingProviderHealth}
-              aria-label="Refresh provider health and local playback status"
-              className="rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[11px] font-bold text-gray-300 transition hover:border-cyan/40 hover:text-white focus:outline-none focus:ring-2 focus:ring-cyan/50 disabled:cursor-wait disabled:opacity-60"
-            >
-              {isRefreshingProviderHealth ? 'Checking provider...' : 'Refresh provider check'}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close playback status"
-              className="rounded-xl border border-white/[0.1] p-2 text-gray-400 transition hover:bg-white/[0.06] hover:text-white focus:outline-none focus:ring-2 focus:ring-magenta/50"
-            >
-              <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-        </header>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close playback status"
+            className="shrink-0 rounded-xl border border-white/[0.1] p-2 text-gray-400 transition hover:border-cyan/40 hover:text-white"
+          >
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
 
-        <div className="shrink-0 space-y-3 border-b border-white/[0.08] px-4 py-3 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-gray-500">
-            <span>Title-level summary · {titles.length} titles</span>
-            <span className="rounded-full border border-cyan/20 bg-cyan/10 px-2 py-1 font-bold text-cyan">This browser only</span>
+        <div className="flex-1 overflow-y-auto px-5 pb-7 sm:px-7">
+          <div className="grid grid-cols-3 border-b border-white/[0.08] py-5">
+            {([
+              ['down', report.downCount, 'Down now'],
+              ['limited', report.limitedCount, 'Limited'],
+              ['clear', report.clearCount, 'Clear'],
+            ] as const).map(([state, count, label]) => (
+              <div key={state} className={`border-r border-white/[0.08] px-3 first:pl-0 last:border-r-0 sm:px-5 ${state === 'clear' ? 'last:pr-0' : ''}`}>
+                <p className={`font-display text-2xl font-bold ${state === 'down' ? 'text-rose-200' : state === 'limited' ? 'text-amber-100' : 'text-cyan-100'}`}>{count}</p>
+                <p className="mt-1 text-[10px] font-bold tracking-wide text-gray-500">{label}</p>
+              </div>
+            ))}
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/[0.06] p-2.5">
-              <p className="text-lg font-extrabold text-emerald-200">{counts.verified}</p>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/70">Verified</p>
+          <div className="flex flex-col gap-3 border-b border-white/[0.08] py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {kindFilters.map(filter => (
+                <button
+                  key={filter.id}
+                  type="button"
+                  onClick={() => setKindFilter(filter.id)}
+                  aria-pressed={kindFilter === filter.id}
+                  className={`rounded-full border px-3 py-1.5 text-[10px] font-bold transition ${kindFilter === filter.id ? 'border-magenta/50 bg-magenta/15 text-white' : 'border-white/[0.08] text-gray-500 hover:border-white/20 hover:text-gray-200'}`}
+                >
+                  {filter.label}
+                </button>
+              ))}
             </div>
-            <div className="rounded-xl border border-amber-400/20 bg-amber-400/[0.06] p-2.5">
-              <p className="text-lg font-extrabold text-amber-200">{counts.degraded}</p>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-200/70">Review</p>
-            </div>
-            <div className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-2.5">
-              <p className="text-lg font-extrabold text-rose-200">{counts.unavailable}</p>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-rose-200/70">Unavailable</p>
-            </div>
-            <div className="rounded-xl border border-slate-400/15 bg-slate-400/[0.05] p-2.5">
-              <p className="text-lg font-extrabold text-slate-200">{counts['not-checked']}</p>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-300/70">Not checked</p>
+            <div className="flex shrink-0 items-center gap-1 rounded-full border border-white/[0.08] bg-black/20 p-1">
+              {([
+                ['issues', 'Issues only'],
+                ['all', 'All titles'],
+              ] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setViewMode(mode)}
+                  aria-pressed={viewMode === mode}
+                  className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${viewMode === mode ? 'bg-white/10 text-white' : 'text-gray-500 hover:text-gray-200'}`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div role="note" className="rounded-xl border border-cyan/15 bg-cyan/[0.04] px-3 py-2 text-[10px] leading-relaxed text-gray-400">
-            <strong className="text-cyan/90">How to read this:</strong> the tiles count titles, not a catalog-wide crawl. Expand a title to see which episodes have browser evidence, which are catalog-blocked, and which have not been played here.
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-black/20 px-3 py-2 text-[10px] text-gray-500">
-            <span className="min-w-0">
-              Provider pulse: <strong className={providerPulseClass}>{providerPulseLabel}</strong>
-              {providerHealth && <span className="ml-2 text-gray-600">{providerCanaryLabel}</span>}
-            </span>
-            <span className="text-right">{providerCheckedLabel}</span>
-          </div>
-
-          {providerHealthReadFailed && (
-            <p className="text-[10px] leading-relaxed text-amber-300/80">
-              The latest provider refresh was unavailable. Keeping the last known result; playback is still independent.
-            </p>
-          )}
-
-          <label className="relative block">
-            <span className="sr-only">Search playback statuses</span>
+          <div className="relative mt-5">
+            <svg className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m21 21-4.35-4.35m1.35-5.15a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z" />
+            </svg>
             <input
               type="search"
               value={query}
               onChange={event => setQuery(event.target.value)}
-              placeholder="Search titles..."
-              className="w-full rounded-xl border border-white/[0.1] bg-black/30 px-3 py-2.5 text-xs text-white placeholder-gray-600 outline-none transition focus:border-magenta/60 focus:ring-2 focus:ring-magenta/20"
+              placeholder="Find a show, movie, or episode"
+              aria-label="Find a title in playback status"
+              className="w-full rounded-xl border border-white/[0.09] bg-black/20 py-2.5 pl-9 pr-3 text-xs text-white outline-none transition placeholder:text-gray-600 focus:border-cyan/40"
             />
-          </label>
-        </div>
+          </div>
 
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4 sm:px-6">
-          {filteredTitles.length === 0 ? (
-            <div className="rounded-2xl border border-white/[0.08] bg-black/20 p-6 text-center text-xs text-gray-500">
-              No titles match that search.
+          <section className="mt-6" aria-labelledby="status-list-title">
+            <div className="mb-2 flex items-end justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold tracking-[0.14em] text-gray-500">CATALOG REPORT</p>
+                <h3 id="status-list-title" className="mt-1 font-display text-lg font-bold text-white">
+                  {viewMode === 'issues' ? 'Needs attention' : 'All titles'}
+                </h3>
+              </div>
+              <span className="text-[10px] text-gray-600">{visibleTitles.length} shown · {report.titleCount} total</span>
             </div>
-          ) : filteredTitles.map(title => (
-            <TitleRow
-              key={title.item.id}
-              title={title}
-              expanded={expandedTitleId === title.item.id}
-              onToggle={() => setExpandedTitleId(previous => previous === title.item.id ? null : title.item.id)}
-            />
-          ))}
-        </div>
 
-        <footer className="shrink-0 border-t border-white/[0.08] px-4 py-3 text-[10px] leading-relaxed text-gray-500 sm:px-6">
-          Scope: this browser only. Status counts describe titles; episode totals distinguish browser checks from catalog-blocked routes and untested episodes. No background crawl or unreviewed fallback runs here. Failed playback is retried through approved resolver paths before it is recorded.
-        </footer>
-      </section>
+            {visibleTitles.length === 0 ? (
+              <div className="border-y border-cyan/15 py-8 text-center">
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-cyan/30 bg-cyan/[0.08] text-cyan">✓</div>
+                <p className="mt-3 text-sm font-bold text-white">Nothing is currently confirmed down</p>
+                <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-gray-500">
+                  Try another category or switch to All titles if you want to inspect the full catalog.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-white/[0.07] border-y border-white/[0.08]">
+                {visibleTitles.map(title => (
+                  <TitleReportRow
+                    key={title.item.id}
+                    report={title}
+                    expanded={expandedId === title.item.id}
+                    onToggle={() => setExpandedId(current => current === title.item.id ? null : title.item.id)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="mt-8 border-t border-white/[0.08] pt-6" aria-labelledby="provider-pulse-title">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold tracking-[0.14em] text-gray-500">UPSTREAM SIGNAL</p>
+                <h3 id="provider-pulse-title" className="mt-1 font-display text-lg font-bold text-white">Provider pulse</h3>
+              </div>
+              <div className="flex items-center gap-2">
+                {providerHealth ? <StatePill state={providerState} /> : <span className="rounded-full border border-amber-200/20 bg-amber-200/[0.06] px-2.5 py-1 text-[10px] font-bold text-amber-100">No recent pulse</span>}
+                <button
+                  type="button"
+                  onClick={onRefreshProviderHealth}
+                  disabled={isRefreshingProviderHealth}
+                  className="rounded-xl border border-white/[0.1] px-2.5 py-1.5 text-[10px] font-bold text-gray-300 transition hover:border-cyan/40 hover:text-white disabled:cursor-wait disabled:opacity-50"
+                >
+                  {isRefreshingProviderHealth ? 'Checking...' : 'Check again'}
+                </button>
+              </div>
+            </div>
+            <p className="mt-3 text-xs leading-relaxed text-gray-300">{getProviderHealthReason(providerHealth)}</p>
+            {providerHealthError && (
+              <p className="mt-2 rounded-xl border border-amber-200/15 bg-amber-200/[0.05] px-3 py-2 text-[11px] leading-relaxed text-amber-100">
+                The latest pulse could not be refreshed: {providerHealthError} The title report above is still based on confirmed catalog and browser evidence.
+              </p>
+            )}
+
+            <div className="mt-4 grid gap-2 sm:grid-cols-3">
+              <div className="rounded-xl border border-white/[0.07] bg-black/15 px-3 py-2.5">
+                <p className="text-[10px] text-gray-600">Last pulse</p>
+                <p className="mt-1 text-xs font-bold text-gray-300">{formatProviderHealthAge(providerHealth)}</p>
+              </div>
+              <div className="rounded-xl border border-white/[0.07] bg-black/15 px-3 py-2.5">
+                <p className="text-[10px] text-gray-600">Canary</p>
+                <p className="mt-1 truncate text-xs font-bold text-gray-300">{getProviderCanaryLabel(providerHealth)}</p>
+              </div>
+              <div className="rounded-xl border border-white/[0.07] bg-black/15 px-3 py-2.5">
+                <p className="text-[10px] text-gray-600">Route coverage</p>
+                <p className="mt-1 text-xs font-bold text-gray-300">{getProviderRouteCoverageLabel(providerHealth)}</p>
+              </div>
+            </div>
+
+            {providerHealth && isProviderHealthStale(providerHealth) && (
+              <p className="mt-3 text-[11px] text-amber-100/80">This pulse is stale. Refresh it before treating the upstream signal as current.</p>
+            )}
+
+            {providerHealth && providerHealth.providers.length > 0 && (
+              <details className="mt-4 rounded-xl border border-white/[0.07] bg-black/15 px-3 py-2.5">
+                <summary className="cursor-pointer text-[11px] font-bold text-gray-400 hover:text-white">Show route detail</summary>
+                <div className="mt-3 space-y-2 border-t border-white/[0.07] pt-3">
+                  {providerHealth.providers.map(provider => (
+                    <div key={provider.id} className="flex items-start justify-between gap-3 text-[11px]">
+                      <span className="font-mono text-gray-400">{provider.id}</span>
+                      <span className={provider.ok ? 'text-cyan-100' : 'text-rose-100'}>{getProviderRouteDetail(provider)}</span>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+          </section>
+
+          <p className="mt-7 border-t border-white/[0.08] pt-4 text-[11px] leading-relaxed text-gray-600">
+            This is a transparency report, not a background crawl of every provider route. The site records a title as down only when the catalog or a recent browser playback report gives us a concrete reason.
+          </p>
+        </div>
+      </aside>
     </div>
   );
-}
+};

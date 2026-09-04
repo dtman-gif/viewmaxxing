@@ -1,5 +1,6 @@
 import React from 'react';
 import { AccountUser } from '../services/accountService';
+import { PlaybackState } from '../services/playbackStatusService';
 
 interface NavbarProps {
   searchQuery: string;
@@ -8,7 +9,9 @@ interface NavbarProps {
   onCategoryChange: (cat: string) => void;
   historyCount: number;
   onOpenHistory: () => void;
-  onOpenStatus: () => void;
+  onOpenPlaybackStatus: () => void;
+  playbackStatusState: PlaybackState;
+  playbackIssueCount: number;
   accountUser: AccountUser | null;
   onOpenAccount: () => void;
 }
@@ -20,7 +23,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   onCategoryChange,
   historyCount,
   onOpenHistory,
-  onOpenStatus,
+  onOpenPlaybackStatus,
+  playbackStatusState,
+  playbackIssueCount,
   accountUser,
   onOpenAccount,
 }) => {
@@ -136,17 +141,20 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
         </button>
         <button
-          type="button"
-          onClick={onOpenStatus}
-          className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.03] p-2 text-gray-300 shadow-md transition hover:border-cyan/50 hover:text-white touch-manipulation sm:px-3 sm:py-2"
+          onClick={onOpenPlaybackStatus}
+          className="relative flex shrink-0 items-center gap-2 rounded-xl border border-white/[0.1] bg-black/20 p-2 text-gray-300 shadow-md transition duration-200 hover:border-cyan/50 hover:text-white sm:px-3 sm:py-2 touch-manipulation"
           title="Open playback status"
           aria-label="Open playback status"
         >
-          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v3m0 12v3M3 12h3m12 0h3M5.64 5.64l2.12 2.12m8.48 8.48l2.12 2.12m0-12.72l-2.12 2.12m-8.48 8.48l-2.12 2.12" />
-            <circle cx="12" cy="12" r="3.5" strokeWidth={2} />
-          </svg>
-          <span className="hidden text-xs font-bold sm:inline">Status</span>
+          <span className={`relative flex h-5 w-5 items-center justify-center rounded-full border ${playbackStatusState === 'down' ? 'border-rose-300/60 text-rose-200' : playbackStatusState === 'limited' ? 'border-amber-200/60 text-amber-100' : 'border-cyan/60 text-cyan-100'}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${playbackStatusState === 'down' ? 'bg-rose-300' : playbackStatusState === 'limited' ? 'bg-amber-200' : 'bg-cyan'}`} />
+          </span>
+          <span className="hidden xl:inline text-xs font-bold">Playback</span>
+          {playbackIssueCount > 0 && (
+            <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full border border-black bg-amber-200 px-1 text-[10px] font-extrabold text-[#24130a]">
+              {playbackIssueCount}
+            </span>
+          )}
         </button>
         <button
           onClick={onOpenAccount}
