@@ -36,6 +36,8 @@ export interface ProviderHealthSnapshot {
   };
 }
 
+export const PROVIDER_HEALTH_STALE_AFTER_MS = 5 * 60 * 1000;
+
 // A degraded canary may spend several seconds confirming slow legacy routes.
 // Keep this longer than the probe window, but never make health a startup gate.
 const HEALTH_REQUEST_TIMEOUT_MS = 9000;
@@ -75,6 +77,8 @@ function parseHealthSnapshot(value: unknown): ProviderHealthSnapshot | null {
   const routeCoverage = payload.routeCoverage && typeof payload.routeCoverage === 'object'
     ? payload.routeCoverage
     : {};
+  const checkedAt = typeof payload.checkedAt === 'string' ? payload.checkedAt : '';
+  if (!checkedAt || Number.isNaN(Date.parse(checkedAt))) return null;
 
   return {
     status: payload.status,
@@ -90,7 +94,7 @@ function parseHealthSnapshot(value: unknown): ProviderHealthSnapshot | null {
         ? routeCoverage.providers.filter((provider: unknown): provider is string => typeof provider === 'string').slice(0, 6)
         : [],
     },
-    checkedAt: typeof payload.checkedAt === 'string' ? payload.checkedAt : new Date().toISOString(),
+    checkedAt,
     canary: {
       key: canary.key,
       title: typeof canary.title === 'string' ? canary.title : 'Current canary',
@@ -120,16 +124,35 @@ function parseHealthSnapshot(value: unknown): ProviderHealthSnapshot | null {
   };
 }
 
-export async function fetchProviderHealth(): Promise<ProviderHealthSnapshot | null> {
+export function getProviderHealthAgeMs(snapshot: ProviderHealthSnapshot, now = Date.now()): number | null {
+  const checkedAt = Date.parse(snapshot.checkedAt);
+  if (Number.isNaN(checkedAt)) return null;
+  return Math.max(0, now - checkedAt);
+}
+
+export function isProviderHealthStale(snapshot: ProviderHealthSnapshot, now = Date.now()): boolean {
+  const ageMs = getProviderHealthAgeMs(snapshot, now);
+  return ageMs === null || ageMs > PROVIDER_HEALTH_STALE_AFTER_MS;
+}
+
+export async function fetchProviderHealth(options: { force?: boolean } = {}): Promise<ProviderHealthSnapshot | null> {
+  const force = options.force === true;
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), HEALTH_REQUEST_TIMEOUT_MS);
 
   try {
-    const response = await fetch('/api/provider-health', {
-      cache: 'default',
+    const endpoint = force ? `/api/provider-health?refresh=${Date.now()}` : '/api/provider-health';
+    const response = await fetch(endpoint, {
+      // A manual refresh bypasses browser/CDN response caching. The endpoint
+      // still uses its shared edge probe cache to keep one click from
+      // amplifying upstream traffic.
+      cache: force ? 'no-store' : 'default',
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
+    // HTTP 503 is a valid health answer when the canary is down. Other
+    // non-success responses are transport failures, not provider evidence.
+    if (!response.ok && response.status !== 503) return null;
     const payload = await response.json().catch(() => null);
     return parseHealthSnapshot(payload);
   } catch {

@@ -96,6 +96,9 @@ export default function App() {
     : 'trending';
   const [liveCatalogItems, setLiveCatalogItems] = useState<MediaItem[]>([]);
   const [providerHealth, setProviderHealth] = useState<ProviderHealthSnapshot | null>(null);
+  const [isProviderHealthRefreshing, setIsProviderHealthRefreshing] = useState(false);
+  const [providerHealthReadFailed, setProviderHealthReadFailed] = useState(false);
+  const providerHealthRefreshRef = useRef<(() => void) | null>(null);
   const [isStatusOpen, setIsStatusOpen] = useState<boolean>(false);
   const [playbackStatusRevision, setPlaybackStatusRevision] = useState(0);
 
@@ -123,21 +126,54 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     let timer: number | null = null;
+    let inFlight = false;
+    let latestHealth: ProviderHealthSnapshot | null = null;
 
-    const poll = async () => {
-      const next = await fetchProviderHealth();
+    const poll = async (force = false) => {
+      if (inFlight) return;
+      inFlight = true;
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      if (force) setIsProviderHealthRefreshing(true);
+
+      let next: ProviderHealthSnapshot | null = null;
+      try {
+        next = await fetchProviderHealth({ force });
+      } catch {
+        next = null;
+      } finally {
+        inFlight = false;
+        if (force) setIsProviderHealthRefreshing(false);
+      }
+
       if (cancelled) return;
-      setProviderHealth(next);
-      const delay = next?.incident.scope === 'provider-network' ? 30_000 : 90_000;
+      if (next) {
+        latestHealth = next;
+        setProviderHealth(next);
+        setProviderHealthReadFailed(false);
+      } else {
+        // A health read is informational. Preserve the last known result so
+        // a transient edge failure cannot make the UI look falsely healthy.
+        setProviderHealthReadFailed(true);
+      }
+      const delay = latestHealth?.incident.scope === 'provider-network' ? 30_000 : 90_000;
       timer = window.setTimeout(() => { void poll(); }, delay);
     };
 
+    providerHealthRefreshRef.current = () => { void poll(true); };
     void poll();
     return () => {
       cancelled = true;
+      providerHealthRefreshRef.current = null;
       if (timer !== null) window.clearTimeout(timer);
     };
   }, []);
+
+  const handleRefreshProviderHealth = () => {
+    providerHealthRefreshRef.current?.();
+  };
 
   // Playing state for Video Player Modal
   const [playingState, setPlayingState] = useState<{
@@ -657,7 +693,12 @@ export default function App() {
         onOpenAccount={() => setIsAccountOpen(true)}
       />
 
-      {providerHealth && <ProviderStatusBanner health={providerHealth} />}
+      {providerHealth && (
+        <ProviderStatusBanner
+          health={providerHealth}
+          onOpenStatus={() => setIsStatusOpen(true)}
+        />
+      )}
 
       {isStatusOpen && (
         <PlaybackStatusPanel
@@ -665,6 +706,9 @@ export default function App() {
           providerHealth={providerHealth}
           revision={playbackStatusRevision}
           onClose={() => setIsStatusOpen(false)}
+          onRefreshProviderHealth={handleRefreshProviderHealth}
+          isRefreshingProviderHealth={isProviderHealthRefreshing}
+          providerHealthReadFailed={providerHealthReadFailed}
         />
       )}
 

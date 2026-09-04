@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MediaItem } from '../types/media';
-import { ProviderHealthSnapshot } from '../services/providerHealthService';
+import {
+  getProviderHealthAgeMs,
+  isProviderHealthStale,
+  ProviderHealthSnapshot,
+} from '../services/providerHealthService';
 import {
   getTitlePlaybackStatus,
   PlaybackStatus,
@@ -12,6 +16,9 @@ interface PlaybackStatusPanelProps {
   providerHealth: ProviderHealthSnapshot | null;
   revision: number;
   onClose: () => void;
+  onRefreshProviderHealth: () => void;
+  isRefreshingProviderHealth: boolean;
+  providerHealthReadFailed: boolean;
 }
 
 const STATUS_ORDER: Record<PlaybackStatus, number> = {
@@ -33,6 +40,16 @@ function formatCheckedAt(value: string | undefined): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'not available';
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function formatHealthAge(ageMs: number | null): string {
+  if (ageMs === null) return 'age unknown';
+  if (ageMs < 60_000) return 'just now';
+  const minutes = Math.floor(ageMs / 60_000);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
 }
 
 function titleEpisodeSummary(title: TitlePlaybackStatus): string | null {
@@ -121,10 +138,19 @@ function TitleRow({ title, expanded, onToggle }: { title: TitlePlaybackStatus; e
   );
 }
 
-export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }: PlaybackStatusPanelProps) {
+export function PlaybackStatusPanel({
+  items,
+  providerHealth,
+  revision,
+  onClose,
+  onRefreshProviderHealth,
+  isRefreshingProviderHealth,
+  providerHealthReadFailed,
+}: PlaybackStatusPanelProps) {
   const [query, setQuery] = useState('');
   const [expandedTitleId, setExpandedTitleId] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -134,6 +160,11 @@ export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const titles = useMemo(() => items
     .map(getTitlePlaybackStatus)
     .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.item.title.localeCompare(b.item.title)), [items, refreshToken, revision]);
@@ -142,7 +173,9 @@ export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }
     total[title.status] += 1;
     return total;
   }, { verified: 0, degraded: 0, unavailable: 0, 'not-checked': 0 });
-  const providerPulseLabel = !providerHealth
+  const providerHealthAgeMs = providerHealth ? getProviderHealthAgeMs(providerHealth, now) : null;
+  const providerHealthIsStale = !providerHealth || isProviderHealthStale(providerHealth, now);
+  const providerPulseBaseLabel = !providerHealth
     ? 'No recent result'
     : providerHealth.alertLevel === 'page'
       ? 'Down · no approved route'
@@ -151,9 +184,12 @@ export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }
         : providerHealth.status === 'healthy'
           ? providerHealth.legacyStatus === 'healthy' ? 'Healthy' : 'Healthy · fallback active'
           : 'Review';
-  const providerPulseClass = !providerHealth || providerHealth.alertLevel === 'page'
+  const providerPulseLabel = providerHealth && providerHealthIsStale
+    ? `${providerPulseBaseLabel} · last known`
+    : providerPulseBaseLabel;
+  const providerPulseClass = providerHealthIsStale || providerHealth?.alertLevel === 'page'
     ? 'text-amber-300'
-    : providerHealth.alertLevel === 'observe'
+    : providerHealth?.alertLevel === 'observe'
       ? 'text-amber-300'
       : 'text-emerald-300';
   const providerCanaryLabel = providerHealth
@@ -165,6 +201,9 @@ export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }
   const providerCoverageLabel = providerHealth
     ? `${providerHealth.routeCoverage.approved}/${providerHealth.routeCoverage.total} routes approved`
     : '';
+  const providerCheckedLabel = providerHealth
+    ? `${providerRouteLabel} · ${providerCoverageLabel} · checked ${formatHealthAge(providerHealthAgeMs)} (${formatCheckedAt(providerHealth.checkedAt)})`
+    : providerCanaryLabel;
 
   return (
     <div className="fixed inset-0 z-[60] flex items-stretch justify-end bg-black/65 p-0 backdrop-blur-sm sm:p-4" role="dialog" aria-modal="true" aria-labelledby="playback-status-title">
@@ -182,11 +221,15 @@ export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={() => setRefreshToken(value => value + 1)}
-              aria-label="Refresh local playback status view"
-              className="rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[11px] font-bold text-gray-300 transition hover:border-cyan/40 hover:text-white focus:outline-none focus:ring-2 focus:ring-cyan/50"
+              onClick={() => {
+                setRefreshToken(value => value + 1);
+                onRefreshProviderHealth();
+              }}
+              disabled={isRefreshingProviderHealth}
+              aria-label="Refresh provider health and local playback status"
+              className="rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[11px] font-bold text-gray-300 transition hover:border-cyan/40 hover:text-white focus:outline-none focus:ring-2 focus:ring-cyan/50 disabled:cursor-wait disabled:opacity-60"
             >
-              Refresh local view
+              {isRefreshingProviderHealth ? 'Checking provider...' : 'Refresh provider check'}
             </button>
             <button
               type="button"
@@ -235,8 +278,14 @@ export function PlaybackStatusPanel({ items, providerHealth, revision, onClose }
               Provider pulse: <strong className={providerPulseClass}>{providerPulseLabel}</strong>
               {providerHealth && <span className="ml-2 text-gray-600">{providerCanaryLabel}</span>}
             </span>
-            <span className="text-right">{providerHealth ? `${providerRouteLabel} · ${providerCoverageLabel} · checked ${formatCheckedAt(providerHealth.checkedAt)}` : providerCanaryLabel}</span>
+            <span className="text-right">{providerCheckedLabel}</span>
           </div>
+
+          {providerHealthReadFailed && (
+            <p className="text-[10px] leading-relaxed text-amber-300/80">
+              The latest provider refresh was unavailable. Keeping the last known result; playback is still independent.
+            </p>
+          )}
 
           <label className="relative block">
             <span className="sr-only">Search playback statuses</span>

@@ -3,6 +3,32 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Upstream failure cooling and truthful refresh - 2026-09-03
+
+- The live canary currently shows a healthy approved native path even though
+  Lamda, Prime, and Catflix return HTTP 502 and MovieBox has no accepted
+  English route; Videasy and Zeta are the two approved fallback routes. The
+  Status drawer now reports provider-check age, distinguishes a last-known
+  result, and its refresh action bypasses browser/CDN response caching without
+  bypassing the shared 15-second edge probe cache.
+- A failed status refresh no longer erases the last known provider result. The
+  status channel remains informational and never blocks catalog browsing or
+  playback.
+- The resolver now records bounded shared markers for transient 5xx responses
+  and timeouts in addition to rate-limit responses. Two distinct unhealthy
+  provider markers open the existing 20-second global circuit, so known-dead
+  upstream paths stop being hammered and the client can move through approved
+  native fallbacks. Markers expire after 45 seconds; this is cooldown, not a
+  permanent kill switch.
+- When the shared circuit is open, anime routes are allowed one Hianime probe
+  and can then use the existing Gogo/MegaVid native fallback. Identity,
+  language, host allow-lists, and media probes remain unchanged.
+
+Release state: this section is included in the focused upstream-hardening
+release prepared from `origin/main`. The canonical checkout's unrelated dirty
+catalog and playback work remains outside that release. Build, diff, push, and
+live-deployment state are recorded in the matching portable continuity snapshot.
+
 ## Evidence accounting and provider pulse trust boundary - 2026-09-02
 
 - Catalog-level offline or unavailable flags remain visible, but they no longer

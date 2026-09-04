@@ -1,15 +1,17 @@
 import React from 'react';
-import { ProviderHealthSnapshot } from '../services/providerHealthService';
+import { isProviderHealthStale, ProviderHealthSnapshot } from '../services/providerHealthService';
 
 interface ProviderStatusBannerProps {
   health: ProviderHealthSnapshot;
+  onOpenStatus: () => void;
 }
 
-export const ProviderStatusBanner: React.FC<ProviderStatusBannerProps> = ({ health }) => {
+export const ProviderStatusBanner: React.FC<ProviderStatusBannerProps> = ({ health, onOpenStatus }) => {
   const isNetworkIncident = health.incident.scope === 'provider-network';
   const hasBackup = Boolean(health.approvedFallback);
   const isRuntimePolicyIncident = health.incident.reason === 'runtime-policy';
   const isCanaryObservation = health.alertLevel === 'observe';
+  const isStale = isProviderHealthStale(health);
   const isDegraded = isCanaryObservation || isNetworkIncident || isRuntimePolicyIncident
     || (health.status === 'healthy' && health.legacyStatus !== 'healthy' && hasBackup);
 
@@ -25,7 +27,7 @@ export const ProviderStatusBanner: React.FC<ProviderStatusBannerProps> = ({ heal
         ? 'Playback issues are being investigated'
         : 'Playback routes are temporarily rate-limited'
     : 'Backup playback route active';
-  const message = isCanaryObservation
+  const baseMessage = isCanaryObservation
     ? `No approved route was confirmed for ${health.canary.title} S${health.canary.season} E${health.canary.episode}. This is a canary observation, not proof that the catalog or app is down.`
     : isDown
     ? health.incident.reason === 'runtime-policy'
@@ -36,6 +38,11 @@ export const ProviderStatusBanner: React.FC<ProviderStatusBannerProps> = ({ heal
     : health.incident.reason === 'user-failures'
       ? 'Some viewers are reporting native playback failures. The app is using an approved fallback where available.'
       : 'Some primary routes are recovering. The app is using an approved native fallback where available.';
+  const freshnessMessage = isStale ? ' This is the last known provider result; open status to refresh.' : '';
+  const retryMessage = health.incident.retryAfterSeconds && health.incident.retryAfterSeconds > 0
+    ? ` Next retry in about ${health.incident.retryAfterSeconds}s.`
+    : '';
+  const message = `${baseMessage}${freshnessMessage}${retryMessage}`;
 
   return (
     <div
@@ -61,6 +68,13 @@ export const ProviderStatusBanner: React.FC<ProviderStatusBannerProps> = ({ heal
       }`}>
         {isCanaryObservation ? 'Canary only' : hasBackup ? `Native ${health.approvedFallback} ready` : 'Retrying automatically'}
       </span>
+      <button
+        type="button"
+        onClick={onOpenStatus}
+        className="shrink-0 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[10px] font-bold text-gray-300 transition hover:border-cyan/40 hover:text-white focus:outline-none focus:ring-2 focus:ring-cyan/50"
+      >
+        View status
+      </button>
     </div>
   );
 };

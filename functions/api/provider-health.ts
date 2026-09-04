@@ -379,14 +379,17 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin:
 
 export const onRequest = async ({ request, env }: ProviderHealthContext): Promise<Response> => {
   const url = new URL(request.url);
+  const isManualRefresh = url.searchParams.has('refresh');
   const requestedKey = url.searchParams.get('canary')?.toLowerCase();
   const rotationIndex = Math.floor(Date.now() / ROTATION_MS) % CANARIES.length;
   const canary = CANARIES.find(candidate => candidate.key === requestedKey) || CANARIES[rotationIndex];
   const cacheKey = `canary:${canary.key}`;
   const policy = await readProviderPolicy(env);
   const cached = await readEdgeJson<Record<string, any>>('provider-health', cacheKey);
+  // A manual refresh bypasses browser/CDN response caching. The internal edge
+  // probe cache still applies, so one viewer action cannot amplify upstream.
   const healthHeaders = {
-    'cache-control': 'public, max-age=15, stale-while-revalidate=45',
+    'cache-control': isManualRefresh ? 'no-store' : 'public, max-age=15, stale-while-revalidate=45',
   };
   if (cached) {
     return json(cached, responseStatus(cached), {

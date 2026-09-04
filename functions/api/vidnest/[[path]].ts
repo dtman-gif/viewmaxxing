@@ -12,7 +12,7 @@ const UPSTREAM_BASE = 'https://new.vidnest.fun';
 const PROVIDER_IDS = APPROVED_PROVIDER_IDS;
 const PROVIDER_MARKER_TTL_MS = 45_000;
 const GLOBAL_CIRCUIT_TTL_MS = 20_000;
-const CIRCUIT_FALLBACK_PROVIDERS = new Set(['moviebox', 'videasy', 'zeta', 'catflix']);
+const CIRCUIT_FALLBACK_PROVIDERS = new Set(['moviebox', 'videasy', 'zeta', 'catflix', 'hianime']);
 const MEDIA_PROXY_HOST = 'megacloud.animanga.fun';
 const ANIME_PROXY_HOST = 'upcloud.animanga.fun';
 const ANIME_MEDIA_HOST = 'cdn.watching.onl';
@@ -193,15 +193,15 @@ async function readGlobalCircuit(): Promise<number | null> {
   return state && Number.isFinite(state.until) && state.until > Date.now() ? state.until : null;
 }
 
-async function noteProviderRateLimit(provider: string): Promise<number | null> {
+async function noteProviderIncident(provider: string): Promise<number | null> {
   const now = Date.now();
   await writeEdgeJson<CircuitState>('provider-circuit', `provider:${provider}`, {
     until: now + PROVIDER_MARKER_TTL_MS,
   }, PROVIDER_MARKER_TTL_MS);
 
-  // Two independent provider paths returning a forbidden response is the
-  // useful signal here: all five paths share the VidNest edge, so continuing
-  // to fan out requests would amplify the same IP-level block.
+  // Two independent provider paths reporting a transient incident is the
+  // useful signal here: the routes share the VidNest edge, so continuing to
+  // fan out requests would amplify the same upstream or IP-level failure.
   const markers = await Promise.all(PROVIDER_IDS.map(id =>
     readEdgeJson<CircuitState>('provider-circuit', `provider:${id}`),
   ));
@@ -211,6 +211,10 @@ async function noteProviderRateLimit(provider: string): Promise<number | null> {
   const until = now + GLOBAL_CIRCUIT_TTL_MS;
   await writeEdgeJson<CircuitState>('provider-circuit', 'global', { until }, GLOBAL_CIRCUIT_TTL_MS);
   return until;
+}
+
+async function noteProviderRateLimit(provider: string): Promise<number | null> {
+  return noteProviderIncident(provider);
 }
 
 async function allowCircuitFallbackProbe(provider: string): Promise<boolean> {
@@ -223,6 +227,18 @@ async function allowCircuitFallbackProbe(provider: string): Promise<boolean> {
 
 function retryAfterSeconds(until: number): number {
   return Math.max(1, Math.ceil((until - Date.now()) / 1000));
+}
+
+function providerCircuitResponse(until: number): Response {
+  const retryAfter = retryAfterSeconds(until);
+  return json({
+    error: 'Provider network is cooling down after repeated upstream failures or rate limits.',
+    code: 'provider_circuit_open',
+    retryAfterSeconds: retryAfter,
+  }, 503, {
+    'retry-after': String(retryAfter),
+    'x-viewmaxxing-provider-state': 'circuit-open',
+  });
 }
 
 function routeParts(value: string | string[] | undefined): string[] {
@@ -421,22 +437,14 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
   }
 
   const circuitUntil = await readGlobalCircuit();
-  if (circuitUntil && !(await allowCircuitFallbackProbe(provider))) {
+  if (circuitUntil && !(await allowCircuitFallbackProbe(policyProvider))) {
     if (isAnimeRoute) {
       const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub');
       if (fallback) {
         return json(fallback, 200, { 'x-viewmaxxing-anime-fallback': 'gogoanime' });
       }
     }
-    const retryAfter = retryAfterSeconds(circuitUntil);
-    return json({
-      error: 'Provider network is cooling down after a rate-limit response.',
-      code: 'provider_circuit_open',
-      retryAfterSeconds: retryAfter,
-    }, 503, {
-      'retry-after': String(retryAfter),
-      'x-viewmaxxing-provider-state': 'circuit-open',
-    });
+    return providerCircuitResponse(circuitUntil);
   }
 
   const controller = new AbortController();
@@ -454,6 +462,10 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
       },
       signal: controller.signal,
     });
+    const isTransientFailure = upstream.status >= 500 && upstream.status <= 599;
+    const transientCircuit = isTransientFailure
+      ? await noteProviderIncident(policyProvider)
+      : null;
 
     if (isAnimeRoute && upstream.status >= 400) {
       const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub');
@@ -475,15 +487,22 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
       });
     }
 
+    if (transientCircuit) return providerCircuitResponse(transientCircuit);
+
     return new Response(upstream.body, {
       status: upstream.status,
       headers: {
         'content-type': upstream.headers.get('content-type') || 'application/json',
         'cache-control': 'no-store',
+        ...(isTransientFailure ? { 'x-viewmaxxing-provider-state': 'transient-failure' } : {}),
       },
     });
   } catch (error) {
-    return json({ error: error instanceof Error && error.name === 'AbortError' ? 'Provider resolver timed out.' : 'Provider resolver is unavailable.' }, 504);
+    const circuit = await noteProviderIncident(policyProvider);
+    if (circuit) return providerCircuitResponse(circuit);
+    return json({ error: error instanceof Error && error.name === 'AbortError' ? 'Provider resolver timed out.' : 'Provider resolver is unavailable.' }, 504, {
+      'x-viewmaxxing-provider-state': 'transient-failure',
+    });
   } finally {
     clearTimeout(timeout);
   }
