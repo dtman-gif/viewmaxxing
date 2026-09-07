@@ -49,6 +49,16 @@ instrumented and resumable; its latest long run was intentionally paused when
 the upstream provider circuit opened, so that checkpoint is not presented as a
 claim that every third-party route was healthy at one instant.
 
+Release state: commit `ebc392a` is pushed to `main` and deployed to Cloudflare
+Pages as deployment `2fb673e7`. At `2026-09-07T09:57Z`, the cache-busted custom
+domain served bundle `index-nxuCTbRa.js`; provider health returned `alertLevel:
+none`; both Solo Leveling Season 2 English Dub resolver routes returned HTTP
+200 with a GogoAnime/MegaVid English HLS source; and the live discovery feed
+returned 16 items. Production browser proof for Season 2 Episode 13 reached a
+1,420-second duration, 1280x720 rendered video, no media error, and an
+advancing playhead. This is live-route proof at check time, not a guarantee
+against future third-party provider or CDN changes.
+
 ## Upstream failure cooling and truthful refresh - 2026-09-03
 
 - The live canary currently shows a healthy approved native path even though
