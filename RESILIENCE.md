@@ -963,3 +963,34 @@ The resolver, relay, catalog contract, and static bundle can be verified by
 build and HTTP checks. A live native playback claim still requires a rendered
 frame, plausible duration, and advancing playhead on the deployed site; an
 HTTP 200 or non-empty resolver JSON is not sufficient evidence.
+
+## English-dub playback repair and live release - 2026-09-07
+
+- The remaining Solo Leveling Season 2 English-Dub failure was in the client
+  identity guard, not the media route. The verified Gogo/MegaVid source was
+  labelled `MegaVid · English Dub`; the guard treated that provider branding as
+  a title identity and rejected the otherwise valid stream as a mismatch.
+- Known provider-branded labels are now treated as metadata during identity
+  validation. The guard remains fail-closed for real title/episode mismatches,
+  unsafe media, empty sources, and unverified routes. The old Solo Leveling
+  Season 1 rule was narrowed from every episode to the one known unavailable
+  S1E1 dub route, so the English-Dub option remains visible elsewhere.
+- Commit `02bd1d6` is pushed to `main`. The Pages deployment is
+  `2153b8b5.viewmaxxing.pages.dev`; the stable custom domain is
+  `https://view.maxxtopia.com/`.
+- `npm run build` passed, including the catalog contract audit: 368 titles,
+  11,377 episodes, 364 unique TMDB IDs, and four intentional duplicate-ID
+  notes. `git diff --check` passed. The release did not stage the many
+  pre-existing untracked catalog/audit files.
+- Live route coverage passed for all 13 Solo Leveling Season 2 English-Dub
+  episodes: 13/13 returned the approved `gogoanime` route, English language,
+  one source, and the `megacloud.animanga.fun` relay host.
+- Live native browser proof passed on Season 2 Episode 1 at the custom domain:
+  the player stayed on `VidNest · English Dub`, rendered a real frame, reached
+  `readyState 4`, reported a 1,420.12-second duration at 1280x720, had no media
+  error, and advanced to about 30 seconds during observation. The subtitle
+  option remained available as a separate choice.
+
+The provider is third-party and can still change after this release. Recheck a
+second episode or a physical device if a longer field test is needed; do not
+promote an HTTP-only or resolver-only check to a playback-success claim.
