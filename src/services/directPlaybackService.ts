@@ -339,7 +339,7 @@ function isGenericProviderField(value: unknown): boolean {
   const normalized = typeof value === 'string' ? normalizeIdentityText(value) : '';
   return !normalized
     || /^(?:video|file|source|stream)(?: \d+)?$/.test(normalized)
-    || /^(?:\d{3,4}p|4k|8k|hd|fhd|full hd|sd|english|english original|japanese|main|original|sub|dub|moviebox|hianime|gogoanime|lamda|prime|videasy|zeta|catflix|inline|attachment|binary|video mp4|application mp4)$/.test(normalized);
+    || /^(?:\d{3,4}p|4k|8k|hd|fhd|full hd|sd|english|english original|japanese|main|original|sub|dub|moviebox|hianime|gogoanime|lamda|prime|videasy|zeta|catflix|megavid|megacloud|megavid english dub|megavid japanese subtitles|megacloud english dub|megacloud japanese subtitles|inline|attachment|binary|video mp4|application mp4)$/.test(normalized);
 }
 
 function hasProviderIdentitySignal(value: any): boolean {

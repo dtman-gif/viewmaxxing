@@ -232,8 +232,11 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
 
   if (isAnimeSeries) {
     // Solo Leveling S1E1 is currently absent from the English-Dub source;
-    // exposing that dead route only creates a misleading first click.
-    const dubServer = item.id === 'solo-leveling' && season === 1 ? undefined : byId('vidnest-dub');
+    // keep only that known dead route hidden while exposing dub everywhere
+    // else, including the verified Season 2 route.
+    const dubServer = item.id === 'solo-leveling' && season === 1 && episode === 1
+      ? undefined
+      : byId('vidnest-dub');
     return [dubServer, byId('vidnest-sub')].filter(Boolean) as StreamServer[];
   }
 
