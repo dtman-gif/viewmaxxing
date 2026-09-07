@@ -33,6 +33,11 @@ const GOGO_ANIME_SOURCE_TTL_MS = 5 * 60 * 1000;
 // narrow, source-verified mapping as a repair path; it is not a title search
 // or a general-purpose ID guesser.
 const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
+  // AniList 146066 is Classroom of the Elite 3rd Season (MAL 51180).
+  // Keep this source-verified bridge available when AniList's metadata API is
+  // unavailable; the resolver still verifies the returned HLS route before
+  // exposing it to the native player.
+  '146066': 51180,
   '176496': 58567,
   '163581': 54857,
 };
