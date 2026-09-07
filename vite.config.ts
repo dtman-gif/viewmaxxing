@@ -60,7 +60,8 @@ function providerApiDevProxy() {
             sourceUrl.hostname = 'cdn.watching.onl';
           }
           const isAnimeMediaHost = sourceUrl.hostname === 'cdn.watching.onl'
-            || sourceUrl.hostname === 'cdn.imgnex.top';
+            || sourceUrl.hostname === 'cdn.imgnex.top'
+            || sourceUrl.hostname === 'megap.shiora.top';
           if (!isProviderProxy && !isKnownMediaHost && !isAnimeMediaHost) {
             response.statusCode = 403;
             response.setHeader('content-type', 'application/json');
