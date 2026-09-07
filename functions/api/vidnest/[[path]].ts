@@ -1,4 +1,14 @@
 import { readEdgeJson, writeEdgeJson } from '../../_shared/edgeCache';
+import {
+  ANIME_MEDIA_HOST,
+  ANIME_PROXY_HOST,
+  isAnimeMediaHost,
+  isApprovedMediaHost,
+  isDirectMediaHost,
+  isHlsMediaHost,
+  LEGACY_ANIME_MEDIA_HOST,
+  MEDIA_PROXY_HOST,
+} from '../../_shared/mediaRelayPolicy';
 import { APPROVED_PROVIDER_IDS, isProviderEnabled, readProviderPolicy, type ProviderRuntimeEnv } from '../../_shared/providerPolicy';
 import { VIDNEST_PROVIDER_ROUTES } from '../../_shared/vidnestProviderRoutes';
 
@@ -13,25 +23,6 @@ const PROVIDER_IDS = APPROVED_PROVIDER_IDS;
 const PROVIDER_MARKER_TTL_MS = 45_000;
 const GLOBAL_CIRCUIT_TTL_MS = 20_000;
 const CIRCUIT_FALLBACK_PROVIDERS = new Set(['moviebox', 'videasy', 'zeta', 'catflix', 'hianime']);
-const MEDIA_PROXY_HOST = 'megacloud.animanga.fun';
-const ANIME_PROXY_HOST = 'upcloud.animanga.fun';
-const ANIME_MEDIA_HOST = 'cdn.watching.onl';
-const LEGACY_ANIME_MEDIA_HOST = 'cdn.kryntal.top';
-const ANIME_MEDIA_HOSTS = [
-  ANIME_MEDIA_HOST,
-  'cdn.imgnex.top',
-  'megap.shiora.top',
-  'megap.shiora.site',
-  'megap.akirax.buzz',
-];
-const APPROVED_MEDIA_HOSTS = ['i-arch-400.rasta428jem.com'];
-const DIRECT_MEDIA_HOSTS = ['bcdn.hakunaymatata.com'];
-const HLS_MEDIA_HOSTS = [
-  'tiktoks.animanga.fun',
-  'authenticbrandbuilders.site',
-  'streamvaultsrc.click',
-  'cdn6.streamraiwind.stream',
-];
 const ANILIST_GRAPHQL_URL = 'https://graphql.anilist.co';
 const MEGAVID_SOURCE_BASE = 'https://megavid.buzz/mal';
 const MEGAVID_SOURCE_HOSTS = new Set(['megavid.buzz', 'cp.megavid.buzz']);
@@ -285,12 +276,11 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
 
   const isProviderProxy = sourceUrl.hostname === MEDIA_PROXY_HOST
     || sourceUrl.hostname === ANIME_PROXY_HOST;
-  const isKnownMediaHost = APPROVED_MEDIA_HOSTS.includes(sourceUrl.hostname)
-    || sourceUrl.hostname.endsWith('.rasta428jem.com');
-  const isAnimeMediaHost = ANIME_MEDIA_HOSTS.includes(sourceUrl.hostname);
-  const isDirectMediaHost = DIRECT_MEDIA_HOSTS.includes(sourceUrl.hostname);
-  const isHlsMediaHost = HLS_MEDIA_HOSTS.includes(sourceUrl.hostname);
-  if (!isProviderProxy && !isKnownMediaHost && !isAnimeMediaHost && !isDirectMediaHost && !isHlsMediaHost) {
+  const isKnownMediaHost = isApprovedMediaHost(sourceUrl.hostname);
+  const isAnimeSource = isAnimeMediaHost(sourceUrl.hostname);
+  const isDirectSource = isDirectMediaHost(sourceUrl.hostname);
+  const isHlsSource = isHlsMediaHost(sourceUrl.hostname);
+  if (!isProviderProxy && !isKnownMediaHost && !isAnimeSource && !isDirectSource && !isHlsSource) {
     return json({ error: 'Stream source is not on the approved media relay.' }, 403);
   }
 
@@ -313,7 +303,7 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
       headers: JSON.stringify(providerHeaders),
     });
     upstreamUrl = `https://${MEDIA_PROXY_HOST}/proxy?${proxyParams.toString()}`;
-  } else if (isAnimeMediaHost) {
+  } else if (isAnimeSource) {
     const proxyParams = new URLSearchParams({
       url: upstreamUrl,
       ref: 'https://megaplay.buzz/',

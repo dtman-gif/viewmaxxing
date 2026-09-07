@@ -282,13 +282,13 @@ export function plainEnglishReason(error?: string): string {
 
 function catalogReason(item: MediaItem, episode?: Episode): string | null {
   if (item.status === 'offline') {
-    return 'This title is paused because its approved playback route returned no usable stream.';
+    return 'All known approved routes failed for this title, so playback is paused until one passes title, duration, and native-progress checks.';
   }
   if (item.status === 'cam') {
     return 'Only a camera-quality copy was found, so playback stays off until a clean source is verified.';
   }
   if (episode?.playbackAvailable === false) {
-    return 'This episode has no approved playback route right now.';
+    return 'This episode stays visible, but its approved routes have not returned a safe stream yet.';
   }
   return null;
 }
@@ -338,7 +338,7 @@ function episodeReport(item: MediaItem, seasonNumber: number, episode: Episode, 
     state: item.status === 'cam' ? 'limited' : 'clear',
     reason: item.status === 'cam'
       ? 'Playback is limited to the currently available camera-quality copy.'
-      : 'No confirmed playback issue right now.',
+      : 'No catalog block or recent browser failure is recorded.',
     source: evidence?.status === 'working' ? 'browser' : 'catalog',
     ...(evidence ? { checkedAt: evidence.checkedAt } : {}),
     ...(evidence?.provider ? { provider: evidence.provider } : {}),
@@ -358,7 +358,7 @@ export function getTitlePlaybackReport(item: MediaItem, now = Date.now()): Playb
       ? item.status === 'cam' ? 'limited' : 'down'
       : isRecentFailure(evidence, now) ? 'down' : item.status === 'cam' ? 'limited' : 'clear';
     const reason = catalogBlock
-      || (isRecentFailure(evidence, now) ? plainEnglishReason(evidence?.message) : 'No confirmed playback issue right now.');
+      || (isRecentFailure(evidence, now) ? plainEnglishReason(evidence?.message) : 'No catalog block or recent browser failure is recorded.');
     return {
       item,
       state,
@@ -379,7 +379,7 @@ export function getTitlePlaybackReport(item: MediaItem, now = Date.now()): Playb
       : 'clear';
   const firstIncident = downEpisodes[0] || limitedEpisodes[0];
   const reason = state === 'clear'
-    ? 'No confirmed playback issue right now.'
+    ? 'No catalog block or recent browser failure is recorded.'
     : downEpisodes.length === episodes.length
       ? `All ${episodes.length} episodes are unavailable. ${firstIncident?.reason || 'No approved playback route is available right now.'}`
       : downEpisodes.length > 0
@@ -424,6 +424,18 @@ export function formatMediaKind(kind: MediaKind): string {
 
 export function formatEpisodeLabel(seasonNumber: number, episodeNumber: number): string {
   return `S${seasonNumber} E${episodeNumber}`;
+}
+
+export function formatPlaybackEvidenceAge(checkedAt?: string, now = Date.now()): string {
+  if (!checkedAt || !Number.isFinite(Date.parse(checkedAt))) return 'Not recently checked';
+  const age = Math.max(0, now - Date.parse(checkedAt));
+  if (age < 60 * 1000) return 'Checked just now';
+  const minutes = Math.floor(age / (60 * 1000));
+  if (minutes < 60) return `Checked ${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Checked ${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `Checked ${days}d ago`;
 }
 
 export function getPlaybackFailureWindowMs(): number {

@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MediaItem, MediaKind } from '../types/media';
 import {
   formatEpisodeLabel,
   formatMediaKind,
+  formatPlaybackEvidenceAge,
   getPlaybackReport,
   PlaybackState,
   PlaybackTitleReport,
@@ -10,6 +11,7 @@ import {
 import {
   formatProviderHealthAge,
   getProviderCanaryLabel,
+  getProviderDisplayName,
   getProviderHealthReason,
   getProviderHealthState,
   getProviderRouteCoverageLabel,
@@ -43,8 +45,8 @@ const stateCopy: Record<PlaybackState, { label: string; description: string; cla
     classes: 'border-amber-200/25 bg-amber-200/[0.08] text-amber-100',
   },
   clear: {
-    label: 'Clear',
-    description: 'No confirmed playback outage is recorded right now.',
+    label: 'No confirmed issue',
+    description: 'No catalog block or recent browser failure is recorded.',
     classes: 'border-cyan/25 bg-cyan/[0.07] text-cyan-100',
   },
 };
@@ -137,7 +139,12 @@ function TitleReportRow({
                 <div key={`${episode.seasonNumber}:${episode.episodeNumber}`} className="grid gap-1 rounded-xl bg-black/20 px-3 py-2.5 sm:grid-cols-[5.5rem_1fr_auto] sm:items-center sm:gap-3">
                   <span className="text-[11px] font-bold text-gray-200">{formatEpisodeLabel(episode.seasonNumber, episode.episodeNumber)}</span>
                   <span className="min-w-0 text-xs text-gray-400">{episode.title}: {episode.reason}</span>
-                  <span className="text-[10px] text-gray-600">{episode.source === 'browser' ? 'Browser report' : 'Catalog rule'}</span>
+                  <span className="text-[10px] text-gray-600">
+                    {episode.source === 'browser'
+                      ? `Browser check · ${formatPlaybackEvidenceAge(episode.checkedAt)}`
+                      : 'Catalog rule'}
+                    {episode.provider ? ` · ${getProviderDisplayName(episode.provider)}` : ''}
+                  </span>
                 </div>
               ))}
             </div>
@@ -163,6 +170,7 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
   const [viewMode, setViewMode] = useState<ViewMode>('issues');
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const report = useMemo(() => getPlaybackReport(items), [items, revision]);
   const visibleTitles = report.titles.filter(title =>
     matchesKind(title.item.kind, kindFilter)
@@ -172,6 +180,7 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
   const providerState = providerHealth ? getProviderHealthState(providerHealth) : 'limited';
 
   useEffect(() => {
+    closeButtonRef.current?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
@@ -191,6 +200,7 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="playback-status-title"
+        aria-describedby="playback-status-description"
         className="flex h-full w-full max-w-2xl flex-col overflow-hidden border-l border-magenta/30 bg-[#0b0815] shadow-2xl shadow-black/60 sm:rounded-[26px] sm:border"
       >
         <div className="h-1 shrink-0 bg-gradient-to-r from-magenta via-fuchsia-500 to-cyan" />
@@ -199,13 +209,14 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
           <div className="min-w-0">
             <p className="text-[10px] font-bold tracking-[0.18em] text-cyan/80">PLAYBACK PULSE</p>
             <h2 id="playback-status-title" className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">The short version</h2>
-            <p className="mt-2 max-w-xl text-xs leading-relaxed text-gray-400 sm:text-sm">
-              Confirmed issues only: what is down, what is limited, and why. A clear title means no confirmed outage is recorded; it is not a promise that every route was just played.
+            <p id="playback-status-description" className="mt-2 max-w-xl text-xs leading-relaxed text-gray-400 sm:text-sm">
+              Confirmed issues only: what is down, what is limited, and why. “No confirmed issue” means no catalog block or recent browser failure is recorded; it does not mean every route was just played.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
+            ref={closeButtonRef}
             aria-label="Close playback status"
             className="shrink-0 rounded-xl border border-white/[0.1] p-2 text-gray-400 transition hover:border-cyan/40 hover:text-white"
           >
@@ -220,7 +231,7 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
             {([
               ['down', report.downCount, 'Down now'],
               ['limited', report.limitedCount, 'Limited'],
-              ['clear', report.clearCount, 'Clear'],
+              ['clear', report.clearCount, 'No confirmed issue'],
             ] as const).map(([state, count, label]) => (
               <div key={state} className={`border-r border-white/[0.08] px-3 first:pl-0 last:border-r-0 sm:px-5 ${state === 'clear' ? 'last:pr-0' : ''}`}>
                 <p className={`font-display text-2xl font-bold ${state === 'down' ? 'text-rose-200' : state === 'limited' ? 'text-amber-100' : 'text-cyan-100'}`}>{count}</p>
@@ -283,15 +294,25 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
                   {viewMode === 'issues' ? 'Needs attention' : 'All titles'}
                 </h3>
               </div>
-              <span className="text-[10px] text-gray-600">{visibleTitles.length} shown · {report.titleCount} total</span>
+              <span className="text-[10px] text-gray-600">{visibleTitles.length} shown · {report.titleCount} curated titles</span>
             </div>
 
             {visibleTitles.length === 0 ? (
               <div className="border-y border-cyan/15 py-8 text-center">
                 <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-cyan/30 bg-cyan/[0.08] text-cyan">✓</div>
-                <p className="mt-3 text-sm font-bold text-white">Nothing is currently confirmed down</p>
+                <p className="mt-3 text-sm font-bold text-white">
+                  {query.trim()
+                    ? 'No title matches that search.'
+                    : viewMode === 'all' || kindFilter !== 'All'
+                      ? 'No titles match this filter.'
+                      : 'No confirmed playback issues here.'}
+                </p>
                 <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-gray-500">
-                  Try another category or switch to All titles if you want to inspect the full catalog.
+                  {query.trim()
+                    ? 'Try a different title or episode.'
+                    : viewMode === 'all' || kindFilter !== 'All'
+                      ? 'Try Everything or clear your search.'
+                      : 'All titles in this view have no catalog block or recent browser failure.'}
                 </p>
               </div>
             ) : (
@@ -313,6 +334,7 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
               <div>
                 <p className="text-[10px] font-bold tracking-[0.14em] text-gray-500">UPSTREAM SIGNAL</p>
                 <h3 id="provider-pulse-title" className="mt-1 font-display text-lg font-bold text-white">Provider pulse</h3>
+                <p className="mt-1 max-w-md text-[11px] leading-relaxed text-gray-500">A canary and route-health check, not a title-by-title scan.</p>
               </div>
               <div className="flex items-center gap-2">
                 {providerHealth ? <StatePill state={providerState} /> : <span className="rounded-full border border-amber-200/20 bg-amber-200/[0.06] px-2.5 py-1 text-[10px] font-bold text-amber-100">No recent pulse</span>}
@@ -358,7 +380,7 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
                 <div className="mt-3 space-y-2 border-t border-white/[0.07] pt-3">
                   {providerHealth.providers.map(provider => (
                     <div key={provider.id} className="flex items-start justify-between gap-3 text-[11px]">
-                      <span className="font-mono text-gray-400">{provider.id}</span>
+                      <span className="text-gray-400">{getProviderDisplayName(provider.id)}</span>
                       <span className={provider.ok ? 'text-cyan-100' : 'text-rose-100'}>{getProviderRouteDetail(provider)}</span>
                     </div>
                   ))}
@@ -368,7 +390,7 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
           </section>
 
           <p className="mt-7 border-t border-white/[0.08] pt-4 text-[11px] leading-relaxed text-gray-600">
-            This is a transparency report, not a background crawl of every provider route. The site records a title as down only when the catalog or a recent browser playback report gives us a concrete reason.
+            This report covers the curated catalog. Live discovery cards stay outside it until they are part of that catalog. The site records a title as down only when the catalog or a recent browser playback report gives us a concrete reason; it is not a background crawl of every provider route.
           </p>
         </div>
       </aside>

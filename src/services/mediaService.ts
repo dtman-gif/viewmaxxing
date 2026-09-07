@@ -10,7 +10,6 @@ const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
 // separate TV lookup.
 const ANIME_TMDB_FALLBACK_IDS = new Set([
   'overlord-anime',
-  'mushoku-tensei-anime',
   'slime-isekai-anime',
 ]);
 
@@ -1187,7 +1186,7 @@ const CATALOG_DATA: MediaItem[] = [
     },
     seasonsCount: 2,
     episodesCount: 48,
-    seasons: generateSeasons('Jobless Reincarnation', [], { 2: [25] }),
+    seasons: generateSeasons('Jobless Reincarnation', []),
   },
   {
     id: 'slime-isekai-anime',
@@ -2551,7 +2550,7 @@ const CATALOG_DATA: MediaItem[] = [
     seasons: generateSeasons('Bleach: Thousand-Year Blood War', [
       { season: 1, epCount: 12 },
       { season: 2, epCount: 12 }
-    ], { 3: [13] }),
+    ]),
   },
   {
     id: 'dragon-ball-daima',
@@ -2704,7 +2703,7 @@ const CATALOG_DATA: MediaItem[] = [
     anilistSeasonIds: { '1': '98035' },
     seasons: generateSeasons('Fate/Apocrypha', [
       { season: 1, epCount: 25 },
-    ], { 1: [25] }),
+    ]),
   },
   {
     id: 'fate-grand-order-babylonia',
@@ -2847,7 +2846,7 @@ const CATALOG_DATA: MediaItem[] = [
       { season: 3, epCount: 13 },
       { season: 4, epCount: 13 },
       { season: 5, epCount: 13 },
-    ], { 5: [13] }),
+    ]),
   },
 
 // --- DIGGY'S FAVORITES & NEW HIGH-DEMAND ANIME ---
@@ -2887,7 +2886,7 @@ const CATALOG_DATA: MediaItem[] = [
     episodesCount: 12,
     seasons: generateSeasons('91 Days', [
       { season: 1, epCount: 12 }
-    ], { 1: [12] }),
+    ]),
   },
   {
     id: 'rising-of-the-shield-hero',
@@ -4677,13 +4676,12 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/zV9WYOfFr4MAnzXXD8PR5J6JnN3.jpg',
     synopsis: 'A mysterious app promises wishes, then starts a countdown to death. A group of teens must break the deadly chain to survive.',
     genres: ['Horror', 'Drama', 'K-Drama', 'Netflix', 'English Dub'],
-    // TMDB identity is correct, but the current verified provider returns a
-    // real 404 for every episode. Keep the requested title searchable while
-    // fail-closing its play controls until a safe English route is verified.
-    status: 'offline',
+    // Providers now return title-labelled routes for all eight episodes. Keep
+    // the English path visible and let the native resolver enforce identity,
+    // duration, and advancing playback before marking a route healthy.
     seasons: generateSeasons('If Wishes Could Kill', [
       { season: 1, epCount: 8 },
-    ], { 1: [1, 2, 3, 4, 5, 6, 7, 8] }),
+    ]),
   },
 ];
 

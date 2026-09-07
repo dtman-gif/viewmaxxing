@@ -242,6 +242,7 @@ export function formatProviderHealthAge(snapshot: ProviderHealthSnapshot | null,
   const minutes = Math.floor(age / (60 * 1000));
   if (minutes < 60) return `Updated ${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return `Updated ${Math.floor(hours / 24)}d ago`;
   return `Updated ${hours}h ago`;
 }
 
@@ -263,7 +264,11 @@ export function getProviderHealthReason(snapshot: ProviderHealthSnapshot | null)
     return `No approved route returned a usable stream for the current check (${snapshot.canary.title}).`;
   }
   if (snapshot.approvedFallback && snapshot.legacyStatus !== 'healthy') {
-    return `The older route is having trouble, but the approved ${snapshot.approvedFallback} fallback is serving playback.`;
+    const fallbackLabel = getProviderDisplayName(snapshot.approvedFallback);
+    if (snapshot.incident.reason === 'rate_limited') {
+      return `Some upstream routes are rate-limiting requests, but the approved ${fallbackLabel} fallback is serving playback.`;
+    }
+    return `Some upstream routes are degraded, but the approved ${fallbackLabel} fallback is serving playback.`;
   }
   if (snapshot.userTelemetry.status === 'elevated') {
     return 'Recent browser reports show more playback failures than usual. The route is still responding, so this needs investigation rather than a site-wide outage label.';
@@ -285,6 +290,23 @@ export function getProviderCanaryLabel(snapshot: ProviderHealthSnapshot | null):
 export function getProviderRouteCoverageLabel(snapshot: ProviderHealthSnapshot | null): string {
   if (!snapshot) return 'No route result';
   return `${snapshot.routeCoverage.approved} of ${snapshot.routeCoverage.total} approved routes responded`;
+}
+
+export function getProviderDisplayName(id: string): string {
+  const labels: Record<string, string> = {
+    anitaku: 'AniTaku',
+    aniwave: 'AniWave',
+    catflix: 'Catflix',
+    gogoanime: 'GoGoAnime',
+    hianime: 'HiAnime',
+    lamda: 'Lamda',
+    megaplay: 'MegaPlay',
+    moviebox: 'MovieBox',
+    prime: 'Prime',
+    videasy: 'Videasy',
+    zeta: 'Zeta',
+  };
+  return labels[id.toLowerCase()] || id;
 }
 
 export function getProviderRouteDetail(provider: ProviderRouteResult): string {

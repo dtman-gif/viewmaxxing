@@ -29,6 +29,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   accountUser,
   onOpenAccount,
 }) => {
+  const playbackLabel = playbackStatusState === 'down'
+    ? 'Playback status: issues confirmed'
+    : playbackStatusState === 'limited'
+      ? 'Playback status: some titles are limited'
+      : 'Playback status: no confirmed issues';
   const categories = [
     { id: 'All', label: 'All Library', icon: '🌌' },
     { id: 'Movies', label: 'Movies', icon: '🎬' },
@@ -143,15 +148,15 @@ export const Navbar: React.FC<NavbarProps> = ({
         <button
           onClick={onOpenPlaybackStatus}
           className="relative flex shrink-0 items-center gap-2 rounded-xl border border-white/[0.1] bg-black/20 p-2 text-gray-300 shadow-md transition duration-200 hover:border-cyan/50 hover:text-white sm:px-3 sm:py-2 touch-manipulation"
-          title="Open playback status"
-          aria-label="Open playback status"
+          title={`${playbackLabel}. Open playback pulse`}
+          aria-label={`${playbackLabel}. Open playback pulse`}
         >
           <span className={`relative flex h-5 w-5 items-center justify-center rounded-full border ${playbackStatusState === 'down' ? 'border-rose-300/60 text-rose-200' : playbackStatusState === 'limited' ? 'border-amber-200/60 text-amber-100' : 'border-cyan/60 text-cyan-100'}`}>
             <span className={`h-1.5 w-1.5 rounded-full ${playbackStatusState === 'down' ? 'bg-rose-300' : playbackStatusState === 'limited' ? 'bg-amber-200' : 'bg-cyan'}`} />
           </span>
           <span className="hidden xl:inline text-xs font-bold">Playback</span>
           {playbackIssueCount > 0 && (
-            <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full border border-black bg-amber-200 px-1 text-[10px] font-extrabold text-[#24130a]">
+            <span aria-hidden="true" className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full border border-black bg-amber-200 px-1 text-[10px] font-extrabold text-[#24130a]">
               {playbackIssueCount}
             </span>
           )}

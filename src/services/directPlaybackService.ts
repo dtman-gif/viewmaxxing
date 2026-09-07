@@ -843,6 +843,13 @@ async function resolveAnimePlayback(
     id: 'gogoanime' | 'aniwave' | 'megaplay' | 'anitaku' | 'hianime';
     directPath?: string;
   }> = [
+    // HiAnime is the primary anime route. It is the provider that returns the
+    // current signed HLS records for the catalog's AniList episode IDs; keep
+    // the other adapters as bounded fallbacks for provider-side gaps.
+    {
+      id: 'hianime',
+      directPath: `hianime/anime/${route.id}/${route.episode}/${route.audio}/hd-2`,
+    },
     { id: 'gogoanime' },
     {
       id: 'aniwave',
@@ -854,10 +861,6 @@ async function resolveAnimePlayback(
     },
     {
       id: 'anitaku',
-      directPath: `hianime/anime/${route.id}/${route.episode}/${route.audio}/hd-2`,
-    },
-    {
-      id: 'hianime',
       directPath: `hianime/anime/${route.id}/${route.episode}/${route.audio}/hd-2`,
     },
   ];

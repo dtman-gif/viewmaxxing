@@ -1,5 +1,15 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import {
+  ANIME_MEDIA_HOST,
+  ANIME_PROXY_HOST,
+  isAnimeMediaHost,
+  isApprovedMediaHost,
+  isDirectMediaHost,
+  isHlsMediaHost,
+  LEGACY_ANIME_MEDIA_HOST,
+  MEDIA_PROXY_HOST,
+} from './functions/_shared/mediaRelayPolicy';
 
 function providerApiDevProxy() {
   return {
@@ -52,17 +62,16 @@ function providerApiDevProxy() {
             return;
           }
 
-          const isProviderProxy = sourceUrl.hostname === 'megacloud.animanga.fun'
-            || sourceUrl.hostname === 'upcloud.animanga.fun';
-          const isKnownMediaHost = sourceUrl.hostname === 'i-arch-400.rasta428jem.com'
-            || sourceUrl.hostname.endsWith('.rasta428jem.com');
-          if (sourceUrl.hostname === 'cdn.kryntal.top' && sourceUrl.pathname.startsWith('/anime/')) {
-            sourceUrl.hostname = 'cdn.watching.onl';
+          const isProviderProxy = sourceUrl.hostname === MEDIA_PROXY_HOST
+            || sourceUrl.hostname === ANIME_PROXY_HOST;
+          const isKnownMediaHost = isApprovedMediaHost(sourceUrl.hostname);
+          if (sourceUrl.hostname === LEGACY_ANIME_MEDIA_HOST && sourceUrl.pathname.startsWith('/anime/')) {
+            sourceUrl.hostname = ANIME_MEDIA_HOST;
           }
-          const isAnimeMediaHost = sourceUrl.hostname === 'cdn.watching.onl'
-            || sourceUrl.hostname === 'cdn.imgnex.top'
-            || sourceUrl.hostname === 'megap.shiora.top';
-          if (!isProviderProxy && !isKnownMediaHost && !isAnimeMediaHost) {
+          const isAnimeSource = isAnimeMediaHost(sourceUrl.hostname);
+          const isDirectSource = isDirectMediaHost(sourceUrl.hostname);
+          const isHlsSource = isHlsMediaHost(sourceUrl.hostname);
+          if (!isProviderProxy && !isKnownMediaHost && !isAnimeSource && !isDirectSource && !isHlsSource) {
             response.statusCode = 403;
             response.setHeader('content-type', 'application/json');
             response.end(JSON.stringify({ error: 'Stream source is not on the approved media relay.' }));
@@ -75,13 +84,13 @@ function providerApiDevProxy() {
               url: upstreamUrl,
               headers: JSON.stringify(providerHeaders),
             });
-            upstreamUrl = `https://megacloud.animanga.fun/proxy?${proxyParams.toString()}`;
-          } else if (isAnimeMediaHost) {
+            upstreamUrl = `https://${MEDIA_PROXY_HOST}/proxy?${proxyParams.toString()}`;
+          } else if (isAnimeSource) {
             const proxyParams = new URLSearchParams({
               url: upstreamUrl,
               ref: 'https://megaplay.buzz/',
             });
-            upstreamUrl = `https://upcloud.animanga.fun/fetch?${proxyParams.toString()}`;
+            upstreamUrl = `https://${ANIME_PROXY_HOST}/fetch?${proxyParams.toString()}`;
           }
 
           try {
@@ -105,12 +114,12 @@ function providerApiDevProxy() {
                 const trimmed = line.trim();
                 const rewrite = (value: string) => {
                   const upstreamUrlObject = new URL(upstreamUrl);
-                  const baseSource = upstreamUrlObject.hostname === 'upcloud.animanga.fun'
+                  const baseSource = upstreamUrlObject.hostname === ANIME_PROXY_HOST
                     ? upstreamUrlObject.searchParams.get('url') || upstreamUrl
                     : upstreamUrl;
                   const absolute = new URL(value, baseSource).toString();
-                  const relaySource = upstreamUrlObject.hostname === 'upcloud.animanga.fun'
-                    ? `https://upcloud.animanga.fun/fetch?${new URLSearchParams({
+                  const relaySource = upstreamUrlObject.hostname === ANIME_PROXY_HOST
+                    ? `https://${ANIME_PROXY_HOST}/fetch?${new URLSearchParams({
                       url: absolute,
                       ref: 'https://megaplay.buzz/',
                     }).toString()}`
