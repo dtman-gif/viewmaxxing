@@ -12,6 +12,7 @@ Thumbs.db
 dist/
 build/
 .cache/
+.audit-results/
 
 # runtime/browser data - never commit
 .profiles/

@@ -3,6 +3,52 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Catalog-wide route audit and provider-drift guard - 2026-09-07
+
+- The catalog contract audit currently covers 368 titles, 11,377 episodes, and
+  364 unique TMDB IDs. Four duplicate-ID notes are intentional aliases, not
+  missing catalog entries.
+- The new playback audit follows the same resolver and relay path as the app.
+  It checks movies, TV episodes, anime sub and dub rows, and the live discovery
+  feed from resolver response through media status, manifest or MP4 signature,
+  and explicit title, episode, and language metadata when the provider gives
+  it. `passed`, `media-only`, `excluded`, `failed`, and `blocked` remain
+  separate outcomes so provider outages are not mislabeled as code failures.
+- Audit runs are bounded and resumable. Concurrency and delay are configurable;
+  Retry-After, transient media errors, provider health, and the shared circuit
+  are respected; checkpoints are written every 20 rows; and a provider-wide
+  rate-limit or circuit incident pauses the run instead of amplifying the
+  outage. Resume with the checkpoint path printed by `audit:playback` after the
+  upstream cooldown.
+- The anime relay now allows the signed `megap.shiora.site` CDN host that
+  Hianime and Anitaku currently return. The preview relay returned HTTP 206 and
+  a valid `#EXTM3U` manifest for that host. Generic anime labels without
+  explicit identity metadata are now `media-only`; contradictory metadata is
+  still rejected.
+- Generic episodic runtime estimation is stable at 1,440 seconds instead of
+  varying by episode number. This removes a false rejection seen on Solo
+  Leveling Season 2 Episode 13, whose valid 1,420-second English stream was
+  compared with an invented 1,633-second lower bound. The strict duration
+  tolerance and kind-specific floors remain active.
+
+Risk register:
+
+| Failure | Blast radius | Detection | Fix class | Plan B |
+| --- | --- | --- | --- | --- |
+| Signed anime CDN hostname drifts | Affected anime routes | Audit or relay 403 | REBUILD the exact allow-list and redeploy | Use the next approved provider route |
+| Shared provider rate limit or circuit | Many titles temporarily | Provider pulse plus `blocked` audit rows | HOT/RESTART after cooldown; pause audits | Existing approved fallback, with honest unavailable state |
+| Wrong episode or language identity | One route, potentially many users | Explicit metadata mismatch | REBUILD by rejecting the route | Try the next approved provider |
+| Synthetic expected runtime drifts | Episodes near season ends | Native duration gate plus edge audit | REBUILD a title profile or stable estimate | Keep the strict duration gate |
+| New discovery item has no route | One newly listed title | `live-new` audit rows | RESTART/recheck before presenting it as playable | Keep the item visible as unavailable rather than guessing |
+
+Current verification boundary: the repaired Solo Leveling Season 2 Episode 13
+preview route rendered a 1,420-second, 1280x720 video in English Dub with no
+media error and an advancing playhead. Snowfall Season 1 Episode 1 reached the
+same native playback proof after initial buffering. The catalog-wide audit is
+instrumented and resumable; its latest long run was intentionally paused when
+the upstream provider circuit opened, so that checkpoint is not presented as a
+claim that every third-party route was healthy at one instant.
+
 ## Upstream failure cooling and truthful refresh - 2026-09-03
 
 - The live canary currently shows a healthy approved native path even though

@@ -17,7 +17,13 @@ const MEDIA_PROXY_HOST = 'megacloud.animanga.fun';
 const ANIME_PROXY_HOST = 'upcloud.animanga.fun';
 const ANIME_MEDIA_HOST = 'cdn.watching.onl';
 const LEGACY_ANIME_MEDIA_HOST = 'cdn.kryntal.top';
-const ANIME_MEDIA_HOSTS = [ANIME_MEDIA_HOST, 'cdn.imgnex.top', 'megap.shiora.top'];
+const ANIME_MEDIA_HOSTS = [
+  ANIME_MEDIA_HOST,
+  'cdn.imgnex.top',
+  'megap.shiora.top',
+  'megap.shiora.site',
+  'megap.akirax.buzz',
+];
 const APPROVED_MEDIA_HOSTS = ['i-arch-400.rasta428jem.com'];
 const DIRECT_MEDIA_HOSTS = ['bcdn.hakunaymatata.com'];
 const HLS_MEDIA_HOSTS = [

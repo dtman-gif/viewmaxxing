@@ -479,12 +479,18 @@ function matchesRuntimeProfile(showTitle: string, titles: string[]): boolean {
   return titles.some(title => normalized === title || normalized.startsWith(title + ' '));
 }
 
-function getGeneratedEpisodeRuntimeSeconds(showTitle: string, episodeNumber: number): number {
+function getGeneratedEpisodeRuntimeSeconds(showTitle: string): number {
   const override = RUNTIME_PROFILE_OVERRIDES[normalizeSearchText(showTitle)];
   if (override) return override;
   if (matchesRuntimeProfile(showTitle, SHORT_FORM_SHOWS)) return 660;
   if (matchesRuntimeProfile(showTitle, LONG_FORM_SHOWS)) return 2700;
-  return 1440 + (episodeNumber * 37) % 600;
+  // Keep the generic episodic estimate stable and conservative. The old
+  // episode-number variation could turn a real ~23-minute anime episode into
+  // a false duration rejection near the end of a season (for example, S2E13
+  // of Solo Leveling). A stable baseline still rejects trailers/short clips
+  // through the 15% tolerance and kind-specific floor, while allowing normal
+  // provider cuts and episode-number differences.
+  return 1440;
 }
 
 export function generateSeasons(
@@ -505,7 +511,7 @@ export function generateSeasons(
         episodeNumber: epNum,
         title: `Episode ${epNum}`,
         synopsis: `Season ${season}, Episode ${epNum} of ${showTitle}.`,
-        runtimeSeconds: getGeneratedEpisodeRuntimeSeconds(showTitle, epNum),
+        runtimeSeconds: getGeneratedEpisodeRuntimeSeconds(showTitle),
         playbackAvailable: !(unavailableEpisodes[season] || []).includes(epNum),
       };
     });

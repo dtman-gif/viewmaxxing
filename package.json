@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "audit:catalog": "node scripts/catalog_contract_audit.mjs",
+    "audit:playback": "node scripts/playback_audit.mjs --mode full",
+    "audit:playback:edges": "node scripts/playback_audit.mjs --mode edges",
     "build": "npm run audit:catalog && tsc && vite build",
     "preview": "vite preview"
   },
