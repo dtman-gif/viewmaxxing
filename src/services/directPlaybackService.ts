@@ -840,9 +840,10 @@ async function resolveAnimePlayback(
   if (!route.episode || !route.audio) return null;
 
   const providerRoutes: Array<{
-    id: 'aniwave' | 'megaplay' | 'anitaku' | 'hianime';
-    directPath: string;
+    id: 'gogoanime' | 'aniwave' | 'megaplay' | 'anitaku' | 'hianime';
+    directPath?: string;
   }> = [
+    { id: 'gogoanime' },
     {
       id: 'aniwave',
       directPath: `aniwave_hls/${route.id}/${route.episode}/${route.audio}`,

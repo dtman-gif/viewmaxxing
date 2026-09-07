@@ -36,6 +36,7 @@ const GOGO_ANIME_SOURCE_TTL_MS = 5 * 60 * 1000;
 // narrow, source-verified mapping as a repair path; it is not a title search
 // or a general-purpose ID guesser.
 const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
+  '176496': 58567,
   '163581': 54857,
 };
 const GOGO_SOURCE_HEADERS = {
@@ -175,7 +176,7 @@ async function resolveGogoAnime(anilistId: string, episode: string, audio: 'dub'
   const payload: GogoAnimePayload = {
     provider: 'gogoanime',
     sources: [{
-      file: sourcePayload.source,
+      file: makeMegacloudProxyUrl(sourcePayload.source, GOGO_SOURCE_HEADERS),
       type: 'hls',
       label: audio === 'dub' ? 'MegaVid · English Dub' : 'MegaVid · Japanese / Subtitles',
       language: audio === 'dub' ? 'English' : 'Japanese',
@@ -399,7 +400,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     || (isAnimeRoute ? 'hianime' : 'lamda');
   let upstreamPath = '';
   const movieTvProviders = ['lamda', 'prime', 'moviebox', 'videasy', 'zeta', 'catflix'] as const;
-  const animeProviders = ['aniwave', 'megaplay', 'anitaku', 'hianime'] as const;
+  const animeProviders = ['gogoanime', 'aniwave', 'megaplay', 'anitaku', 'hianime'] as const;
 
   if (isAnimeRoute
     ? !animeProviders.includes(provider as typeof animeProviders[number])
@@ -429,6 +430,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     && parts.length === 4
   ) {
     const animeProviderPaths: Record<typeof animeProviders[number], string> = {
+      gogoanime: '',
       aniwave: `aniwave_hls/${parts[1]}/${parts[2]}/${parts[3]}`,
       megaplay: `animehub/${parts[1]}/${parts[2]}/${parts[3]}`,
       anitaku: `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}/hd-2`,
@@ -448,6 +450,14 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     }, 503, {
       'x-viewmaxxing-provider-state': 'disabled',
     });
+  }
+
+  if (isAnimeRoute && provider === 'gogoanime') {
+    const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub');
+    if (fallback) {
+      return json(fallback, 200, { 'x-viewmaxxing-anime-fallback': 'gogoanime' });
+    }
+    return json({ error: 'No verified GogoAnime source is available for this episode.' }, 404);
   }
 
   const circuitUntil = await readGlobalCircuit();
