@@ -13,6 +13,7 @@ const REQUEST_TIMEOUT_MS = 6500;
 const SOURCES: Record<string, CatalogSource> = {
   trending: { path: 'trending/all/week' },
   movies: { path: 'movie/popular', mediaType: 'movie' },
+  new: { path: 'movie/now_playing', mediaType: 'movie' },
   tv: { path: 'tv/popular', mediaType: 'tv' },
 };
 

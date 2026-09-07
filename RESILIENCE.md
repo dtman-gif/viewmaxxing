@@ -924,3 +924,42 @@ real release.
   route at `https://vidnest.fun/anime/176496/1/dub`. The tested flow stayed in
   one browser tab. This confirms the shipped path, not the permanent health of
   every third-party provider or future title.
+
+## Anime route fan-out and live catalog release preparation (2026-09-07)
+
+- Root cause for the reported Solo Leveling Season 2 failures: the browser was
+  treating the Hianime route as authoritative even when its resolver payload
+  was empty or its CDN response was blocked. The current resolver exposes
+  provider-specific anime paths (`aniwave_hls`, `animehub`, and Hianime's
+  `hd-2` route), so a title could fail even while another approved route was
+  available.
+- The native resolver now tries the approved anime routes in a bounded order,
+  applies episode/audio metadata checks, rejects empty sources, preserves
+  English subtitle tracks, preflights the returned HLS/MP4 route, and keeps
+  failures scoped to the individual anime episode/audio route. It never falls
+  through to an unrelated title or provider page.
+- The Pages Function and local Vite relay now map the same anime provider
+  routes and allow the current `cdn.imgnex.top` media host alongside the
+  existing signed anime CDN aliases. The worker still uses the Hianime policy
+  kill switch and the Gogo/MegaVid fallback when the shared provider circuit
+  is open.
+- The browse layer now refreshes the live `movie/now_playing` feed together
+  with the popular movie feed, deduplicates discovery cards, labels them as
+  live discovery, and keeps them subject to native identity/duration/frame
+  checks at start. CAM-only releases remain visibly limited and are not
+  presented as clean releases.
+- Release evidence before publication: `npm run build` passed, including the
+  catalog contract audit (368 titles, 11,377 episodes, 364 unique TMDB IDs;
+  four intentional duplicate-ID notes). The build emitted one large-bundle
+  warning but no type or contract errors.
+- The working tree also contains an intentionally retained `stash@{0}` backup
+  from the remote-branch integration and many pre-existing untracked catalog
+  audit/generator files. Those files are not part of this release and must not
+  be staged by a broad add operation.
+
+### Release boundary
+
+The resolver, relay, catalog contract, and static bundle can be verified by
+build and HTTP checks. A live native playback claim still requires a rendered
+frame, plausible duration, and advancing playhead on the deployed site; an
+HTTP 200 or non-empty resolver JSON is not sufficient evidence.

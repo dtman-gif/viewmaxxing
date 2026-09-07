@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "audit:catalog": "node scripts/catalog_contract_audit.mjs",
+    "build": "npm run audit:catalog && tsc && vite build",
     "preview": "vite preview"
   },
   "dependencies": {

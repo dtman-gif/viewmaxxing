@@ -78,7 +78,7 @@ export function getRelatedMediaPart(item: MediaItem): number {
   return Number(label) || TITLE_PART_NUMBERS[label] || 0;
 }
 
-type MovieProviderSource = 'lamda' | 'prime' | 'zeta';
+type MovieProviderSource = 'lamda' | 'prime' | 'moviebox' | 'zeta';
 
 // These are provider source selections, not language guesses. The entries
 // below are English-original Marvel movies after a real play test.
@@ -88,6 +88,7 @@ const MOVIE_PROVIDER_SOURCE_OVERRIDES: Record<string, MovieProviderSource> = {
   '617126': 'prime', // The Fantastic Four: First Steps
   '1054867': 'prime', // One Battle After Another — English-original MAIN fallback when Lamda is transiently unavailable
   '912649': 'prime', // Venom: The Last Dance — verified English-original MAIN
+  '969681': 'moviebox', // Spider-Man: Brand New Day — explicit CAM route only
 };
 
 function getTmdbMovieEmbedUrl(item: MediaItem, provider: MovieProviderSource): string {
@@ -172,7 +173,7 @@ function getAnimePaheEmbedUrl(
   );
   if (splitRoute) {
     const providerEpisode = episode - splitRoute.startEpisode + 1;
-    return `https://vidnest.fun/animepahe/${splitRoute.anilistId}/${providerEpisode}/${audio}`;
+    return `https://vidnest.fun/anime/${splitRoute.anilistId}/${providerEpisode}/${audio}`;
   }
 
   const explicitSeasonId = item.anilistSeasonIds?.[season];
@@ -188,12 +189,12 @@ function getAnimePaheEmbedUrl(
     : (item.seasons || [])
       .filter(seasonData => seasonData.seasonNumber < season)
       .reduce((total, seasonData) => total + seasonData.episodes.length, 0) + episode;
-  return `https://vidnest.fun/animepahe/${anilistId}/${providerEpisode}/${audio}`;
+  return `https://vidnest.fun/anime/${anilistId}/${providerEpisode}/${audio}`;
 }
 
 export function getServersForItem(item: MediaItem, season = 1, episode = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
-  if (item.status) return [];
+  if (item.status === 'offline') return [];
   const isMarvelMovie = item.kind === 'Movie' && item.genres.some(genre => {
     const normalized = normalizeSearchText(genre);
     return normalized === 'marvel' || normalized === 'mcu';
@@ -4565,7 +4566,7 @@ const CATALOG_DATA: MediaItem[] = [
     synopsis: 'Peter Parker returns for a new chapter as Spider-Man in the Marvel Cinematic Universe.',
     genres: ['Action', 'Adventure', 'Sci-Fi', 'Movie', 'MCU', 'Marvel'],
     status: 'cam',
-    statusNote: 'The playable provider routes tested were English CAM sources with visible 4RABET / HDHub4u watermarks. This title stays listed, but playback is disabled until a clean, non-CAM route is verified.',
+    statusNote: 'Only an English CAM route is currently available, with visible 4RABET / HDHub4u watermarks. Play CAM copy is explicit and remains subject to the same title, duration, and native-player checks as every other route.',
   },
   {
     id: 'stranger-things',

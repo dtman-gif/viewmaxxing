@@ -89,17 +89,27 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
             selectedSeasonNum === activeSeason && ep.episodeNumber === activeEpisode;
           const isAvailable = ep.playbackAvailable !== false;
           const isWatched = watchedKeys.has(getEpisodeKey(selectedSeasonNum, ep.episodeNumber));
+          const isFiller = ep.isFiller === true;
+          const stateLabel = !isAvailable
+            ? 'Unavailable'
+            : isWatched
+            ? 'Watched'
+            : isFiller
+            ? 'Filler'
+            : 'Unwatched';
           return (
             <div
               key={ep.id}
               className={`group flex items-stretch rounded-xl border text-left transition-all duration-200 overflow-hidden ${
-                isActive && !isWatched && isAvailable
-                  ? 'bg-magenta/20 border-magenta text-white shadow-sm shadow-magenta/20'
-                  : !isAvailable
-                  ? 'bg-yellow-500/5 border-yellow-500/30 text-gray-500'
+                !isAvailable
+                  ? 'bg-red-500/5 border-red-500/25 text-gray-500'
                   : isWatched
                   ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-50'
-                  : 'bg-panel/60 border-border text-gray-300 hover:bg-panel hover:border-magenta/50 hover:text-white'
+                  : isFiller
+                  ? 'bg-amber-500/10 border-amber-400/40 text-amber-50'
+                  : isActive
+                  ? 'bg-white/[0.06] border-magenta text-white shadow-sm shadow-magenta/20'
+                  : 'bg-white/[0.025] border-white/[0.08] text-gray-400 hover:bg-white/[0.06] hover:border-magenta/50 hover:text-white'
               }`}
             >
               <button
@@ -109,28 +119,44 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
                 aria-label={isAvailable
                   ? `Play ${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber}: ${ep.title || `Episode ${ep.episodeNumber}`}`
                   : `${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber} unavailable`}
-                title={ep.title || `Episode ${ep.episodeNumber}`}
+                title={`${ep.title || `Episode ${ep.episodeNumber}`} · ${stateLabel}`}
                 className="flex min-w-0 flex-1 items-center justify-between p-3 text-left disabled:cursor-not-allowed"
               >
                 <div className="flex items-center space-x-3 overflow-hidden">
                   <div
                     className={`flex items-center justify-center w-8 h-8 rounded-lg text-xs font-bold shrink-0 ${
-                      isActive && !isWatched && isAvailable ? 'bg-magenta text-white' : !isAvailable ? 'bg-yellow-500/10 text-yellow-400' : isWatched ? 'bg-emerald-500/30 text-emerald-200' : 'bg-border/60 text-gray-400 group-hover:text-white'
+                      !isAvailable
+                        ? 'bg-red-500/10 text-red-300'
+                        : isWatched
+                        ? 'bg-emerald-500/30 text-emerald-200'
+                        : isFiller
+                        ? 'bg-amber-500/20 text-amber-200'
+                        : isActive
+                        ? 'bg-white/10 text-gray-200'
+                        : 'bg-white/[0.08] text-gray-400 group-hover:text-white'
                     }`}
                   >
                     {ep.episodeNumber}
                   </div>
                   <div className="truncate">
                     <p className="text-xs font-medium truncate">{ep.title}</p>
-                    <p className={`text-[10px] font-mono ${!isAvailable ? 'text-yellow-400' : isWatched ? 'text-emerald-300' : 'text-gray-400'}`}>
-                      S{selectedSeasonNum} E{ep.episodeNumber}{!isAvailable ? ' · Unavailable' : isWatched ? ' · Watched' : ''}
+                    <p className={`text-[10px] font-mono ${!isAvailable ? 'text-red-300' : isWatched ? 'text-emerald-300' : isFiller ? 'text-amber-300' : 'text-gray-500'}`}>
+                      S{selectedSeasonNum} E{ep.episodeNumber} · {stateLabel}
                     </p>
                   </div>
                 </div>
 
                 <svg
                   className={`w-4 h-4 shrink-0 transition-transform ${
-                    isActive && !isWatched && isAvailable ? 'text-magenta' : !isAvailable ? 'text-yellow-400' : isWatched ? 'text-emerald-300' : 'text-gray-500 group-hover:text-white group-hover:translate-x-0.5'
+                    !isAvailable
+                      ? 'text-red-300'
+                      : isWatched
+                      ? 'text-emerald-300'
+                      : isFiller
+                      ? 'text-amber-300'
+                      : isActive
+                      ? 'text-magenta'
+                      : 'text-gray-500 group-hover:text-white group-hover:translate-x-0.5'
                   }`}
                   fill="currentColor"
                   viewBox="0 0 24 24"
@@ -148,9 +174,9 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
                   ? `Mark ${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber} unwatched`
                   : `Mark ${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber} watched`}
                 title={!isAvailable ? 'No verified playback route' : isWatched ? 'Mark unwatched' : 'Mark watched'}
-                className={`w-10 shrink-0 border-l px-2 text-sm font-bold transition disabled:cursor-not-allowed ${!isAvailable ? 'border-yellow-500/20 text-yellow-400' : isWatched ? 'border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20' : 'border-border text-gray-500 hover:bg-white/10 hover:text-white'}`}
+                className={`w-10 shrink-0 border-l px-2 text-sm font-bold transition disabled:cursor-not-allowed ${!isAvailable ? 'border-red-500/20 text-red-300' : isWatched ? 'border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20' : isFiller ? 'border-amber-500/30 text-amber-300 hover:bg-amber-500/20' : 'border-white/[0.08] text-gray-500 hover:bg-white/10 hover:text-white'}`}
               >
-                {!isAvailable ? '—' : isWatched ? '✓' : '○'}
+                {!isAvailable ? '—' : isWatched ? '✓' : isFiller ? '•' : '○'}
               </button>
             </div>
           );

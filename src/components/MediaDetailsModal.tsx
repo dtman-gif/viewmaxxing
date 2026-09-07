@@ -155,6 +155,12 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 </p>
               )}
 
+              {item.catalogOrigin === 'live' && (
+                <p className="max-w-2xl rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-xs leading-relaxed text-cyan-100">
+                  Live catalog discovery. Playback is checked when you start it; this card is not labelled verified until the native player proves the returned title is advancing.
+                </p>
+              )}
+
               <button
                 type="button"
                 onClick={onToggleHidden}
@@ -165,16 +171,16 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               </button>
 
               {/* Play Button for Movies or Standalone Anime / Specials */}
-              {!item.status && (item.kind === 'Movie' || displaySeasons.length === 0) && (
+              {item.status !== 'offline' && (item.kind === 'Movie' || displaySeasons.length === 0) && (
                 <div className="pt-2">
                   <button
                     onClick={() => onPlay(1, 1)}
-                    className="flex items-center space-x-2 px-8 py-3 rounded-xl bg-gradient-to-r from-magenta to-purple-600 text-white font-bold shadow-lg shadow-magenta/30 hover:scale-105 transition-transform"
+                    className={`flex items-center space-x-2 px-8 py-3 rounded-xl text-white font-bold shadow-lg hover:scale-105 transition-transform ${item.status === 'cam' ? 'bg-gradient-to-r from-amber-500 to-orange-600 shadow-amber-500/25' : 'bg-gradient-to-r from-magenta to-purple-600 shadow-magenta/30'}`}
                   >
                     <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
                       <path d="M8 5v14l11-7z" />
                     </svg>
-                    <span>{item.kind === 'Movie' ? 'Play Movie' : 'Play Stream'}</span>
+                    <span>{item.status === 'cam' ? 'Play CAM copy' : item.kind === 'Movie' ? 'Play Movie' : 'Play Stream'}</span>
                   </button>
                 </div>
               )}
@@ -188,9 +194,13 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 <h3 className="font-display font-bold text-lg text-white">
                   Episodes & Seasons
                 </h3>
-                <span className="text-[11px] font-mono text-gray-400">
-                  Green marks are saved on this device
-                </span>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono text-gray-400" aria-label="Episode color legend">
+                  <span className="font-bold uppercase tracking-wider text-gray-500">Episode status</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-gray-500" />Unwatched</span>
+                  <span className="inline-flex items-center gap-1 text-amber-300"><span className="h-2 w-2 rounded-full bg-amber-400" />Filler</span>
+                  <span className="inline-flex items-center gap-1 text-emerald-300"><span className="h-2 w-2 rounded-full bg-emerald-400" />Watched here</span>
+                  <span className="inline-flex items-center gap-1 text-red-300"><span className="h-2 w-2 rounded-full bg-red-400" />Unavailable</span>
+                </div>
               </div>
               <SeasonEpisodePicker
                 seasons={displaySeasons}

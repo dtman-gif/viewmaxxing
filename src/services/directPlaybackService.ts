@@ -105,6 +105,7 @@ const DIRECT_PROVIDER_ROUTES: Record<string, string> = {
 const VIDNEST_ALPHABET = 'RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/=';
 
 const SUPPORTED_DIRECT_PROVIDERS = new Set(['lamda', 'prime', 'moviebox', 'videasy', 'zeta', 'catflix']);
+const SUPPORTED_ANIME_PROVIDERS = new Set(['hianime', 'gogoanime', 'aniwave', 'megaplay', 'anitaku']);
 const MOVIEBOX_MEDIA_HOST = 'bcdn.hakunaymatata.com';
 const PROVIDER_PROXY_HOST = 'megacloud.animanga.fun';
 const ALTERNATE_HLS_MEDIA_HOSTS = {
@@ -169,7 +170,7 @@ function providerErrorReason(error: ProviderRequestError): BrowserTelemetryReaso
 }
 
 function reportMediaFailure(provider: string): void {
-  if (!SUPPORTED_DIRECT_PROVIDERS.has(provider) && provider !== 'hianime' && provider !== 'gogoanime') return;
+  if (!SUPPORTED_DIRECT_PROVIDERS.has(provider) && !SUPPORTED_ANIME_PROVIDERS.has(provider)) return;
   reportProviderTelemetry({
     provider: provider as BrowserTelemetryProvider,
     phase: 'media',
@@ -684,19 +685,24 @@ async function fetchProviderPayload(
   throw lastError || new Error('Provider request failed.');
 }
 
-function isProviderCoolingDown(provider: string): boolean {
-  const until = providerCooldowns.get(provider) || 0;
+function providerCooldownKey(provider: string, scope = provider): string {
+  return `${provider}:${scope}`;
+}
+
+function isProviderCoolingDown(provider: string, scope = provider): boolean {
+  const key = providerCooldownKey(provider, scope);
+  const until = providerCooldowns.get(key) || 0;
   if (until <= Date.now()) {
-    providerCooldowns.delete(provider);
+    providerCooldowns.delete(key);
     return false;
   }
   return true;
 }
 
-function rememberProviderFailure(provider: string, error: unknown): void {
+function rememberProviderFailure(provider: string, error: unknown, scope = provider): void {
   if (!(error instanceof ProviderRequestError)) return;
   if (error.status === null || error.status === 403 || error.status === 429 || error.status >= 500) {
-    providerCooldowns.set(provider, Date.now() + PROVIDER_COOLDOWN_MS);
+    providerCooldowns.set(providerCooldownKey(provider, scope), Date.now() + PROVIDER_COOLDOWN_MS);
   }
 }
 
@@ -794,6 +800,155 @@ export async function resolveDirectVidNestPlayback(
   return null;
 }
 
+type AnimePlaybackRoute = {
+  kind: 'anime';
+  provider: string;
+  id: string;
+  episode?: string;
+  audio?: 'dub' | 'sub';
+};
+
+function getAnimePayloadMetadata(payload: any): Record<string, unknown> | null {
+  const metadata = payload?.metadata || payload?.meta || payload?.data?.metadata;
+  return metadata && typeof metadata === 'object' ? metadata : null;
+}
+
+function animePayloadMatchesRoute(
+  payload: any,
+  route: AnimePlaybackRoute,
+): boolean {
+  const metadata = getAnimePayloadMetadata(payload);
+  if (!metadata) return true;
+
+  const anilistId = metadata.anilistId ?? metadata.anilist_id;
+  if (anilistId !== undefined && String(anilistId) !== route.id) return false;
+
+  const episode = metadata.episode ?? metadata.episodeNumber ?? metadata.episode_number;
+  if (episode !== undefined && Number(episode) !== Number(route.episode)) return false;
+
+  const audio = String(metadata.subOrDub ?? metadata.audio ?? '').toLowerCase();
+  if (!audio) return true;
+  const isDub = audio === 'dub' || audio === 'english' || audio === 'en' || audio === 'main';
+  const isSub = audio === 'sub' || audio === 'japanese' || audio === 'ja' || audio === 'original';
+  return !(route.audio === 'dub' ? isSub : isDub);
+}
+
+async function resolveAnimePlayback(
+  route: AnimePlaybackRoute,
+  identity?: DirectPlaybackIdentity,
+): Promise<DirectPlayback | null> {
+  if (!route.episode || !route.audio) return null;
+
+  const providerRoutes: Array<{
+    id: 'aniwave' | 'megaplay' | 'anitaku' | 'hianime';
+    directPath: string;
+  }> = [
+    {
+      id: 'aniwave',
+      directPath: `aniwave_hls/${route.id}/${route.episode}/${route.audio}`,
+    },
+    {
+      id: 'megaplay',
+      directPath: `animehub/${route.id}/${route.episode}/${route.audio}`,
+    },
+    {
+      id: 'anitaku',
+      directPath: `hianime/anime/${route.id}/${route.episode}/${route.audio}/hd-2`,
+    },
+    {
+      id: 'hianime',
+      directPath: `hianime/anime/${route.id}/${route.episode}/${route.audio}/hd-2`,
+    },
+  ];
+  const scope = `anime:${route.id}:${route.episode}:${route.audio}`;
+  const healthyRoutes = providerRoutes.filter(({ id }) => !isProviderCoolingDown(id, scope));
+  const routes = healthyRoutes.length > 0 ? healthyRoutes : providerRoutes;
+  const deadline = Date.now() + 15_000;
+  let lastProviderError: unknown = null;
+
+  for (const providerRoute of routes) {
+    const endpoint = `${DIRECT_RESOLVER_BASE}/anime/${route.id}/${route.episode}/${route.audio}`
+      + `?server=${encodeURIComponent(providerRoute.id)}`;
+    try {
+      const payload = await fetchProviderPayload(
+        endpoint,
+        providerRoute.id,
+        deadline,
+        providerRoute.directPath,
+      );
+      const metadata = getAnimePayloadMetadata(payload);
+      const providerIdentity = `${getProviderIdentityText(payload)} ${getProviderIdentityText(metadata)}`.trim();
+      if (!animePayloadMatchesRoute(payload, route)
+        || (identity && hasProviderIdentitySignal(payload)
+          && (hasUnsafeMediaMarker(providerIdentity)
+            || !matchesProviderIdentity(providerIdentity, identity, false)))) {
+        reportMediaFailure(providerRoute.id);
+        recordProviderOutcome(providerRoute.id, false);
+        continue;
+      }
+
+      const sources = Array.isArray(payload?.sources)
+        ? payload.sources
+        : Array.isArray(payload?.multiSrc) ? payload.multiSrc : [];
+      const sourceCandidates = sources.filter((candidate: any) => {
+        if (!candidate?.file && !candidate?.url) return false;
+        if (route.audio !== 'dub') return true;
+        const language = String(candidate?.language || '').toLowerCase();
+        return !language || language.includes('english') || language.includes('dub') || language === 'main';
+      });
+      const trackSource = Array.isArray(payload?.tracks)
+        ? payload.tracks
+        : Array.isArray(payload?.subtitles) ? payload.subtitles : [];
+      const subtitles = trackSource
+        .filter((track: any) => {
+          const url = track?.file || track?.url;
+          const label = String(track?.label || track?.lang || '').toLowerCase();
+          return url && (!label || label.includes('english') || label === 'en');
+        })
+        .map((track: any) => ({
+          url: getMediaProxyUrl(track.file || track.url, track.headers || {}),
+          label: track.label || track.lang || 'English',
+          language: 'en',
+        }));
+
+      for (const source of sourceCandidates) {
+        const sourceIdentity = `${providerIdentity} ${getProviderIdentityText(source)}`.trim();
+        if (identity && hasProviderIdentitySignal(source)
+          && (hasUnsafeMediaMarker(sourceIdentity)
+            || !matchesProviderIdentity(sourceIdentity, identity, false))) {
+          continue;
+        }
+
+        const sourceWithHeaders = source.headers
+          && typeof source.headers === 'object'
+          && Object.keys(source.headers).length > 0
+          ? source
+          : { ...source, headers: ANIME_PROVIDER_HEADERS };
+        const playback = asDirectPlayback(
+          sourceWithHeaders,
+          route.audio === 'dub' ? 'English' : 'Japanese',
+          subtitles,
+          { allowLowQuality: identity?.allowLowQuality },
+        );
+        if (playback && await probeDirectPlayback(playback, identity, false)) {
+          recordProviderOutcome(providerRoute.id, true);
+          return { ...playback, provider: providerRoute.id };
+        }
+      }
+
+      reportMediaFailure(providerRoute.id);
+      recordProviderOutcome(providerRoute.id, false);
+    } catch (error) {
+      lastProviderError = error;
+      rememberProviderFailure(providerRoute.id, error, scope);
+      recordProviderOutcome(providerRoute.id, false);
+    }
+  }
+
+  if (lastProviderError) throw lastProviderError;
+  return null;
+}
+
 async function resolveDirectVidNestPlaybackWithIdentity(
   embedUrl: string,
   identity: DirectPlaybackIdentity,
@@ -802,71 +957,7 @@ async function resolveDirectVidNestPlaybackWithIdentity(
   if (!route || route.kind !== identity.kind) return null;
 
   if (route.kind === 'anime') {
-    const deadline = Date.now() + 15_000;
-    const providerPath = 'anime/' + route.id + '/' + route.episode + '/' + route.audio;
-    const payload = await fetchProviderPayload(
-      DIRECT_RESOLVER_BASE + '/' + providerPath,
-      'hianime',
-      deadline,
-      'hianime/' + providerPath,
-    );
-    const providerIdentity = getProviderIdentityText(payload);
-    if (
-      hasProviderIdentitySignal(payload)
-      && (hasUnsafeMediaMarker(providerIdentity)
-        || !matchesProviderIdentity(providerIdentity, identity, false))
-    ) {
-      reportMediaFailure('hianime');
-      return null;
-    }
-
-    const sources = Array.isArray(payload?.sources)
-      ? payload.sources
-      : Array.isArray(payload?.multiSrc) ? payload.multiSrc : [];
-    const sourceCandidates = sources.filter((candidate: any) => {
-      if (!candidate?.file && !candidate?.url) return false;
-      if (route.audio !== 'dub') return true;
-      const language = String(candidate?.language || '').toLowerCase();
-      return !language || language.includes('english') || language.includes('dub') || language === 'main';
-    });
-    const subtitles = Array.isArray(payload?.tracks)
-      ? payload.tracks
-        .filter((track: any) => track?.file && String(track?.label || '').toLowerCase().includes('english'))
-        .map((track: any) => ({
-          url: getMediaProxyUrl(track.file),
-          label: track.label || 'English',
-          language: 'en',
-        }))
-      : [];
-
-    for (const source of sourceCandidates) {
-      const sourceIdentity = providerIdentity + ' ' + getProviderIdentityText(source);
-      if (
-        hasProviderIdentitySignal(source)
-        && (hasUnsafeMediaMarker(sourceIdentity)
-          || !matchesProviderIdentity(sourceIdentity, identity, false))
-      ) {
-        continue;
-      }
-      const sourceWithHeaders = source.headers
-        && typeof source.headers === 'object'
-        && Object.keys(source.headers).length > 0
-        ? source
-        : { ...source, headers: ANIME_PROVIDER_HEADERS };
-      const playback = asDirectPlayback(
-        sourceWithHeaders,
-        route.audio === 'dub' ? 'English' : 'Japanese',
-        subtitles,
-        { allowLowQuality: identity.allowLowQuality },
-      );
-      if (playback && await probeDirectPlayback(playback, identity, false)) {
-        recordProviderOutcome('hianime', true);
-        return { ...playback, provider: 'hianime' };
-      }
-    }
-    reportMediaFailure('hianime');
-    recordProviderOutcome('hianime', false);
-    return null;
+    return resolveAnimePlayback({ ...route, kind: 'anime' }, identity);
   }
 
   if (!SUPPORTED_DIRECT_PROVIDERS.has(route.provider)) return null;
@@ -1033,60 +1124,7 @@ async function resolveDirectVidNestPlaybackUncached(embedUrl: string): Promise<D
   if (!route) return null;
 
   if (route.kind === 'anime') {
-    const deadline = Date.now() + 15_000;
-    const endpoint = `${DIRECT_RESOLVER_BASE}/anime/${route.id}/${route.episode}/${route.audio}`;
-    const payload = await fetchProviderPayload(
-      endpoint,
-      'hianime',
-      deadline,
-      `hianime/anime/${route.id}/${route.episode}/${route.audio}`,
-    );
-    const source = (payload?.sources || payload?.multiSrc || []).find((candidate: any) =>
-      (candidate?.file || candidate?.url)
-        && (route.audio !== 'dub'
-          || !candidate?.language
-          || /english|dub|main|original/i.test(String(candidate.language)))
-    );
-    if (!source) {
-      reportMediaFailure('hianime');
-      return null;
-    }
-
-    const subtitles = Array.isArray(payload?.tracks)
-      ? payload.tracks
-        .filter((track: any) => track?.file && String(track?.label || '').toLowerCase().includes('english'))
-        .map((track: any) => ({
-          url: getMediaProxyUrl(track.file),
-          label: track.label || 'English',
-          language: 'en',
-        }))
-      : [];
-    // Hianime rotates its CDN host (currently cdn.kryntal.top). Use the
-    // provider's popup-free proxy before our same-origin relay so a CDN host
-    // rotation cannot turn into a 403 or an open arbitrary relay target.
-    const sourceWithHeaders = source.headers
-      && typeof source.headers === 'object'
-      && Object.keys(source.headers).length > 0
-      ? source
-      : { ...source, headers: ANIME_PROVIDER_HEADERS };
-    const playback = asDirectPlayback(
-      sourceWithHeaders,
-      route.audio === 'dub' ? 'English' : 'Japanese',
-      subtitles,
-    );
-    if (!playback) {
-      reportMediaFailure('hianime');
-      return null;
-    }
-    const sourceProvider = payload?.provider === 'gogoanime' ? 'gogoanime' : 'hianime';
-    // Resolve-time success is not media success. Reject a stale or dead
-    // fallback source before mounting Hls.js so the modal can advance to the
-    // next verified audio route automatically.
-    if (!(await probeDirectPlayback(playback))) {
-      reportMediaFailure(sourceProvider);
-      return null;
-    }
-    return { ...playback, provider: sourceProvider };
+    return resolveAnimePlayback({ ...route, kind: 'anime' });
   }
 
   if (!SUPPORTED_DIRECT_PROVIDERS.has(route.provider)) return null;

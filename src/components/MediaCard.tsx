@@ -96,6 +96,12 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick, isHidden, o
           </div>
         )}
 
+        {item.catalogOrigin === 'live' && (
+          <div className="absolute bottom-2.5 right-2.5 rounded-lg border border-cyan-300/40 bg-cyan-950/80 px-2 py-0.5 text-[10px] font-bold text-cyan-200 shadow-md">
+            LIVE DISCOVERY
+          </div>
+        )}
+
         {/* Per-device visibility control. It never opens the title details. */}
         <button
           type="button"

@@ -59,7 +59,8 @@ function providerApiDevProxy() {
           if (sourceUrl.hostname === 'cdn.kryntal.top' && sourceUrl.pathname.startsWith('/anime/')) {
             sourceUrl.hostname = 'cdn.watching.onl';
           }
-          const isAnimeMediaHost = sourceUrl.hostname === 'cdn.watching.onl';
+          const isAnimeMediaHost = sourceUrl.hostname === 'cdn.watching.onl'
+            || sourceUrl.hostname === 'cdn.imgnex.top';
           if (!isProviderProxy && !isKnownMediaHost && !isAnimeMediaHost) {
             response.statusCode = 403;
             response.setHeader('content-type', 'application/json');
@@ -133,7 +134,9 @@ function providerApiDevProxy() {
           return;
         }
 
-        const provider = parsed.searchParams.get('server')?.toLowerCase() || 'lamda';
+        const isAnimeRoute = parts[0] === 'anime';
+        const provider = parsed.searchParams.get('server')?.toLowerCase()
+          || (isAnimeRoute ? 'hianime' : 'lamda');
         let upstreamPath = '';
 
         const providerRoutes: Record<string, string> = {
@@ -145,11 +148,12 @@ function providerApiDevProxy() {
           catflix: 'buzz',
         };
         const providerRoute = providerRoutes[provider];
-        if (providerRoute) {
-          if (parts[0] === 'movie' && /^\d+$/.test(parts[1] || '') && parts.length === 2) {
+        if (providerRoute || isAnimeRoute) {
+          if (providerRoute && parts[0] === 'movie' && /^\d+$/.test(parts[1] || '') && parts.length === 2) {
             upstreamPath = `${providerRoute}/movie/${parts[1]}`;
           } else if (
-            parts[0] === 'tv'
+            providerRoute
+            && parts[0] === 'tv'
             && /^\d+$/.test(parts[1] || '')
             && /^\d+$/.test(parts[2] || '')
             && /^\d+$/.test(parts[3] || '')
@@ -163,7 +167,13 @@ function providerApiDevProxy() {
             && (parts[3] === 'dub' || parts[3] === 'sub')
             && parts.length === 4
           ) {
-            upstreamPath = `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}`;
+            const animeProviderPaths: Record<string, string> = {
+              aniwave: `aniwave_hls/${parts[1]}/${parts[2]}/${parts[3]}`,
+              megaplay: `animehub/${parts[1]}/${parts[2]}/${parts[3]}`,
+              anitaku: `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}/hd-2`,
+              hianime: `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}/hd-2`,
+            };
+            upstreamPath = animeProviderPaths[provider] || '';
           }
         }
 
@@ -179,7 +189,14 @@ function providerApiDevProxy() {
           const retry = parsed.searchParams.get('dt_retry');
           if (retry) upstreamUrl.searchParams.set('dt_retry', retry);
           const upstream = await fetch(upstreamUrl.toString(), {
-            headers: { Accept: 'application/json' },
+            headers: isAnimeRoute
+              ? {
+                Accept: 'application/json',
+                Referer: 'https://megaplay.buzz/',
+                Origin: 'https://megaplay.buzz',
+                'User-Agent': 'Mozilla/5.0',
+              }
+              : { Accept: 'application/json' },
           });
           response.statusCode = upstream.status;
           response.setHeader('content-type', upstream.headers.get('content-type') || 'application/json');

@@ -91,11 +91,12 @@ export default function App() {
   // Selected media for Details Modal
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
 
-  const liveCatalogSource: LiveCatalogSource = activeCategory === 'Movies'
-    ? 'movies'
+  const liveCatalogSources: LiveCatalogSource[] = activeCategory === 'Movies'
+    ? ['new', 'movies']
     : activeCategory === 'TV Shows'
-    ? 'tv'
-    : 'trending';
+    ? ['tv']
+    : ['trending'];
+  const liveCatalogSourceKey = liveCatalogSources.join(',');
   const [liveCatalogItems, setLiveCatalogItems] = useState<MediaItem[]>([]);
   const [providerHealth, setProviderHealth] = useState<ProviderHealthSnapshot | null>(null);
   const [isProviderHealthRefreshing, setIsProviderHealthRefreshing] = useState(false);
@@ -120,11 +121,23 @@ export default function App() {
     }
 
     let cancelled = false;
-    fetchLiveCatalogPulse(liveCatalogSource).then(items => {
-      if (!cancelled) setLiveCatalogItems(items);
-    });
-    return () => { cancelled = true; };
-  }, [activeCategory, liveCatalogSource, searchQuery]);
+    const refresh = async () => {
+      const batches = await Promise.all(liveCatalogSources.map(source => fetchLiveCatalogPulse(source)));
+      if (cancelled) return;
+      const seen = new Set<string>();
+      setLiveCatalogItems(batches.flat().filter(item => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      }));
+    };
+    void refresh();
+    const refreshTimer = window.setInterval(() => { void refresh(); }, 15 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(refreshTimer);
+    };
+  }, [activeCategory, liveCatalogSourceKey, searchQuery]);
 
   useEffect(() => {
     let cancelled = false;
@@ -351,6 +364,13 @@ export default function App() {
 
   // Filtered and Sorted media items
   let mediaItems = searchCatalog(searchQuery, activeCategory);
+  const liveCatalogPriorityEnabled = !searchQuery && selectedGenre === 'All' && sortBy === 'popular';
+  const liveDiscoveryItems = liveCatalogItems.filter(item =>
+    item.catalogOrigin === 'live'
+      && (activeCategory === 'All' || activeCategory === 'Movies')
+      && item.kind === 'Movie'
+  );
+  mediaItems = [...mediaItems, ...liveDiscoveryItems];
   mediaItems = mediaItems.filter(item => showHidden || !hiddenIdSet.has(item.id));
 
   // Enforce strict category boundary
@@ -434,7 +454,6 @@ export default function App() {
 
   // Keep the live catalog service as a ranking signal inside the main shelf.
   // An explicit search, genre, or sort choice always takes precedence.
-  const liveCatalogPriorityEnabled = !searchQuery && selectedGenre === 'All' && sortBy === 'popular';
   const liveCatalogRank = new Map<string, number>();
   if (liveCatalogPriorityEnabled) {
     liveCatalogItems
@@ -839,6 +858,8 @@ export default function App() {
                     ? `Search Results for "${searchQuery}"`
                     : activeCategory === 'All'
                     ? 'Explore Full Catalog'
+                    : activeCategory === 'Movies'
+                    ? 'Movies & New Releases'
                     : activeCategory}
                 </h3>
               </div>

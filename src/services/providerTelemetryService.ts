@@ -1,4 +1,4 @@
-export type BrowserTelemetryProvider = 'lamda' | 'prime' | 'moviebox' | 'videasy' | 'zeta' | 'catflix' | 'hianime' | 'gogoanime';
+export type BrowserTelemetryProvider = 'lamda' | 'prime' | 'moviebox' | 'videasy' | 'zeta' | 'catflix' | 'hianime' | 'gogoanime' | 'aniwave' | 'megaplay' | 'anitaku';
 export type BrowserTelemetryPhase = 'resolve' | 'media' | 'playback';
 export type BrowserTelemetryOutcome = 'success' | 'failure';
 export type BrowserTelemetryReason = 'rate-limited' | 'upstream' | 'timeout' | 'media' | 'runtime-policy' | 'unknown';

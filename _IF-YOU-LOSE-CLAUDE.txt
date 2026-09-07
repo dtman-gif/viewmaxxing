@@ -18,10 +18,11 @@ STEP 2 - GET THE CODE
   Fresh PC?  git clone https://github.com/dtman-gif/viewmaxxing.git
 
 STEP 3 - BUILD / RUN / SHIP AN UPDATE
-  This is a VITE/TS frontend + PYTHON backend (runs locally / self-hosted).
-    Frontend:  npm install  ;  npm run dev   (build: npm run build)
-    Backend:   python -m venv .venv  ;  .venv\Scripts\activate  ;  pip install -r requirements.txt
-    Secrets live in this folder's .env (see _CONTINUITY\SECRETS-ROTATION-MAP.txt to regenerate).
+  This is a Vite site deployed to CLOUDFLARE PAGES with Pages Functions.
+    1. npm install  (if it has package.json)
+    2. npm run build
+    3. npx wrangler pages deploy dist --project-name viewmaxxing --branch main
+       Runtime policy KV: npx wrangler kv key list --binding VIEWMAXXING_RUNTIME --remote
 
 ------------------------------------------------------------------------
 Full backup hub: C:\Users\Diggy\projects\_CONTINUITY\  (read START-HERE.txt)

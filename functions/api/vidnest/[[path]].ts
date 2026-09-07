@@ -17,6 +17,7 @@ const MEDIA_PROXY_HOST = 'megacloud.animanga.fun';
 const ANIME_PROXY_HOST = 'upcloud.animanga.fun';
 const ANIME_MEDIA_HOST = 'cdn.watching.onl';
 const LEGACY_ANIME_MEDIA_HOST = 'cdn.kryntal.top';
+const ANIME_MEDIA_HOSTS = [ANIME_MEDIA_HOST, 'cdn.imgnex.top'];
 const APPROVED_MEDIA_HOSTS = ['i-arch-400.rasta428jem.com'];
 const DIRECT_MEDIA_HOSTS = ['bcdn.hakunaymatata.com'];
 const HLS_MEDIA_HOSTS = [
@@ -279,7 +280,7 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
     || sourceUrl.hostname === ANIME_PROXY_HOST;
   const isKnownMediaHost = APPROVED_MEDIA_HOSTS.includes(sourceUrl.hostname)
     || sourceUrl.hostname.endsWith('.rasta428jem.com');
-  const isAnimeMediaHost = sourceUrl.hostname === ANIME_MEDIA_HOST;
+  const isAnimeMediaHost = ANIME_MEDIA_HOSTS.includes(sourceUrl.hostname);
   const isDirectMediaHost = DIRECT_MEDIA_HOSTS.includes(sourceUrl.hostname);
   const isHlsMediaHost = HLS_MEDIA_HOSTS.includes(sourceUrl.hostname);
   if (!isProviderProxy && !isKnownMediaHost && !isAnimeMediaHost && !isDirectMediaHost && !isHlsMediaHost) {
@@ -394,17 +395,24 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
   const isAnimeRoute = parts[0] === 'anime';
   if (parts[0] === 'stream' && parts.length === 1) return relayStream(request, url);
 
-  const provider = url.searchParams.get('server')?.toLowerCase() || 'lamda';
+  const provider = url.searchParams.get('server')?.toLowerCase()
+    || (isAnimeRoute ? 'hianime' : 'lamda');
   let upstreamPath = '';
+  const movieTvProviders = ['lamda', 'prime', 'moviebox', 'videasy', 'zeta', 'catflix'] as const;
+  const animeProviders = ['aniwave', 'megaplay', 'anitaku', 'hianime'] as const;
 
-  if (!['lamda', 'prime', 'moviebox', 'videasy', 'zeta', 'catflix'].includes(provider) && parts[0] !== 'anime') {
+  if (isAnimeRoute
+    ? !animeProviders.includes(provider as typeof animeProviders[number])
+    : !movieTvProviders.includes(provider as typeof movieTvProviders[number])) {
     return json({ error: 'This provider is not enabled for popup-free playback.' }, 404);
   }
 
-  const route = VIDNEST_PROVIDER_ROUTES[provider as keyof typeof VIDNEST_PROVIDER_ROUTES];
+  const route = isAnimeRoute
+    ? null
+    : VIDNEST_PROVIDER_ROUTES[provider as keyof typeof VIDNEST_PROVIDER_ROUTES];
 
   if (parts[0] === 'movie' && /^\d+$/.test(parts[1] || '') && parts.length === 2) {
-    upstreamPath = `${route.movie}/movie/${parts[1]}`;
+    upstreamPath = `${route!.movie}/movie/${parts[1]}`;
   } else if (
     parts[0] === 'tv'
     && /^\d+$/.test(parts[1] || '')
@@ -412,7 +420,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     && /^\d+$/.test(parts[3] || '')
     && parts.length === 4
   ) {
-    upstreamPath = `${route.tv}/tv/${parts[1]}/${parts[2]}/${parts[3]}`;
+    upstreamPath = `${route!.tv}/tv/${parts[1]}/${parts[2]}/${parts[3]}`;
   } else if (
     parts[0] === 'anime'
     && /^\d+$/.test(parts[1] || '')
@@ -420,7 +428,13 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     && (parts[3] === 'dub' || parts[3] === 'sub')
     && parts.length === 4
   ) {
-    upstreamPath = `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}`;
+    const animeProviderPaths: Record<typeof animeProviders[number], string> = {
+      aniwave: `aniwave_hls/${parts[1]}/${parts[2]}/${parts[3]}`,
+      megaplay: `animehub/${parts[1]}/${parts[2]}/${parts[3]}`,
+      anitaku: `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}/hd-2`,
+      hianime: `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}/hd-2`,
+    };
+    upstreamPath = animeProviderPaths[provider as typeof animeProviders[number]];
   } else {
     return json({ error: 'Unsupported direct playback route.' }, 404);
   }
@@ -456,10 +470,17 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     if (retry) upstreamUrl.searchParams.set('dt_retry', retry);
     const upstream = await fetch(upstreamUrl.toString(), {
       cache: 'no-store',
-      headers: {
-        Accept: 'application/json',
-        Referer: 'https://vidnest.fun/',
-      },
+      headers: isAnimeRoute
+        ? {
+          Accept: 'application/json',
+          Referer: 'https://megaplay.buzz/',
+          Origin: 'https://megaplay.buzz',
+          'User-Agent': 'Mozilla/5.0',
+        }
+        : {
+          Accept: 'application/json',
+          Referer: 'https://vidnest.fun/',
+        },
       signal: controller.signal,
     });
     const isTransientFailure = upstream.status >= 500 && upstream.status <= 599;

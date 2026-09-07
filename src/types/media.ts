@@ -8,6 +8,8 @@ export interface Episode {
   synopsis?: string;
   thumbnail?: string;
   runtimeSeconds?: number;
+  /** True when editorial metadata identifies this as a filler episode. */
+  isFiller?: boolean;
   /** False when the catalog keeps the real episode count but no safe route is verified. */
   playbackAvailable?: boolean;
 }
@@ -53,6 +55,8 @@ export interface MediaItem {
   featured?: boolean;
   status?: 'offline' | 'cam';
   statusNote?: string;
+  /** A live TMDB discovery card is playable on demand, but not pre-certified. */
+  catalogOrigin?: 'curated' | 'live';
 }
 
 export interface StreamServer {
