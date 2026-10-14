@@ -9,8 +9,15 @@ import {
   LEGACY_ANIME_MEDIA_HOST,
   MEDIA_PROXY_HOST,
 } from '../../_shared/mediaRelayPolicy';
-import { APPROVED_PROVIDER_IDS, isProviderEnabled, readProviderPolicy, type ProviderRuntimeEnv } from '../../_shared/providerPolicy';
+import {
+  APPROVED_PROVIDER_IDS,
+  isProviderEnabled,
+  readProviderPolicy,
+  type ProviderPolicy,
+  type ProviderRuntimeEnv,
+} from '../../_shared/providerPolicy';
 import { VIDNEST_PROVIDER_ROUTES } from '../../_shared/vidnestProviderRoutes';
+import { decryptVidNestPayload, withStreamNonce } from '../../_shared/vidnestCrypto';
 
 type PagesRequestContext = {
   request: Request;
@@ -22,7 +29,7 @@ const UPSTREAM_BASE = 'https://new.vidnest.fun';
 const PROVIDER_IDS = APPROVED_PROVIDER_IDS;
 const PROVIDER_MARKER_TTL_MS = 45_000;
 const GLOBAL_CIRCUIT_TTL_MS = 20_000;
-const CIRCUIT_FALLBACK_PROVIDERS = new Set(['moviebox', 'videasy', 'zeta', 'catflix', 'hianime']);
+const CIRCUIT_FALLBACK_PROVIDERS = new Set(['catflix', 'zeta', 'delta', 'lamda', 'filxer', 'moviebox', 'videasy', 'prime', 'hianime']);
 const ANILIST_GRAPHQL_URL = 'https://graphql.anilist.co';
 const MEGAVID_SOURCE_BASE = 'https://megavid.buzz/mal';
 const MEGAVID_SOURCE_HOSTS = new Set(['megavid.buzz', 'cp.megavid.buzz']);
@@ -89,8 +96,8 @@ function isApprovedMegavidSource(value: unknown): value is string {
   try {
     const url = new URL(value);
     return url.protocol === 'https:'
-      && MEGAVID_SOURCE_HOSTS.has(url.hostname)
-      && (url.pathname.includes('/hls/') || url.pathname.includes('/vid/'));
+      && (MEGAVID_SOURCE_HOSTS.has(url.hostname) || url.hostname.endsWith('.aniwatchtv.site'))
+      && (url.pathname.includes('/hls/') || url.pathname.includes('/vid/') || url.pathname.includes('/uwu/'));
   } catch {
     return false;
   }
@@ -101,8 +108,8 @@ function isApprovedMegavidTrack(value: unknown): value is string {
   try {
     const url = new URL(value);
     return url.protocol === 'https:'
-      && MEGAVID_SOURCE_HOSTS.has(url.hostname)
-      && url.pathname.startsWith('/sub/');
+      && (MEGAVID_SOURCE_HOSTS.has(url.hostname) || url.hostname.endsWith('.broforgotsave.online') || url.hostname.endsWith('.krussdomi.com'))
+      && (url.pathname.startsWith('/sub/') || url.pathname.includes('/subtitles/') || url.pathname.endsWith('.srt') || url.pathname.endsWith('.vtt'));
   } catch {
     return false;
   }
@@ -192,38 +199,46 @@ async function resolveGogoAnime(anilistId: string, episode: string, audio: 'dub'
 
 type CircuitState = { until: number };
 
-async function readGlobalCircuit(): Promise<number | null> {
-  const state = await readEdgeJson<CircuitState>('provider-circuit', 'global');
+type CircuitScope = 'movie' | 'tv' | 'anime';
+
+function scopedCircuitKey(scope: CircuitScope, suffix: string): string {
+  return `${scope}:${suffix}`;
+}
+
+async function readScopedCircuit(scope: CircuitScope): Promise<number | null> {
+  const state = await readEdgeJson<CircuitState>('provider-circuit', scopedCircuitKey(scope, 'global'));
   return state && Number.isFinite(state.until) && state.until > Date.now() ? state.until : null;
 }
 
-async function noteProviderIncident(provider: string): Promise<number | null> {
+async function noteProviderIncident(provider: string, scope: CircuitScope): Promise<number | null> {
   const now = Date.now();
-  await writeEdgeJson<CircuitState>('provider-circuit', `provider:${provider}`, {
+  await writeEdgeJson<CircuitState>('provider-circuit', scopedCircuitKey(scope, `provider:${provider}`), {
     until: now + PROVIDER_MARKER_TTL_MS,
   }, PROVIDER_MARKER_TTL_MS);
 
-  // Two independent provider paths reporting a transient incident is the
-  // useful signal here: the routes share the VidNest edge, so continuing to
-  // fan out requests would amplify the same upstream or IP-level failure.
+  // Two independent providers reporting a transient incident is the useful
+  // signal here: routes of the same media kind share the VidNest edge, so
+  // continuing to fan out that kind would amplify the same upstream or
+  // IP-level failure. Movie, TV, and anime are intentionally isolated: a
+  // failing background TV probe must not suppress a healthy movie canary.
   const markers = await Promise.all(PROVIDER_IDS.map(id =>
-    readEdgeJson<CircuitState>('provider-circuit', `provider:${id}`),
+    readEdgeJson<CircuitState>('provider-circuit', scopedCircuitKey(scope, `provider:${id}`)),
   ));
   const blockedProviders = markers.filter(state => state && state.until > now).length;
   if (blockedProviders < 2) return null;
 
   const until = now + GLOBAL_CIRCUIT_TTL_MS;
-  await writeEdgeJson<CircuitState>('provider-circuit', 'global', { until }, GLOBAL_CIRCUIT_TTL_MS);
+  await writeEdgeJson<CircuitState>('provider-circuit', scopedCircuitKey(scope, 'global'), { until }, GLOBAL_CIRCUIT_TTL_MS);
   return until;
 }
 
-async function noteProviderRateLimit(provider: string): Promise<number | null> {
-  return noteProviderIncident(provider);
+async function noteProviderRateLimit(provider: string, scope: CircuitScope): Promise<number | null> {
+  return noteProviderIncident(provider, scope);
 }
 
-async function allowCircuitFallbackProbe(provider: string): Promise<boolean> {
+async function allowCircuitFallbackProbe(provider: string, scope: CircuitScope): Promise<boolean> {
   if (!CIRCUIT_FALLBACK_PROVIDERS.has(provider)) return false;
-  const key = `fallback-probe:${provider}`;
+  const key = scopedCircuitKey(scope, `fallback-probe:${provider}`);
   if (await readEdgeJson<boolean>('provider-circuit', key)) return false;
   await writeEdgeJson('provider-circuit', key, true, GLOBAL_CIRCUIT_TTL_MS);
   return true;
@@ -242,6 +257,20 @@ function providerCircuitResponse(until: number): Response {
   }, 503, {
     'retry-after': String(retryAfter),
     'x-viewmaxxing-provider-state': 'circuit-open',
+  });
+}
+
+function providerPlaybackPausedResponse(policy: ProviderPolicy): Response {
+  const retryAfter = policy.expiresAt
+    ? Math.max(1, Math.ceil((policy.expiresAt - Date.now()) / 1000))
+    : 30;
+  return json({
+    error: policy.reason || 'New playback is temporarily unavailable while approved provider routes recover.',
+    code: 'provider_playback_paused',
+    retryAfterSeconds: retryAfter,
+  }, 503, {
+    'retry-after': String(retryAfter),
+    'x-viewmaxxing-provider-state': 'paused',
   });
 }
 
@@ -280,7 +309,8 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
   }
 
   const isProviderProxy = sourceUrl.hostname === MEDIA_PROXY_HOST
-    || sourceUrl.hostname === ANIME_PROXY_HOST;
+    || sourceUrl.hostname === ANIME_PROXY_HOST
+    || sourceUrl.hostname.endsWith('.workers.dev');
   const isKnownMediaHost = isApprovedMediaHost(sourceUrl.hostname);
   const isAnimeSource = isAnimeMediaHost(sourceUrl.hostname);
   const isDirectSource = isDirectMediaHost(sourceUrl.hostname);
@@ -309,22 +339,31 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
     });
     upstreamUrl = `https://${MEDIA_PROXY_HOST}/proxy?${proxyParams.toString()}`;
   } else if (isAnimeSource) {
+    const animeRef = providerHeaders.Referer || 'https://play.echovideo.ru/';
     const proxyParams = new URLSearchParams({
       url: upstreamUrl,
-      ref: 'https://megaplay.buzz/',
+      ref: animeRef,
     });
     upstreamUrl = `https://${ANIME_PROXY_HOST}/fetch?${proxyParams.toString()}`;
   }
 
   try {
+    // A provider-proxy URL already carries the upstream Origin/Referer/User-Agent
+    // inside its signed query string. Forwarding those headers again changes the
+    // proxy response from an HLS manifest into a bare nested URL for some routes.
+    // Keep the outer request's Accept/Range headers, but let the proxy own its
+    // provider headers.
+    const forwardProviderHeaders = !isProviderProxy;
     const upstreamHeaders: Record<string, string> = {
-      Accept: request.headers.get('accept') || providerHeaders.Accept || '*/*',
+      Accept: request.headers.get('accept') || (forwardProviderHeaders ? providerHeaders.Accept : '*/*'),
     };
     const range = request.headers.get('range');
     if (range) upstreamHeaders.Range = range;
-    if (providerHeaders.Referer) upstreamHeaders.Referer = providerHeaders.Referer;
-    if (providerHeaders.Origin) upstreamHeaders.Origin = providerHeaders.Origin;
-    if (providerHeaders['User-Agent']) upstreamHeaders['User-Agent'] = providerHeaders['User-Agent'];
+    if (forwardProviderHeaders) {
+      if (providerHeaders.Referer) upstreamHeaders.Referer = providerHeaders.Referer;
+      if (providerHeaders.Origin) upstreamHeaders.Origin = providerHeaders.Origin;
+      if (providerHeaders['User-Agent']) upstreamHeaders['User-Agent'] = providerHeaders['User-Agent'];
+    }
     const upstream = await fetch(upstreamUrl, {
       // Signed media URLs and short-lived provider responses must not be
       // served from a stale Cloudflare cache entry.
@@ -334,14 +373,36 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
     const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
     const bytes = await upstream.arrayBuffer();
     const byteView = new Uint8Array(bytes);
-    const normalizedContentType = byteView[0] === 0x47 ? 'video/mp2t' : contentType;
+    let payloadBytes: ArrayBuffer = bytes;
+    let normalizedContentType = contentType;
+    const isFmp4 = byteView.length >= 8 && (() => {
+      const b = new TextDecoder().decode(byteView.slice(4, 8));
+      return b === 'styp' || b === 'ftyp' || b === 'moof' || b === 'sidx';
+    })();
+    if (isFmp4) {
+      normalizedContentType = 'video/mp4';
+    } else if (byteView[0] === 0x47) {
+      normalizedContentType = 'video/mp2t';
+    } else {
+      // Some anime CDN hosts disguise MPEG-TS segments with a dummy image/PNG header.
+      // Search for the MPEG-TS sync sequence (0x47 spaced by 188 bytes) in the header.
+      const searchLimit = Math.min(byteView.length - 376, 512);
+      for (let offset = 1; offset < searchLimit; offset++) {
+        if (byteView[offset] === 0x47 && byteView[offset + 188] === 0x47 && byteView[offset + 376] === 0x47) {
+          payloadBytes = bytes.slice(offset);
+          normalizedContentType = 'video/mp2t';
+          break;
+        }
+      }
+    }
     const bodyPrefix = new TextDecoder().decode(bytes.slice(0, 6));
     const headers = relayHeaders();
     headers.set('content-type', normalizedContentType);
-    for (const header of ['content-length', 'content-range', 'content-disposition', 'accept-ranges', 'etag', 'last-modified']) {
+    for (const header of ['content-range', 'content-disposition', 'accept-ranges', 'etag', 'last-modified']) {
       const value = upstream.headers.get(header);
       if (value) headers.set(header, value);
     }
+    headers.set('content-length', String(payloadBytes.byteLength));
 
     if (normalizedContentType.includes('mpegurl') || new TextDecoder().decode(bytes.slice(0, 7)) === '#EXTM3U') {
       const playlist = new TextDecoder().decode(bytes);
@@ -353,10 +414,16 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
             ? upstreamUrlObject.searchParams.get('url') || upstreamUrl
             : upstreamUrl;
           const absolute = new URL(value, baseSource).toString();
-          const relaySource = upstreamUrlObject.hostname === ANIME_PROXY_HOST
+          let parsedAbsoluteHost = '';
+          try {
+            parsedAbsoluteHost = new URL(absolute).hostname;
+          } catch {}
+          const isDirectCdn = parsedAbsoluteHost.endsWith('.tiktokcdn.com');
+          const animeRef = providerHeaders.Referer || 'https://play.echovideo.ru/';
+          const relaySource = (upstreamUrlObject.hostname === ANIME_PROXY_HOST && !isDirectCdn)
             ? `https://${ANIME_PROXY_HOST}/fetch?${new URLSearchParams({
               url: absolute,
-              ref: 'https://megaplay.buzz/',
+              ref: animeRef,
             }).toString()}`
             : absolute;
           const relayParams = new URLSearchParams({
@@ -373,7 +440,7 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
     }
 
     if (bodyPrefix === 'WEBVTT') headers.set('content-type', 'text/vtt');
-    return new Response(bytes, { status: upstream.status, headers });
+    return new Response(payloadBytes, { status: upstream.status, headers });
   } catch {
     return json({ error: 'Stream relay is unavailable.' }, 504);
   }
@@ -395,12 +462,17 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
   const url = new URL(request.url);
   const parts = routeParts(params.path);
   const isAnimeRoute = parts[0] === 'anime';
+  const circuitScope: CircuitScope = isAnimeRoute
+    ? 'anime'
+    : parts[0] === 'tv'
+      ? 'tv'
+      : 'movie';
   if (parts[0] === 'stream' && parts.length === 1) return relayStream(request, url);
 
   const provider = url.searchParams.get('server')?.toLowerCase()
     || (isAnimeRoute ? 'hianime' : 'lamda');
   let upstreamPath = '';
-  const movieTvProviders = ['lamda', 'prime', 'moviebox', 'videasy', 'zeta', 'catflix'] as const;
+  const movieTvProviders = ['catflix', 'zeta', 'lamda', 'delta', 'filxer', 'prime', 'moviebox', 'videasy'] as const;
   const animeProviders = ['gogoanime', 'aniwave', 'megaplay', 'anitaku', 'hianime'] as const;
 
   if (isAnimeRoute
@@ -434,7 +506,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
       gogoanime: '',
       aniwave: `aniwave_hls/${parts[1]}/${parts[2]}/${parts[3]}`,
       megaplay: `animehub/${parts[1]}/${parts[2]}/${parts[3]}`,
-      anitaku: `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}/hd-2`,
+      anitaku: `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}/hd-1`,
       hianime: `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}/hd-2`,
     };
     upstreamPath = animeProviderPaths[provider as typeof animeProviders[number]];
@@ -444,6 +516,30 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
 
   const policyProvider = isAnimeRoute ? 'hianime' : provider;
   const policy = await readProviderPolicy(env);
+  if (policy.playbackMode === 'browse-only') {
+    return providerPlaybackPausedResponse(policy);
+  }
+
+  // The health worker writes a short-lived page-level gate when every
+  // approved route is down. Apply that gate here as a second containment
+  // boundary in case a browser has a stale pulse or calls the relay directly.
+  // The already-started /stream relay remains above this check so a working
+  // title is not interrupted merely because the next probe is unhealthy.
+  const incidentGate = await readEdgeJson<Record<string, any>>('provider-health-gate', 'provider-network');
+  const incidentGateActive = incidentGate?.status === 'down'
+    && Number(incidentGate.routeCoverage?.approved) === 0;
+  if (incidentGateActive) {
+    const gateRetrySeconds = Number(incidentGate.incident?.retryAfterSeconds);
+    const gateSeconds = Number.isFinite(gateRetrySeconds) && gateRetrySeconds > 0
+      ? gateRetrySeconds
+      : Math.ceil(GLOBAL_CIRCUIT_TTL_MS / 1000);
+    return providerPlaybackPausedResponse({
+      ...policy,
+      playbackMode: 'browse-only',
+      reason: 'New playback is temporarily unavailable while approved provider routes recover.',
+      expiresAt: Date.now() + Math.max(GLOBAL_CIRCUIT_TTL_MS, gateSeconds * 1000),
+    });
+  }
   if (!isProviderEnabled(policy, policyProvider)) {
     return json({
       error: 'This provider is temporarily disabled while its route is reviewed.',
@@ -461,8 +557,8 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     return json({ error: 'No verified GogoAnime source is available for this episode.' }, 404);
   }
 
-  const circuitUntil = await readGlobalCircuit();
-  if (circuitUntil && !(await allowCircuitFallbackProbe(policyProvider))) {
+  const circuitUntil = await readScopedCircuit(circuitScope);
+  if (circuitUntil && !(await allowCircuitFallbackProbe(policyProvider, circuitScope))) {
     if (isAnimeRoute) {
       const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub');
       if (fallback) {
@@ -476,7 +572,8 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
   const timeout = setTimeout(() => controller.abort(), 15000);
 
   try {
-    const upstreamUrl = new URL(`${UPSTREAM_BASE}/${upstreamPath}`);
+    const upstreamTarget = withStreamNonce(`${UPSTREAM_BASE}/${upstreamPath}`);
+    const upstreamUrl = new URL(upstreamTarget);
     const retry = url.searchParams.get('dt_retry');
     if (retry) upstreamUrl.searchParams.set('dt_retry', retry);
     const upstream = await fetch(upstreamUrl.toString(), {
@@ -496,7 +593,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     });
     const isTransientFailure = upstream.status >= 500 && upstream.status <= 599;
     const transientCircuit = isTransientFailure
-      ? await noteProviderIncident(policyProvider)
+      ? await noteProviderIncident(policyProvider, circuitScope)
       : null;
 
     if (isAnimeRoute && upstream.status >= 400) {
@@ -507,7 +604,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     }
 
     if (upstream.status === 403 || upstream.status === 429) {
-      const circuit = await noteProviderRateLimit(policyProvider);
+      const circuit = await noteProviderRateLimit(policyProvider, circuitScope);
       const retryAfter = circuit ? retryAfterSeconds(circuit) : Math.ceil(GLOBAL_CIRCUIT_TTL_MS / 1000);
       return json({
         error: 'Provider access is temporarily rate limited.',
@@ -521,6 +618,16 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
 
     if (transientCircuit) return providerCircuitResponse(transientCircuit);
 
+    if (upstream.ok) {
+      try {
+        const rawBody = await upstream.json();
+        const payload = await decryptVidNestPayload(rawBody);
+        return json(payload, upstream.status);
+      } catch {
+        // Fall through to raw stream if not JSON
+      }
+    }
+
     return new Response(upstream.body, {
       status: upstream.status,
       headers: {
@@ -530,7 +637,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
       },
     });
   } catch (error) {
-    const circuit = await noteProviderIncident(policyProvider);
+    const circuit = await noteProviderIncident(policyProvider, circuitScope);
     if (circuit) return providerCircuitResponse(circuit);
     return json({ error: error instanceof Error && error.name === 'AbortError' ? 'Provider resolver timed out.' : 'Provider resolver is unavailable.' }, 504, {
       'x-viewmaxxing-provider-state': 'transient-failure',

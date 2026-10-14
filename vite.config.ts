@@ -10,6 +10,7 @@ import {
   LEGACY_ANIME_MEDIA_HOST,
   MEDIA_PROXY_HOST,
 } from './functions/_shared/mediaRelayPolicy';
+import { decryptVidNestPayload, withStreamNonce } from './functions/_shared/vidnestCrypto';
 
 function providerApiDevProxy() {
   return {
@@ -63,7 +64,8 @@ function providerApiDevProxy() {
           }
 
           const isProviderProxy = sourceUrl.hostname === MEDIA_PROXY_HOST
-            || sourceUrl.hostname === ANIME_PROXY_HOST;
+            || sourceUrl.hostname === ANIME_PROXY_HOST
+            || sourceUrl.hostname.endsWith('.workers.dev');
           const isKnownMediaHost = isApprovedMediaHost(sourceUrl.hostname);
           if (sourceUrl.hostname === LEGACY_ANIME_MEDIA_HOST && sourceUrl.pathname.startsWith('/anime/')) {
             sourceUrl.hostname = ANIME_MEDIA_HOST;
@@ -86,29 +88,63 @@ function providerApiDevProxy() {
             });
             upstreamUrl = `https://${MEDIA_PROXY_HOST}/proxy?${proxyParams.toString()}`;
           } else if (isAnimeSource) {
+            const animeRef = providerHeaders.Referer || 'https://play.echovideo.ru/';
             const proxyParams = new URLSearchParams({
               url: upstreamUrl,
-              ref: 'https://megaplay.buzz/',
+              ref: animeRef,
             });
             upstreamUrl = `https://${ANIME_PROXY_HOST}/fetch?${proxyParams.toString()}`;
           }
 
           try {
+            // Keep local playback equivalent to the Pages relay. A provider
+            // proxy URL already carries its signed provider headers; sending
+            // them again can turn a valid manifest into a nested URL.
+            const forwardProviderHeaders = !isProviderProxy;
+            const upstreamHeaders: Record<string, string> = {
+              Accept: request.headers.accept || (forwardProviderHeaders ? providerHeaders.Accept || '*/*' : '*/*'),
+              ...(request.headers.range ? { Range: request.headers.range } : {}),
+            };
+            if (forwardProviderHeaders) {
+              if (providerHeaders.Referer) upstreamHeaders.Referer = providerHeaders.Referer;
+              if (providerHeaders.Origin) upstreamHeaders.Origin = providerHeaders.Origin;
+              if (providerHeaders['User-Agent']) upstreamHeaders['User-Agent'] = providerHeaders['User-Agent'];
+            }
             const upstream = await fetch(upstreamUrl, {
-              headers: {
-                Accept: request.headers.accept || '*/*',
-                ...(request.headers.range ? { Range: request.headers.range } : {}),
-              },
+              cache: 'no-store',
+              headers: upstreamHeaders,
             });
             const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
             const body = await upstream.arrayBuffer();
+            const byteView = new Uint8Array(body);
+            let payloadBytes: ArrayBuffer = body;
+            let normalizedContentType = contentType;
+            const isFmp4 = byteView.length >= 8 && (() => {
+              const b = new TextDecoder().decode(byteView.slice(4, 8));
+              return b === 'styp' || b === 'ftyp' || b === 'moof' || b === 'sidx';
+            })();
+            if (isFmp4) {
+              normalizedContentType = 'video/mp4';
+            } else if (byteView[0] === 0x47) {
+              normalizedContentType = 'video/mp2t';
+            } else {
+              const searchLimit = Math.min(byteView.length - 376, 512);
+              for (let offset = 1; offset < searchLimit; offset++) {
+                if (byteView[offset] === 0x47 && byteView[offset + 188] === 0x47 && byteView[offset + 376] === 0x47) {
+                  payloadBytes = body.slice(offset);
+                  normalizedContentType = 'video/mp2t';
+                  break;
+                }
+              }
+            }
             const bodyPrefix = new TextDecoder().decode(body.slice(0, 6));
             response.statusCode = upstream.status;
-            response.setHeader('content-type', contentType);
+            response.setHeader('content-type', normalizedContentType);
             response.setHeader('cache-control', 'no-store');
             response.setHeader('access-control-allow-origin', '*');
             response.setHeader('access-control-expose-headers', 'Content-Length, Content-Range, Accept-Ranges');
-            if (contentType.includes('mpegurl') || new TextDecoder().decode(body.slice(0, 7)) === '#EXTM3U') {
+            response.setHeader('content-length', String(payloadBytes.byteLength));
+            if (normalizedContentType.includes('mpegurl') || new TextDecoder().decode(body.slice(0, 7)) === '#EXTM3U') {
               const playlist = new TextDecoder().decode(body);
               const rewritten = playlist.split(/\r?\n/).map(line => {
                 const trimmed = line.trim();
@@ -118,13 +154,22 @@ function providerApiDevProxy() {
                     ? upstreamUrlObject.searchParams.get('url') || upstreamUrl
                     : upstreamUrl;
                   const absolute = new URL(value, baseSource).toString();
-                  const relaySource = upstreamUrlObject.hostname === ANIME_PROXY_HOST
+                  let parsedAbsoluteHost = '';
+                  try {
+                    parsedAbsoluteHost = new URL(absolute).hostname;
+                  } catch {}
+                  const isDirectCdn = parsedAbsoluteHost.endsWith('.tiktokcdn.com');
+                  const animeRef = providerHeaders.Referer || 'https://play.echovideo.ru/';
+                  const relaySource = (upstreamUrlObject.hostname === ANIME_PROXY_HOST && !isDirectCdn)
                     ? `https://${ANIME_PROXY_HOST}/fetch?${new URLSearchParams({
                       url: absolute,
-                      ref: 'https://megaplay.buzz/',
+                      ref: animeRef,
                     }).toString()}`
                     : absolute;
-                  const relayParams = new URLSearchParams({ source: relaySource });
+                  const relayParams = new URLSearchParams({
+                    source: relaySource,
+                    headers: JSON.stringify(providerHeaders),
+                  });
                   return `/api/vidnest/stream?${relayParams.toString()}`;
                 };
                 if (trimmed && !trimmed.startsWith('#')) return rewrite(trimmed);
@@ -135,7 +180,7 @@ function providerApiDevProxy() {
               return;
             }
             if (bodyPrefix === 'WEBVTT') response.setHeader('content-type', 'text/vtt');
-            response.end(Buffer.from(body));
+            response.end(Buffer.from(payloadBytes));
           } catch {
             response.statusCode = 504;
             response.setHeader('content-type', 'application/json');
@@ -150,12 +195,14 @@ function providerApiDevProxy() {
         let upstreamPath = '';
 
         const providerRoutes: Record<string, string> = {
-          lamda: 'allmovies',
-          prime: 'vidrock',
+          lamda: 'ophim',
+          prime: 'rpmvid',
+          delta: 'allmovies',
+          filxer: 'rogflix',
           moviebox: 'moviebox',
           videasy: 'videasy',
           zeta: 'nextgencloudfabric',
-          catflix: 'buzz',
+          catflix: 'yflix',
         };
         const providerRoute = providerRoutes[provider];
         if (providerRoute || isAnimeRoute) {
@@ -180,7 +227,7 @@ function providerApiDevProxy() {
             const animeProviderPaths: Record<string, string> = {
               aniwave: `aniwave_hls/${parts[1]}/${parts[2]}/${parts[3]}`,
               megaplay: `animehub/${parts[1]}/${parts[2]}/${parts[3]}`,
-              anitaku: `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}/hd-2`,
+              anitaku: `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}/hd-1`,
               hianime: `hianime/anime/${parts[1]}/${parts[2]}/${parts[3]}/hd-2`,
             };
             upstreamPath = animeProviderPaths[provider] || '';
@@ -195,7 +242,7 @@ function providerApiDevProxy() {
         }
 
         try {
-          const upstreamUrl = new URL(`https://new.vidnest.fun/${upstreamPath}`);
+          const upstreamUrl = new URL(withStreamNonce(`https://new.vidnest.fun/${upstreamPath}`));
           const retry = parsed.searchParams.get('dt_retry');
           if (retry) upstreamUrl.searchParams.set('dt_retry', retry);
           const upstream = await fetch(upstreamUrl.toString(), {
@@ -211,6 +258,16 @@ function providerApiDevProxy() {
           response.statusCode = upstream.status;
           response.setHeader('content-type', upstream.headers.get('content-type') || 'application/json');
           response.setHeader('cache-control', 'no-store');
+          if (upstream.ok) {
+            try {
+              const rawBody = await upstream.json();
+              const payload = await decryptVidNestPayload(rawBody);
+              response.end(JSON.stringify(payload));
+              return;
+            } catch {
+              // fallback to raw buffer
+            }
+          }
           response.end(Buffer.from(await upstream.arrayBuffer()));
         } catch {
           response.statusCode = 504;
@@ -225,6 +282,22 @@ function providerApiDevProxy() {
 export default defineConfig({
   base: './',
   plugins: [react(), providerApiDevProxy()],
+  build: {
+    // HLS is a vendor fallback loaded only for non-native HLS playback. Keep
+    // the warning just above its current size while preserving warnings for
+    // growth in the initial bundle or player/runtime chunks.
+    chunkSizeWarningLimit: 550,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalizedId = id.replace(/\\/g, '/');
+          if (normalizedId.includes('/node_modules/hls.js/')) return 'hls-runtime';
+          if (normalizedId.endsWith('/src/services/directPlaybackService.ts')) return 'playback-runtime';
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     host: true,
     port: 5173,

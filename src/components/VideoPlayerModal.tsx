@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import { MediaItem, StreamServer, Episode } from '../types/media';
 import { getServersForItem } from '../services/mediaService';
 import {
@@ -11,11 +11,15 @@ import {
   recordDirectPlaybackOutcome,
   resolveDirectVidNestPlayback,
 } from '../services/directPlaybackService';
+import { clearPlaybackQuarantine } from '../services/playbackQuarantine';
 import { recordPlaybackEvidence } from '../services/playbackStatusService';
 import {
+  PlayerLayout,
   PlaybackPreferences,
+  readPlayerLayout,
   readPlaybackPreferences,
   subscribePlaybackPreferences,
+  writePlayerLayout,
   writePlaybackPreferences,
 } from '../services/playbackPreferences';
 
@@ -36,6 +40,9 @@ interface DirectVideoPlayerProps {
 
 function playbackErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : '';
+  if (/temporarily quarantined|failed verification/i.test(message)) {
+    return 'This title is temporarily paused after a failed playback check. Try again after the safety window or use another title.';
+  }
   if (/rate.?limit|cooling down|provider_(?:rate_limited|circuit_open)/i.test(message)) {
     return 'Playback routes are cooling down after a provider rate limit. Try again in a few seconds.';
   }
@@ -330,19 +337,31 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     video.addEventListener('seeking', handleSeeking);
     video.addEventListener('timeupdate', handleTimeUpdate);
 
-    if (playback.type === 'hls' && Hls.isSupported()) {
-      hls = new Hls({ enableWorker: true, lowLatencyMode: false });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal) fail('The HLS stream failed before the title became ready.');
-      });
-      hls.on(Hls.Events.MEDIA_ATTACHED, () => {
-        hls?.loadSource(playback.url);
-      });
-      hls.attachMedia(video);
-    } else {
+    const attachPlayback = async () => {
+      // Keep the HLS vendor chunk out of direct MP4 playback and browsers
+      // with native HLS support. It is loaded only for a real HLS fallback.
+      if (playback.type === 'hls' && !video.canPlayType('application/vnd.apple.mpegurl')) {
+        const hlsModule = await import('hls.js');
+        if (disposed) return;
+        const HlsRuntime = hlsModule.default;
+        if (HlsRuntime.isSupported()) {
+          hls = new HlsRuntime({ enableWorker: true, lowLatencyMode: false });
+          hls.on(HlsRuntime.Events.ERROR, (_event, data) => {
+            if (data.fatal) fail('The HLS stream failed before the title became ready.');
+          });
+          hls.on(HlsRuntime.Events.MEDIA_ATTACHED, () => {
+            hls?.loadSource(playback.url);
+          });
+          hls.attachMedia(video);
+          return;
+        }
+      }
       video.src = playback.url;
       video.load();
-    }
+    };
+    void attachPlayback().catch(() => {
+      if (!disposed) fail('The HLS player runtime could not be loaded.');
+    });
     scheduleFrameObservation();
 
     const playTimer = window.setTimeout(() => {
@@ -426,11 +445,17 @@ interface VideoPlayerModalProps {
   seasonNumber?: number;
   episodeNumber?: number;
   episode?: Episode;
+  relatedItems?: MediaItem[];
+  watchedKeys?: ReadonlySet<string>;
   onClose: () => void;
   isMarkedWatched?: boolean;
   onToggleWatched?: () => void;
   onPrevEpisode?: () => void;
   onNextEpisode?: () => void;
+  onSelectEpisode?: (seasonNumber: number, episodeNumber: number, episode: Episode) => void;
+  onPlayRelated?: (item: MediaItem) => void;
+  playbackBlocked?: boolean;
+  playbackBlockMessage?: string;
 }
 
 export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
@@ -438,11 +463,17 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   seasonNumber = 1,
   episodeNumber = 1,
   episode,
+  relatedItems = [],
+  watchedKeys = new Set<string>(),
   onClose,
   isMarkedWatched = false,
   onToggleWatched,
   onPrevEpisode,
   onNextEpisode,
+  onSelectEpisode,
+  onPlayRelated,
+  playbackBlocked = false,
+  playbackBlockMessage = 'New playback is temporarily unavailable while approved provider routes recover.',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const availableServers = getServersForItem(item, seasonNumber, episodeNumber);
@@ -453,6 +484,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [failedServerIds, setFailedServerIds] = useState<string[]>([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTheater, setIsTheater] = useState(false);
+  const [playerLayout, setPlayerLayout] = useState<PlayerLayout>(() => readPlayerLayout());
+  const [workspaceSeasonNumber, setWorkspaceSeasonNumber] = useState(seasonNumber);
   const [playbackPreferences, setPlaybackPreferences] = useState<PlaybackPreferences>(() => readPlaybackPreferences());
 
   const isSeries = item.kind !== 'Movie' && !!(item.seasons && item.seasons.length > 0);
@@ -460,6 +493,10 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const currentEpisode = isSeries
     ? episode || currentSeason?.episodes?.find(e => e.episodeNumber === episodeNumber)
     : undefined;
+  const workspaceSeason = isSeries
+    ? item.seasons?.find(season => season.seasonNumber === workspaceSeasonNumber) || item.seasons?.[0]
+    : undefined;
+  const railSeasonNumber = workspaceSeason?.seasonNumber || seasonNumber;
   const episodeTitle = currentEpisode?.title || `Episode ${episodeNumber}`;
   const playbackSubtitle = item.kind === 'Movie'
     ? `Movie (${item.year})`
@@ -467,9 +504,12 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     ? `Season ${seasonNumber} · Episode ${episodeNumber} · ${episodeTitle}`
     : `Anime special (${item.year})`;
   const playbackIdentity: DirectPlaybackIdentity = {
+    catalogId: item.id,
     title: item.title,
     kind: item.kind === 'Movie' ? 'movie' : item.kind === 'Anime' ? 'anime' : 'tv',
     ...(item.kind !== 'Movie' ? { season: seasonNumber, episode: episodeNumber } : {}),
+    year: item.year,
+    ...(currentEpisode?.runtimeSeconds ? { expectedDurationSeconds: currentEpisode.runtimeSeconds } : {}),
     ...(item.status === 'cam' ? { allowLowQuality: true } : {}),
   };
   const minimumPlayableDurationSeconds = getMinimumPlayableDurationSeconds(
@@ -483,6 +523,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setIsLoading(true);
     setHasTimeout(false);
     setFailedServerIds([]);
+    setWorkspaceSeasonNumber(seasonNumber);
   }, [item.id, seasonNumber, episodeNumber]);
 
   useEffect(() => {
@@ -567,6 +608,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   };
 
   const handleReconnect = () => {
+    clearPlaybackQuarantine(playbackIdentity);
     setFailedServerIds(previous => activeServer
       ? previous.filter(id => id !== activeServer.id)
       : previous
@@ -603,6 +645,11 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     writePlaybackPreferences(next);
   };
 
+  const handlePlayerLayoutChange = (layout: PlayerLayout) => {
+    setPlayerLayout(layout);
+    writePlayerLayout(layout);
+  };
+
   const embedUrl = activeServer?.getEmbedUrl(item, seasonNumber, episodeNumber) || '';
   const directRoute = isDirectVidNestRoute(embedUrl);
   const normalizedEmbedUrl = embedUrl.toLowerCase();
@@ -613,6 +660,21 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [directPlayback, setDirectPlayback] = useState<DirectPlayback | null>(null);
   const [directPlaybackError, setDirectPlaybackError] = useState<string | null>(null);
   const visibleServers = availableServers.filter(server => !failedServerIds.includes(server.id));
+  const showWorkspace = playerLayout === 'workspace' && !isFullscreen;
+  const relatedSuggestions = relatedItems
+    .filter(candidate => candidate.id !== item.id)
+    .sort((a, b) => {
+      const score = (candidate: MediaItem) => {
+        const sameGroup = Boolean(item.relatedGroup && candidate.relatedGroup && item.relatedGroup === candidate.relatedGroup);
+        const sharedGenres = candidate.genres.filter(genre => item.genres.includes(genre)).length;
+        return (sameGroup ? 1000 : 0)
+          + (candidate.kind === item.kind ? 100 : 0)
+          + (sharedGenres * 25)
+          + (candidate.rating || 0);
+      };
+      return score(b) - score(a);
+    })
+    .slice(0, 6);
 
   const recordCurrentPlaybackEvidence = (
     outcome: 'ready' | 'failed',
@@ -706,7 +768,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4">
         <div className="w-full max-w-md rounded-2xl border border-yellow-500/30 bg-panel p-6 text-center shadow-2xl">
-          <p className="text-sm font-bold text-yellow-300">No verified playback route is available for this episode.</p>
+          <p className="text-sm font-bold text-yellow-300">{item.catalogOrigin === 'pending' ? 'This title is awaiting playback verification.' : 'No verified playback route is available for this episode.'}</p>
           <p className="mt-2 text-xs leading-relaxed text-gray-400">The title stays visible, but the player will not guess at an unrelated source.</p>
           <button
             type="button"
@@ -724,9 +786,11 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/90 animate-fade-in">
       <div
         ref={containerRef}
-        className={`w-full flex flex-col bg-panel rounded-2xl border border-magenta/30 shadow-2xl overflow-hidden transition-all duration-300 ${
+        className={`w-full flex min-h-0 flex-col bg-panel rounded-2xl border border-magenta/30 shadow-2xl overflow-hidden transition-all duration-300 ${
           isFullscreen
             ? 'w-screen h-screen rounded-none border-none p-0 bg-black'
+            : showWorkspace
+            ? 'max-w-[1440px] h-[94vh] lg:h-[92vh]'
             : isTheater
             ? 'max-w-7xl h-[92vh]'
             : 'max-w-5xl h-[85vh]'
@@ -734,8 +798,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       >
         {/* Header Bar (Hidden in Fullscreen mode) */}
         {!isFullscreen && (
-          <div className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-border bg-panel/80">
-            <div className="flex items-center space-x-3 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-border bg-panel/80">
+            <div className="flex min-w-0 items-center space-x-3 overflow-hidden">
               <span className="w-2.5 h-2.5 rounded-full bg-magenta animate-pulse shrink-0" />
               <div className="truncate">
                 <h2 className="font-display font-bold text-base sm:text-lg text-white truncate">
@@ -748,7 +812,31 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             </div>
 
             {/* Top Controls */}
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <div
+                role="group"
+                aria-label="Player layout"
+                className="flex items-center rounded-xl border border-white/10 bg-black/20 p-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => handlePlayerLayoutChange('focus')}
+                  aria-pressed={playerLayout === 'focus'}
+                  className={`rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition sm:text-xs ${playerLayout === 'focus' ? 'bg-magenta text-white shadow-md shadow-magenta/25' : 'text-gray-400 hover:text-white'}`}
+                  title="Keep the player front and center"
+                >
+                  Focus
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePlayerLayoutChange('workspace')}
+                  aria-pressed={playerLayout === 'workspace'}
+                  className={`rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition sm:text-xs ${playerLayout === 'workspace' ? 'bg-magenta text-white shadow-md shadow-magenta/25' : 'text-gray-400 hover:text-white'}`}
+                  title="Show episodes and related titles around the player"
+                >
+                  Workspace
+                </button>
+              </div>
               <button
                 onClick={handleToggleFullscreen}
                 aria-label="Enter full screen"
@@ -757,13 +845,15 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               >
                 Full Screen ⛶
               </button>
-              <button
-                onClick={() => setIsTheater(!isTheater)}
-                aria-label={isTheater ? 'Use normal view' : 'Use theater mode'}
-                className="hidden sm:block px-3 py-1.5 rounded-lg text-xs font-semibold bg-panel border border-border text-gray-300 hover:text-white hover:border-magenta transition"
-              >
-                {isTheater ? 'Normal View' : 'Theater Mode'}
-              </button>
+              {!showWorkspace && (
+                <button
+                  onClick={() => setIsTheater(!isTheater)}
+                  aria-label={isTheater ? 'Use normal view' : 'Use theater mode'}
+                  className="hidden sm:block px-3 py-1.5 rounded-lg text-xs font-semibold bg-panel border border-border text-gray-300 hover:text-white hover:border-magenta transition"
+                >
+                  {isTheater ? 'Normal View' : 'Theater Mode'}
+                </button>
+              )}
               <button
                 onClick={onClose}
                 aria-label="Close Player"
@@ -778,8 +868,109 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
           </div>
         )}
 
-        {/* Video Container */}
-        <div className="relative flex-1 bg-black overflow-hidden group">
+        {playbackBlocked && (
+          <div role="status" className="border-b border-yellow-400/20 bg-yellow-400/[0.08] px-4 py-2 text-xs text-yellow-100 sm:px-6">
+            <span className="font-bold">New playback selections are temporarily unavailable.</span>{' '}
+            {playbackBlockMessage} The current stream, if already advancing, may continue.
+          </div>
+        )}
+
+        <div className={`flex min-h-0 flex-1 ${showWorkspace
+          ? 'flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(190px,220px)_minmax(0,1fr)_minmax(220px,280px)] lg:overflow-hidden'
+          : 'flex-col'
+        }`}>
+          {showWorkspace && (
+            <aside
+              aria-label="Episode list"
+              className="order-2 flex min-h-0 flex-col border-b border-border bg-[#0b0714]/90 px-3 py-3 lg:order-1 lg:col-start-1 lg:border-b-0 lg:border-r lg:px-3 lg:py-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-cyan">Watch queue</p>
+                  <h3 className="mt-1 font-display text-base font-bold text-white">{isSeries ? 'Episodes' : 'About this movie'}</h3>
+                </div>
+                {isSeries && (
+                  <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-[10px] font-mono text-gray-400">
+                    {workspaceSeason?.episodes.length || 0} eps
+                  </span>
+                )}
+              </div>
+
+              {isSeries ? (
+                <>
+                  {(item.seasons?.length || 0) > 1 && (
+                    <label className="mt-3 flex items-center gap-2 text-[10px] font-mono text-gray-400">
+                      <span className="shrink-0">Season</span>
+                      <select
+                        value={railSeasonNumber}
+                        onChange={event => setWorkspaceSeasonNumber(Number(event.target.value))}
+                        className="min-w-0 flex-1 rounded-lg border border-white/10 bg-panel px-2 py-1.5 text-[11px] font-semibold text-gray-200 outline-none transition focus:border-magenta"
+                        aria-label="Choose season"
+                      >
+                        {item.seasons?.map(season => (
+                          <option key={season.seasonNumber} value={season.seasonNumber}>{season.title}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <div className="mt-3 min-h-0 max-h-60 space-y-1 overflow-y-auto pr-1 lg:max-h-none lg:flex-1">
+                    {workspaceSeason?.episodes.map(ep => {
+                      const isActive = railSeasonNumber === seasonNumber && ep.episodeNumber === episodeNumber;
+                      const isAvailable = ep.playbackAvailable !== false;
+                      const isWatched = watchedKeys.has(`${item.id}:s${railSeasonNumber}e${ep.episodeNumber}`);
+                      return (
+                        <button
+                          key={ep.id}
+                          type="button"
+                          disabled={!isAvailable || !onSelectEpisode || playbackBlocked}
+                          onClick={() => onSelectEpisode?.(railSeasonNumber, ep.episodeNumber, ep)}
+                          aria-current={isActive ? 'true' : undefined}
+                          title={!isAvailable ? 'No verified playback route' : playbackBlocked ? playbackBlockMessage : ep.title}
+                          className={`group flex w-full items-center gap-2 rounded-lg border px-2 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                            isActive
+                              ? 'border-magenta/70 bg-magenta/20 text-white shadow-sm shadow-magenta/20'
+                              : isWatched
+                              ? 'border-emerald-400/20 bg-emerald-500/[0.08] text-emerald-100 hover:border-emerald-400/50'
+                              : 'border-white/[0.06] bg-white/[0.025] text-gray-400 hover:border-magenta/40 hover:bg-white/[0.06] hover:text-white'
+                          }`}
+                        >
+                          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[10px] font-bold ${
+                            isActive ? 'bg-magenta text-white' : isWatched ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/[0.08] text-gray-400 group-hover:text-white'
+                          }`}>
+                            {ep.episodeNumber}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[11px] font-semibold">{ep.title || `Episode ${ep.episodeNumber}`}</span>
+                            <span className={`mt-0.5 block text-[9px] font-mono ${isWatched ? 'text-emerald-300' : isAvailable ? 'text-gray-500' : 'text-red-300'}`}>
+                              S{railSeasonNumber} E{ep.episodeNumber} · {isWatched ? 'Watched' : isAvailable ? 'Ready' : 'Unavailable'}
+                            </span>
+                          </span>
+                          <span className={`shrink-0 text-xs ${isActive ? 'text-magenta' : isWatched ? 'text-emerald-300' : 'text-gray-600 group-hover:text-gray-300'}`}>
+                            {isWatched ? '✓' : '▶'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <div className="mt-4 min-h-0 overflow-y-auto lg:flex-1">
+                  <div className="flex items-center gap-3">
+                    <img src={item.poster} alt="" className="h-16 w-11 rounded-lg object-cover" referrerPolicy="no-referrer" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-white">{item.title}</p>
+                      <p className="mt-1 text-[10px] font-mono text-gray-400">{item.year} · {item.rating ? `★ ${item.rating}` : item.kind}</p>
+                    </div>
+                  </div>
+                  <p className="mt-4 text-xs leading-relaxed text-gray-400">{item.synopsis}</p>
+                </div>
+              )}
+            </aside>
+          )}
+
+          <div className={`order-1 flex min-h-0 min-w-0 flex-1 flex-col ${showWorkspace ? 'min-h-[min(48vh,560px)] lg:order-2 lg:col-start-2 lg:min-h-0' : ''}`}>
+            {/* Video Container */}
+            <div className="relative min-h-0 flex-1 bg-black overflow-hidden group">
           {/* Playback Loading Banner Overlay */}
           {isLoading && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/90 space-y-3 p-4 text-center">
@@ -927,16 +1118,18 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 <div className="absolute bottom-6 right-6 z-30 flex items-center space-x-2 p-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 opacity-25 hover:opacity-100 transition-all duration-300 shadow-xl">
                   {onPrevEpisode && (
                     <button
+                      disabled={playbackBlocked}
                       onClick={onPrevEpisode}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-200 hover:bg-white/10 hover:text-white transition"
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-200 hover:bg-white/10 hover:text-white transition disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       ⏮ Prev
                     </button>
                   )}
                   {onNextEpisode && (
                     <button
+                      disabled={playbackBlocked}
                       onClick={onNextEpisode}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-magenta/60 text-white hover:bg-magenta transition"
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-magenta/60 text-white hover:bg-magenta transition disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Next ▶|
                     </button>
@@ -1027,14 +1220,14 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               {isSeries && (
                 <>
                 <button
-                  disabled={!onPrevEpisode}
+                  disabled={!onPrevEpisode || playbackBlocked}
                   onClick={onPrevEpisode}
                   className="px-3 py-1.5 rounded-lg text-xs font-medium bg-panel border border-border text-gray-300 hover:text-white hover:border-magenta/40 disabled:opacity-40 disabled:hover:border-border transition"
                 >
                   ⏮ Prev
                 </button>
                 <button
-                  disabled={!onNextEpisode}
+                  disabled={!onNextEpisode || playbackBlocked}
                   onClick={onNextEpisode}
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-magenta/20 border border-magenta/40 text-magenta hover:bg-magenta hover:text-white disabled:opacity-40 transition"
                 >
@@ -1042,9 +1235,60 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 </button>
                 </>
               )}
-              </div>
             </div>
+          </div>
         )}
+          </div>
+
+          {showWorkspace && (
+            <aside
+              aria-label="Related titles"
+              className="order-3 flex min-h-0 flex-col border-t border-border bg-[#0b0714]/90 px-3 py-3 lg:col-start-3 lg:border-l lg:border-t-0 lg:px-4 lg:py-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-magenta">Keep watching</p>
+                  <h3 className="mt-1 font-display text-base font-bold text-white">Related</h3>
+                </div>
+                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-[10px] font-mono text-gray-500">
+                  {relatedSuggestions.length}
+                </span>
+              </div>
+              <div className="mt-3 grid max-h-64 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:flex lg:max-h-none lg:flex-1 lg:flex-col">
+                {relatedSuggestions.map(candidate => (
+                  <button
+                    key={candidate.id}
+                    type="button"
+                    onClick={() => onPlayRelated?.(candidate)}
+                    disabled={!onPlayRelated || playbackBlocked}
+                    className="group flex min-w-0 items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] p-2 text-left transition hover:border-magenta/50 hover:bg-white/[0.06] disabled:cursor-default"
+                    title={playbackBlocked ? playbackBlockMessage : `Play ${candidate.title}`}
+                  >
+                    <img
+                      src={candidate.poster}
+                      alt=""
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="h-14 w-10 shrink-0 rounded-lg object-cover transition group-hover:scale-[1.03]"
+                      onError={event => { event.currentTarget.style.visibility = 'hidden'; }}
+                    />
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-bold text-gray-200 group-hover:text-white">{candidate.title}</span>
+                      <span className="mt-1 block truncate text-[10px] font-mono text-gray-500">
+                        {candidate.kind} · {candidate.year}{candidate.rating ? ` · ★ ${candidate.rating}` : ''}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+                {relatedSuggestions.length === 0 && (
+                  <p className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 text-xs leading-relaxed text-gray-500">
+                    More titles will appear here as the catalog finds a closer match.
+                  </p>
+                )}
+              </div>
+            </aside>
+          )}
+        </div>
       </div>
     </div>
   );

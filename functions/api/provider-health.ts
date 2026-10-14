@@ -1,7 +1,10 @@
 import { readEdgeJson, writeEdgeJson } from '../_shared/edgeCache';
 import { isProviderEnabled, readProviderPolicy, type ProviderRuntimeEnv, type ProviderPolicy } from '../_shared/providerPolicy';
 import { readProviderTelemetry } from '../_shared/providerTelemetry';
-import { VIDNEST_PROVIDER_ROUTES } from '../_shared/vidnestProviderRoutes';
+import {
+  VIDNEST_PROVIDER_FAILURE_DOMAIN,
+  VIDNEST_PROVIDER_ROUTES,
+} from '../_shared/vidnestProviderRoutes';
 
 type ProviderHealthContext = {
   request: Request;
@@ -11,9 +14,10 @@ type ProviderHealthContext = {
 type Canary = {
   key: string;
   title: string;
+  kind: 'movie' | 'tv';
   tmdbId: string;
-  season: number;
-  episode: number;
+  season?: number;
+  episode?: number;
 };
 
 const REQUEST_TIMEOUT_MS = 7000;
@@ -22,9 +26,11 @@ const PROBE_MAX_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 150;
 const ROTATION_MS = 15 * 60 * 1000;
 const HEALTH_CACHE_TTL_MS = 15_000;
+const HEALTH_INCIDENT_GATE_TTL_MS = 30_000;
+const MIN_SHARED_RATE_LIMITS = 2;
 const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const VIDNEST_ALPHABET = 'RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/=';
-const MOVIEBOX_MEDIA_HOST = 'bcdn.hakunaymatata.com';
+const MOVIEBOX_MEDIA_HOSTS = new Set(['bcdn.hakunaymatata.com', 'macdn.aoneroom.com']);
 const PROVIDER_PROXY_HOST = 'megacloud.animanga.fun';
 const HLS_MEDIA_HOSTS = {
   videasy: 'tiktoks.animanga.fun',
@@ -37,24 +43,36 @@ const LOW_QUALITY_MARKERS = /\b(?:cam|hdcam|camrip|telesync|telecine|hdts|tsrip|
 // Keep this list small and rotate it. The monitor should detect a provider
 // outage without turning a 15-minute health check into a catalog-wide scrape.
 // These are intentionally the titles that exposed the current production
-// failures, so a green result is meaningful for the reported TV path.
+// failures, so a green result is meaningful for the reported canary path.
 const CANARIES: Canary[] = [
-  { key: 'teen-titans-s1e1', title: 'Teen Titans', tmdbId: '604', season: 1, episode: 1 },
-  { key: 'avatar-s1e2', title: 'Avatar: The Last Airbender', tmdbId: '246', season: 1, episode: 2 },
-  { key: 'emperors-new-school-s1e1', title: "The Emperor's New School", tmdbId: '4623', season: 1, episode: 1 },
-  { key: 'ed-edd-n-eddy-s1e1', title: 'Ed, Edd n Eddy', tmdbId: '606', season: 1, episode: 1 },
-  { key: 'kick-buttowski-s1e1', title: 'Kick Buttowski', tmdbId: '17572', season: 1, episode: 1 },
+  { key: 'dune-part-two-movie', title: 'Dune: Part Two', kind: 'movie', tmdbId: '693134' },
+  { key: 'snowfall-s1e1', title: 'Snowfall', kind: 'tv', tmdbId: '71694', season: 1, episode: 1 },
+  { key: 'breaking-bad-s1e1', title: 'Breaking Bad', kind: 'tv', tmdbId: '1396', season: 1, episode: 1 },
+  { key: 'the-boys-s1e1', title: 'The Boys', kind: 'tv', tmdbId: '76479', season: 1, episode: 1 },
+  { key: 'stranger-things-s1e1', title: 'Stranger Things', kind: 'tv', tmdbId: '66732', season: 1, episode: 1 },
+  { key: 'deadpool-and-wolverine-2024', title: 'Deadpool & Wolverine', kind: 'movie', tmdbId: '533535' },
 ];
 
 const PROVIDERS = [
-  { id: 'lamda', route: VIDNEST_PROVIDER_ROUTES.lamda.tv },
-  { id: 'prime', route: VIDNEST_PROVIDER_ROUTES.prime.tv },
-  { id: 'moviebox', route: VIDNEST_PROVIDER_ROUTES.moviebox.tv },
-  { id: 'videasy', route: VIDNEST_PROVIDER_ROUTES.videasy.tv },
-  { id: 'zeta', route: VIDNEST_PROVIDER_ROUTES.zeta.tv },
-  { id: 'catflix', route: VIDNEST_PROVIDER_ROUTES.catflix.tv },
+  { id: 'lamda', route: VIDNEST_PROVIDER_ROUTES.lamda, failureDomain: VIDNEST_PROVIDER_FAILURE_DOMAIN },
+  { id: 'prime', route: VIDNEST_PROVIDER_ROUTES.prime, failureDomain: VIDNEST_PROVIDER_FAILURE_DOMAIN },
+  { id: 'moviebox', route: VIDNEST_PROVIDER_ROUTES.moviebox, failureDomain: VIDNEST_PROVIDER_FAILURE_DOMAIN },
+  { id: 'videasy', route: VIDNEST_PROVIDER_ROUTES.videasy, failureDomain: VIDNEST_PROVIDER_FAILURE_DOMAIN },
+  { id: 'zeta', route: VIDNEST_PROVIDER_ROUTES.zeta, failureDomain: VIDNEST_PROVIDER_FAILURE_DOMAIN },
+  { id: 'catflix', route: VIDNEST_PROVIDER_ROUTES.catflix, failureDomain: VIDNEST_PROVIDER_FAILURE_DOMAIN },
 ] as const;
 const APPROVED_FALLBACK_PROVIDER_IDS = new Set(['moviebox', 'videasy', 'zeta', 'catflix']);
+// Probe approved fallback routes first. If two routes report the same 403/429
+// pattern, the remaining routes are not independent evidence: they share the
+// VidNest resolver/egress edge and probing them would amplify the incident.
+const HEALTH_PROBE_ORDER = [
+  PROVIDERS[4],
+  PROVIDERS[5],
+  PROVIDERS[0],
+  PROVIDERS[2],
+  PROVIDERS[3],
+  PROVIDERS[1],
+] as const;
 
 function json(body: Record<string, unknown>, status: number, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -99,9 +117,13 @@ function providerStreams(provider: typeof PROVIDERS[number], payload: any): any[
 }
 
 function hlsSources(payload: any): string[] {
+  const streamUrls = Array.isArray(payload?.streams)
+    ? payload.streams.map((s: any) => s?.url || s?.file).filter((u: any) => typeof u === 'string')
+    : [];
   return [
     payload?.url,
     ...(Array.isArray(payload?.all_urls) ? payload.all_urls : []),
+    ...streamUrls,
   ].filter((source, index, values): source is string =>
     typeof source === 'string' && values.indexOf(source) === index,
   );
@@ -150,7 +172,7 @@ function hasApprovedRoute(provider: typeof PROVIDERS[number], payload: any): boo
     const language = String(stream.language || '').trim().toLowerCase();
     const type = String(stream.type || '').trim().toLowerCase();
     if (provider.id === 'moviebox') {
-      return language === 'english' && type === 'mp4' && sourceUrl.hostname === MOVIEBOX_MEDIA_HOST;
+      return language === 'english' && type === 'mp4' && MOVIEBOX_MEDIA_HOSTS.has(sourceUrl.hostname);
     }
     return language === 'english'
       || (provider.id === 'prime' && language === 'main' && type === 'mp4');
@@ -203,7 +225,7 @@ async function isApprovedMediaReachable(
   if (sources.length === 0) return false;
   for (const source of sources) {
     let relaySource = source;
-    if (provider.id !== 'moviebox' && provider.id !== 'videasy') {
+    if (provider.id === 'zeta') {
       try {
         const sourceUrl = new URL(source);
         const proxyParams = new URLSearchParams({
@@ -263,11 +285,138 @@ function responseStatus(payload: Record<string, any>): number {
   return payload.alertLevel === 'observe' || payload.status === 'healthy' ? 200 : 503;
 }
 
-async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin: string, policy: ProviderPolicy) {
+function retryAfterSeconds(payload: Record<string, any>): number | null {
+  const value = Number(payload?.incident?.retryAfterSeconds);
+  return Number.isFinite(value) && value > 0 ? Math.ceil(value) : null;
+}
+
+function responseHeaders(
+  healthHeaders: Record<string, string>,
+  payload: Record<string, any>,
+): Record<string, string> {
+  const retryAfter = retryAfterSeconds(payload);
+  return {
+    ...healthHeaders,
+    ...(retryAfter === null ? {} : { 'retry-after': String(retryAfter) }),
+  };
+}
+
+function policyHealth(canary: Canary, policy: ProviderPolicy): Record<string, any> {
+  const retryAfter = policy.expiresAt
+    ? Math.max(1, Math.ceil((policy.expiresAt - Date.now()) / 1000))
+    : 30;
+  const providers = PROVIDERS.map(provider => ({
+    id: provider.id,
+    route: provider.route[canary.kind],
+    failureDomain: provider.failureDomain,
+    ok: false,
+    status: 503,
+    elapsedMs: 0,
+    detail: policy.reason || 'playback paused by runtime policy',
+    rateLimited: false,
+    circuitOpen: false,
+    disabled: true,
+  }));
+  return {
+    service: 'viewmaxxing',
+    status: 'down',
+    alertLevel: 'page',
+    checkedAt: new Date().toISOString(),
+    canary: {
+      key: canary.key,
+      title: canary.title,
+      kind: canary.kind,
+      season: canary.season,
+      episode: canary.episode,
+    },
+    playbackProof: {
+      status: 'unverified',
+      scope: 'route-health',
+    },
+    legacyStatus: 'down',
+    approvedFallback: null,
+    routeCoverage: {
+      approved: 0,
+      total: providers.length,
+      providers: [],
+      failureDomains: {
+        approved: [],
+        total: [VIDNEST_PROVIDER_FAILURE_DOMAIN],
+      },
+    },
+    policy: {
+      version: policy.version,
+      disabledProviders: policy.disabledProviders,
+      playbackMode: policy.playbackMode,
+      reason: policy.reason,
+      updatedAt: policy.updatedAt,
+      expiresAt: policy.expiresAt,
+    },
+    userTelemetry: {
+      status: 'quiet',
+      observedAttempts: 0,
+      observedFailures: 0,
+      failureRate: null,
+    },
+    incident: {
+      scope: 'provider-network',
+      reason: 'runtime-policy',
+      retryAfterSeconds: retryAfter,
+      fingerprint: `provider-network:runtime-policy:${VIDNEST_PROVIDER_FAILURE_DOMAIN}`,
+      failureDomain: VIDNEST_PROVIDER_FAILURE_DOMAIN,
+      observedProviderCount: 0,
+    },
+    providers,
+    nextRotationInMs: ROTATION_MS - (Date.now() % ROTATION_MS),
+  };
+}
+
+type ProbeResult = {
+  id: string;
+  route: string;
+  failureDomain: string;
+  ok: boolean;
+  status: number;
+  elapsedMs: number;
+  detail: string;
+  rateLimited: boolean;
+  circuitOpen: boolean;
+  disabled: boolean;
+  probeSuppressed?: boolean;
+};
+
+function getIncidentFingerprint(
+  scope: 'none' | 'provider-network' | 'canary',
+  reason: string | null,
+  providers: ProbeResult[],
+  canary: Canary,
+): string | null {
+  if (scope === 'none' || !reason) return null;
+  const failureDomains = [...new Set(
+    providers
+      .filter(provider => !provider.disabled && (!provider.ok || provider.rateLimited || provider.circuitOpen))
+      .map(provider => provider.failureDomain)
+      .filter(Boolean),
+  )].sort();
+  const domainKey = failureDomains.length > 0 ? failureDomains.join('+') : 'unknown';
+  // A provider-network issue is deliberately independent of the rotating
+  // title canary. A canary miss remains title-scoped so it does not flap the
+  // whole-site incident key.
+  const canaryKey = scope === 'canary' ? `:${canary.key}` : '';
+  return `${scope}:${reason}:${domainKey}${canaryKey}`;
+}
+
+async function probe(
+  provider: typeof PROVIDERS[number],
+  canary: Canary,
+  origin: string,
+  policy: ProviderPolicy,
+): Promise<ProbeResult> {
   if (!isProviderEnabled(policy, provider.id)) {
     return {
       id: provider.id,
-      route: provider.route,
+      route: provider.route[canary.kind],
+      failureDomain: provider.failureDomain,
       ok: false,
       status: 503,
       elapsedMs: 0,
@@ -278,7 +427,9 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin:
     };
   }
 
-  const path = `tv/${canary.tmdbId}/${canary.season}/${canary.episode}`;
+  const path = canary.kind === 'movie'
+    ? `movie/${canary.tmdbId}`
+    : `tv/${canary.tmdbId}/${canary.season}/${canary.episode}`;
   const startedAt = Date.now();
   let attempts = 0;
   let lastStatus = 0;
@@ -331,7 +482,8 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin:
       if (ok) {
         return {
           id: provider.id,
-          route: provider.route,
+          route: provider.route[canary.kind],
+          failureDomain: provider.failureDomain,
           ok: true,
           status: response.status,
           elapsedMs: Date.now() - startedAt,
@@ -366,7 +518,8 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin:
 
   return {
     id: provider.id,
-    route: provider.route,
+    route: provider.route[canary.kind],
+    failureDomain: provider.failureDomain,
     ok: false,
     status: lastStatus,
     elapsedMs: Date.now() - startedAt,
@@ -377,6 +530,65 @@ async function probe(provider: typeof PROVIDERS[number], canary: Canary, origin:
   };
 }
 
+function suppressedProbe(provider: typeof PROVIDERS[number], canary: Canary): ProbeResult {
+  return {
+    id: provider.id,
+    route: provider.route[canary.kind],
+    failureDomain: provider.failureDomain,
+    ok: false,
+    status: 0,
+    elapsedMs: 0,
+    detail: 'Probe suppressed after two shared-upstream rate-limit responses.',
+    rateLimited: false,
+    circuitOpen: false,
+    disabled: false,
+    probeSuppressed: true,
+  };
+}
+
+async function probeProviders(
+  canary: Canary,
+  origin: string,
+  policy: ProviderPolicy,
+): Promise<ProbeResult[]> {
+  const results: ProbeResult[] = [];
+  let rateLimitedCount = 0;
+
+  // Two simultaneous checks are enough to confirm a shared upstream pattern
+  // without serializing every healthy pulse. Do not fan out the remaining
+  // routes once even one rate-limit response has been observed.
+  const firstResults = await Promise.all(
+    HEALTH_PROBE_ORDER.slice(0, MIN_SHARED_RATE_LIMITS)
+      .map(provider => probe(provider, canary, origin, policy)),
+  );
+  results.push(...firstResults);
+  rateLimitedCount = firstResults.filter(result => result.rateLimited).length;
+
+  if (rateLimitedCount > 0) {
+    for (const provider of HEALTH_PROBE_ORDER.slice(MIN_SHARED_RATE_LIMITS)) {
+      const result = await probe(provider, canary, origin, policy);
+      results.push(result);
+      if (result.rateLimited) rateLimitedCount += 1;
+      if (rateLimitedCount >= MIN_SHARED_RATE_LIMITS) break;
+    }
+  } else {
+    results.push(...await Promise.all(
+      HEALTH_PROBE_ORDER.slice(MIN_SHARED_RATE_LIMITS)
+        .map(provider => probe(provider, canary, origin, policy)),
+    ));
+  }
+
+  if (rateLimitedCount >= MIN_SHARED_RATE_LIMITS) {
+    const probedIds = new Set(results.map(result => result.id));
+    results.push(...HEALTH_PROBE_ORDER
+      .filter(provider => !probedIds.has(provider.id))
+      .map(provider => suppressedProbe(provider, canary)));
+  }
+
+  const resultById = new Map(results.map(result => [result.id, result]));
+  return PROVIDERS.map(provider => resultById.get(provider.id) || suppressedProbe(provider, canary));
+}
+
 export const onRequest = async ({ request, env }: ProviderHealthContext): Promise<Response> => {
   const url = new URL(request.url);
   const isManualRefresh = url.searchParams.has('refresh');
@@ -385,21 +597,45 @@ export const onRequest = async ({ request, env }: ProviderHealthContext): Promis
   const canary = CANARIES.find(candidate => candidate.key === requestedKey) || CANARIES[rotationIndex];
   const cacheKey = `canary:${canary.key}`;
   const policy = await readProviderPolicy(env);
+  // Check the shared page-level incident before a per-canary hit. A healthy
+  // canary cached just before a fleet-wide failure must not reopen the UI
+  // while the global gate is still active.
+  const incidentGate = await readEdgeJson<Record<string, any>>('provider-health-gate', 'provider-network');
   const cached = await readEdgeJson<Record<string, any>>('provider-health', cacheKey);
   // A manual refresh bypasses browser/CDN response caching. The internal edge
   // probe cache still applies, so one viewer action cannot amplify upstream.
   const healthHeaders = {
     'cache-control': isManualRefresh ? 'no-store' : 'public, max-age=15, stale-while-revalidate=45',
   };
+  if (policy.playbackMode === 'browse-only') {
+    const pausedHealth = policyHealth(canary, policy);
+    return json(pausedHealth, responseStatus(pausedHealth), {
+      ...responseHeaders(healthHeaders, pausedHealth),
+      'x-viewmaxxing-health-cache': 'runtime-policy',
+    });
+  }
+
+  // A page-level provider incident is shared briefly across canary keys and
+  // edge isolates. This is deliberately best-effort: it reduces a thundering
+  // herd without making the health endpoint dependent on a distributed lock.
+  if (incidentGate
+    && responseStatus(incidentGate) === 503
+    && incidentGate.status === 'down'
+    && incidentGate.routeCoverage?.approved === 0) {
+    return json(incidentGate, responseStatus(incidentGate), {
+      ...responseHeaders(healthHeaders, incidentGate),
+      'x-viewmaxxing-health-cache': 'incident-gate',
+    });
+  }
   if (cached) {
     return json(cached, responseStatus(cached), {
-      ...healthHeaders,
+      ...responseHeaders(healthHeaders, cached),
       'x-viewmaxxing-health-cache': 'hit',
     });
   }
 
   const [providers, userTelemetry] = await Promise.all([
-    Promise.all(PROVIDERS.map(provider => probe(provider, canary, url.origin, policy))),
+    probeProviders(canary, url.origin, policy),
     readProviderTelemetry(env),
   ]);
   const legacyProviders = providers.filter(provider => provider.id === 'lamda' || provider.id === 'prime');
@@ -421,7 +657,10 @@ export const onRequest = async ({ request, env }: ProviderHealthContext): Promis
   // title-specific miss into a provider incident.
   const approvedFallbackProviders = providers.filter(provider => APPROVED_FALLBACK_PROVIDER_IDS.has(provider.id));
   const rateLimitedProviders = approvedFallbackProviders.filter(provider => provider.rateLimited).length;
-  const directProviderIncident = rateLimitedProviders >= 2 || approvedFallbackProviders.some(provider => provider.circuitOpen);
+  const sharedUpstreamRateLimit = providers.filter(provider => provider.rateLimited).length >= MIN_SHARED_RATE_LIMITS;
+  const directProviderIncident = sharedUpstreamRateLimit
+    || rateLimitedProviders >= 2
+    || approvedFallbackProviders.some(provider => provider.circuitOpen);
   const providerNetworkFailureCount = approvedFallbackProviders.filter(provider => !provider.disabled
     && !provider.ok
     && (provider.status === 0 || provider.status >= 500 || provider.rateLimited || provider.circuitOpen)).length;
@@ -438,10 +677,23 @@ export const onRequest = async ({ request, env }: ProviderHealthContext): Promis
       : allPlaybackProvidersDisabled
         ? 'runtime-policy'
         : healthy ? null : 'no-approved-route';
-  const alertLevel = healthy
-    ? 'none'
-    : providerNetworkIncident || allPlaybackProvidersDisabled ? 'page' : 'observe';
   const approvedProviders = providers.filter(provider => provider.ok).map(provider => provider.id);
+  const partialRouteCoverage = healthy && approvedProviders.length < providers.length;
+  const alertLevel = healthy
+    ? partialRouteCoverage ? 'observe' : 'none'
+    : providerNetworkIncident || allPlaybackProvidersDisabled ? 'page' : 'observe';
+  const incidentScope: 'none' | 'provider-network' | 'canary' = providerNetworkIncident
+    ? 'provider-network'
+    : healthy ? 'none' : 'canary';
+  const incidentProviders = providers.filter(provider =>
+    !provider.disabled && (!provider.ok || provider.rateLimited || provider.circuitOpen),
+  );
+  const incidentFailureDomains = [...new Set(incidentProviders.map(provider => provider.failureDomain))].sort();
+  const incidentFingerprint = getIncidentFingerprint(incidentScope, incidentReason, providers, canary);
+  const approvedFailureDomains = [...new Set(
+    providers.filter(provider => provider.ok).map(provider => provider.failureDomain),
+  )].sort();
+  const totalFailureDomains = [...new Set(providers.map(provider => provider.failureDomain))].sort();
 
   const health = {
     service: 'viewmaxxing',
@@ -451,8 +703,13 @@ export const onRequest = async ({ request, env }: ProviderHealthContext): Promis
     canary: {
       key: canary.key,
       title: canary.title,
+      kind: canary.kind,
       season: canary.season,
       episode: canary.episode,
+    },
+    playbackProof: {
+      status: 'unverified',
+      scope: 'route-health',
     },
     legacyStatus,
     approvedFallback: fallback?.id || null,
@@ -460,22 +717,41 @@ export const onRequest = async ({ request, env }: ProviderHealthContext): Promis
       approved: approvedProviders.length,
       total: providers.length,
       providers: approvedProviders,
+      failureDomains: {
+        approved: approvedFailureDomains,
+        total: totalFailureDomains,
+      },
     },
     policy: {
       version: policy.version,
       disabledProviders: policy.disabledProviders,
+      playbackMode: policy.playbackMode,
+      reason: policy.reason,
       updatedAt: policy.updatedAt,
+      expiresAt: policy.expiresAt,
     },
     userTelemetry,
     incident: {
-      scope: providerNetworkIncident ? 'provider-network' : healthy ? 'none' : 'canary',
+      scope: incidentScope,
       reason: incidentReason,
       retryAfterSeconds: directProviderIncident ? 20 : null,
+      fingerprint: incidentFingerprint,
+      failureDomain: incidentFailureDomains.length === 1 ? incidentFailureDomains[0] : null,
+      observedProviderCount: incidentProviders.length,
+    },
+    probe: {
+      strategy: 'shared-upstream-bounded',
+      attempted: providers.filter(provider => !provider.probeSuppressed).length,
+      suppressed: providers.filter(provider => provider.probeSuppressed).length,
+      sharedRateLimitObserved: sharedUpstreamRateLimit,
     },
     providers,
     nextRotationInMs: ROTATION_MS - (Date.now() % ROTATION_MS),
   };
 
   await writeEdgeJson('provider-health', cacheKey, health, HEALTH_CACHE_TTL_MS);
-  return json(health, responseStatus(health), healthHeaders);
+  if (health.status === 'down' && health.routeCoverage.approved === 0) {
+    await writeEdgeJson('provider-health-gate', 'provider-network', health, HEALTH_INCIDENT_GATE_TTL_MS);
+  }
+  return json(health, responseStatus(health), responseHeaders(healthHeaders, health));
 };
