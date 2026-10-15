@@ -984,14 +984,19 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               {hasTimeout && (
                 <div className="mt-2 flex flex-col items-center space-y-2 animate-fade-in">
                   <p className="text-xs text-yellow-400">Stream taking longer than usual?</p>
-                  {availableServers.length > 1 && visibleServers.some(server => server.id !== activeServer.id) && (
-                    <button
-                      onClick={handleNextServer}
-                      className="px-4 py-2 rounded-xl text-xs font-bold bg-magenta text-white shadow-lg shadow-magenta/40 hover:brightness-110 transition"
-                    >
-                      Switch to Next Server ▶
-                    </button>
-                  )}
+                  {availableServers.length > 1 && visibleServers.some(server => server.id !== activeServer.id) && (() => {
+                    const nextServer = availableServers.find(server =>
+                      server.id !== activeServer.id && !failedServerIds.includes(server.id)
+                    );
+                    return (
+                      <button
+                        onClick={handleNextServer}
+                        className="px-4 py-2 rounded-xl text-xs font-bold bg-magenta text-white shadow-lg shadow-magenta/40 hover:brightness-110 transition"
+                      >
+                        Switch to {nextServer?.name || 'Next Server'} ▶
+                      </button>
+                    );
+                  })()}
                   {(availableServers.length === 1 || !visibleServers.some(server => server.id !== activeServer.id)) && (
                     <button
                       onClick={handleReconnect}
@@ -1034,15 +1039,20 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 </p>
                 {directPlaybackError && (
                   <div className="flex flex-wrap items-center justify-center gap-2">
-                    {availableServers.length > 1 && visibleServers.some(server => server.id !== activeServer.id) && (
-                      <button
-                        type="button"
-                        onClick={handleNextServer}
-                        className="rounded-xl bg-magenta px-4 py-2 text-xs font-bold text-white transition hover:brightness-110"
-                      >
-                        Try next verified audio route
-                      </button>
-                    )}
+                    {availableServers.length > 1 && visibleServers.some(server => server.id !== activeServer.id) && (() => {
+                      const nextServer = availableServers.find(server =>
+                        server.id !== activeServer.id && !failedServerIds.includes(server.id)
+                      );
+                      return (
+                        <button
+                          type="button"
+                          onClick={handleNextServer}
+                          className="rounded-xl bg-magenta px-4 py-2 text-xs font-bold text-white transition hover:brightness-110"
+                        >
+                          Switch to {nextServer?.name || 'next route'} ▶
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={handleReconnect}
@@ -1149,26 +1159,32 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             {/* Server Mirror Tabs */}
             <div className="flex items-center space-x-2 overflow-x-auto max-w-full pb-1 sm:pb-0">
               <span className="text-xs text-gray-400 font-medium shrink-0">Server:</span>
-              {visibleServers.map(server => (
-                <button
-                  key={server.id}
-                  aria-pressed={activeServer.id === server.id}
-                  onClick={() => {
-                    if (activeServer.id !== server.id) {
-                      setActiveServer(server);
-                      setIsLoading(true);
-                      setHasTimeout(false);
-                    }
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition shrink-0 ${
-                    activeServer.id === server.id
-                      ? 'bg-magenta text-white shadow-md shadow-magenta/30'
-                      : 'bg-panel border border-border text-gray-300 hover:text-white hover:border-magenta/40'
-                  }`}
-                >
-                  {server.name}
-                </button>
-              ))}
+              {visibleServers.map(server => {
+                const isBlueVod = server.id.includes('bluevod') || server.id === 'vidnest-movie-lamda';
+                return (
+                  <button
+                    key={server.id}
+                    aria-pressed={activeServer.id === server.id}
+                    title={isBlueVod ? 'Blue VOD APK equivalent — clean 1080p Web-DL stream' : server.name}
+                    onClick={() => {
+                      if (activeServer.id !== server.id) {
+                        setActiveServer(server);
+                        setIsLoading(true);
+                        setHasTimeout(false);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition shrink-0 ${
+                      activeServer.id === server.id
+                        ? 'bg-magenta text-white shadow-md shadow-magenta/30'
+                        : isBlueVod
+                        ? 'bg-panel border border-cyan/40 text-cyan-200 hover:text-white hover:border-cyan shadow-sm shadow-cyan/10'
+                        : 'bg-panel border border-border text-gray-300 hover:text-white hover:border-magenta/40'
+                    }`}
+                  >
+                    {server.name}
+                  </button>
+                );
+              })}
               {visibleServers.length === 0 && (
                 <span className="text-xs text-yellow-300">No route left this session</span>
               )}

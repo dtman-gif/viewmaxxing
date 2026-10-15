@@ -110,10 +110,10 @@ function getTmdbEmbedUrl(item: MediaItem, season = 1, episode = 1): string {
 
 function getMovieEnglishServer(item: MediaItem): StreamServer {
   const provider = (item.tmdbId && MOVIE_PROVIDER_SOURCE_OVERRIDES[item.tmdbId]) || 'lamda';
-  const label = provider.charAt(0).toUpperCase() + provider.slice(1);
+  const label = provider === 'lamda' ? 'Blue VOD · Clean 1080p' : `VidNest · ${provider.charAt(0).toUpperCase() + provider.slice(1)} · English Original`;
   return {
-    id: `vidnest-movie-${provider}`,
-    name: `VidNest · ${label} · English Original`,
+    id: provider === 'lamda' ? 'vidnest-bluevod' : `vidnest-movie-${provider}`,
+    name: label,
     audio: 'original',
     getEmbedUrl: media => getTmdbMovieEmbedUrl(media, provider),
   };
@@ -133,6 +133,19 @@ export const STREAM_SERVERS: StreamServer[] = [
     audio: 'dub',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       return getTmdbEmbedUrl(item, season, episode);
+    },
+  },
+  {
+    id: 'vidnest-bluevod',
+    name: 'Blue VOD · Clean 1080p',
+    audio: 'original',
+    getEmbedUrl: (item, season = 1, episode = 1) => {
+      const tmdb = item.tmdbId || '';
+      if (!tmdb) return '';
+      const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
+      return isMovie
+        ? `https://vidnest.fun/movie/${tmdb}?server=lamda`
+        : `https://vidnest.fun/tv/${tmdb}/${season}/${episode}?server=lamda`;
     },
   },
   {
@@ -204,9 +217,10 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
     const normalized = normalizeSearchText(genre);
     return normalized === 'marvel' || normalized === 'mcu';
   });
-  if (isMarvelMovie) return [getMovieEnglishServer(item)];
-  if (item.kind === 'Movie' && item.tmdbId && MOVIE_PROVIDER_SOURCE_OVERRIDES[item.tmdbId]) {
-    return [getMovieEnglishServer(item)];
+  if (isMarvelMovie || (item.kind === 'Movie' && item.tmdbId && MOVIE_PROVIDER_SOURCE_OVERRIDES[item.tmdbId])) {
+    const movieServer = getMovieEnglishServer(item);
+    const fallbackServer = movieServer.id === 'vidnest-bluevod' ? byId('vidnest-standard') : byId('vidnest-bluevod');
+    return [movieServer, fallbackServer].filter(Boolean) as StreamServer[];
   }
   const hasEnglishAudio = item.genres.some(genre => normalizeSearchText(genre) === 'english dub');
   const isAnimeSeries = item.kind === 'Anime' && !!item.seasons?.length && !!item.anilistSeasonIds;
@@ -250,7 +264,9 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
   }
 
   const preferredServer = byId(hasEnglishAudio ? 'vidnest-english' : 'vidnest-standard');
-  return preferredServer ? [preferredServer] : [];
+  const blueVodServer = item.tmdbId ? byId('vidnest-bluevod') : undefined;
+  const servers = [preferredServer, blueVodServer].filter(Boolean) as StreamServer[];
+  return servers.length > 0 ? servers : [];
 }
 
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {
