@@ -90,7 +90,7 @@ const MOVIE_PROVIDER_SOURCE_OVERRIDES: Record<string, MovieProviderSource> = {
   '969681': 'moviebox', // Spider-Man: Brand New Day — explicit CAM route only
   '299534': 'zeta', // Avengers: Endgame — verified full-length English HLS route
   '1339713': 'catflix', // Obsession — Catflix is the verified full-length HLS route; keep short MovieBox and flaky Zeta behind fallback
-  '1514026': 'catflix', // Buddy (2026) — verified full-length 720p/1080p AVC/AAC HLS route
+  '1514026': 'lamda', // Buddy (2026) — verified 1080p clean Web-DL stream (Blue VOD / MovieBox backend; pristine quality without CAM artifacts)
   '1148365': 'catflix', // Matchbox the Movie (2026) — verified full-length 720p/1080p AVC/AAC HLS route
 };
 
