@@ -519,6 +519,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const openingBumperSkipSeconds = getOpeningBumperSkipSeconds(playbackIdentity);
 
   useEffect(() => {
+    clearPlaybackQuarantine(playbackIdentity);
     setActiveServer(availableServers[0] ?? null);
     setIsLoading(true);
     setHasTimeout(false);
@@ -527,14 +528,19 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   }, [item.id, seasonNumber, episodeNumber]);
 
   useEffect(() => {
+    if (!isLoading) return;
     const timer = setTimeout(() => {
       if (isLoading) {
-        setHasTimeout(true);
+        // Automatically attempt the next available verified server instead of leaving the user stalled
+        const movedToNextServer = markActiveServerFailed(false);
+        if (!movedToNextServer) {
+          setHasTimeout(true);
+        }
       }
-    }, 15000);
+    }, 8500);
 
     return () => clearTimeout(timer);
-  }, [activeServer?.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading]);
+  }, [activeServer?.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading, failedServerIds]);
 
   useEffect(() => subscribePlaybackPreferences(setPlaybackPreferences), []);
 
@@ -609,10 +615,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
   const handleReconnect = () => {
     clearPlaybackQuarantine(playbackIdentity);
-    setFailedServerIds(previous => activeServer
-      ? previous.filter(id => id !== activeServer.id)
-      : previous
-    );
+    setFailedServerIds([]);
     setIsLoading(true);
     setHasTimeout(false);
     setReloadNonce(value => value + 1);

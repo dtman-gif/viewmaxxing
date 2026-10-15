@@ -1,4 +1,4 @@
-import { MediaItem, StreamServer, Season, Episode } from '../types/media';
+import { EpisodeAudio, MediaItem, StreamServer, Season, Episode } from '../types/media';
 
 const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
   's1e1': 'https://ia600407.us.archive.org/24/items/nicktoons-airings-2014-2018/Nicktoons%20Airing%20Supah%20Ninjas%20June%208%2C%202014%20at%20402am%20%28SD%20X2%20Version%29%20%28RECREATION%29.mp4',
@@ -77,7 +77,7 @@ export function getRelatedMediaPart(item: MediaItem): number {
   return Number(label) || TITLE_PART_NUMBERS[label] || 0;
 }
 
-type MovieProviderSource = 'lamda' | 'prime' | 'moviebox' | 'zeta';
+type MovieProviderSource = 'lamda' | 'prime' | 'moviebox' | 'videasy' | 'zeta' | 'catflix';
 
 // These are provider source selections, not language guesses. The entries
 // below are English-original Marvel movies after a real play test.
@@ -88,6 +88,10 @@ const MOVIE_PROVIDER_SOURCE_OVERRIDES: Record<string, MovieProviderSource> = {
   '1054867': 'prime', // One Battle After Another — English-original MAIN fallback when Lamda is transiently unavailable
   '912649': 'prime', // Venom: The Last Dance — verified English-original MAIN
   '969681': 'moviebox', // Spider-Man: Brand New Day — explicit CAM route only
+  '299534': 'zeta', // Avengers: Endgame — verified full-length English HLS route
+  '1339713': 'catflix', // Obsession — Catflix is the verified full-length HLS route; keep short MovieBox and flaky Zeta behind fallback
+  '1514026': 'catflix', // Buddy (2026) — verified full-length 720p/1080p AVC/AAC HLS route
+  '1148365': 'catflix', // Matchbox the Movie (2026) — verified full-length 720p/1080p AVC/AAC HLS route
 };
 
 function getTmdbMovieEmbedUrl(item: MediaItem, provider: MovieProviderSource): string {
@@ -193,7 +197,9 @@ function getAnimePaheEmbedUrl(
 
 export function getServersForItem(item: MediaItem, season = 1, episode = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
-  if (item.status === 'offline') return [];
+  // A pending catalog candidate may be browsed, but never gets a playback
+  // route until the admission baseline is updated after native proof.
+  if (item.status === 'offline' || item.catalogOrigin === 'pending') return [];
   const isMarvelMovie = item.kind === 'Movie' && item.genres.some(genre => {
     const normalized = normalizeSearchText(genre);
     return normalized === 'marvel' || normalized === 'mcu';
@@ -236,7 +242,11 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
     const dubServer = item.id === 'solo-leveling' && season === 1 && episode === 1
       ? undefined
       : byId('vidnest-dub');
-    return [dubServer, byId('vidnest-sub')].filter(Boolean) as StreamServer[];
+    const animeServers = [dubServer, byId('vidnest-sub')].filter(Boolean) as StreamServer[];
+    const verifiedAudio = episodeRecord?.verifiedAudio;
+    if (!verifiedAudio?.length) return animeServers;
+    const allowedAudio = new Set<EpisodeAudio>(verifiedAudio);
+    return animeServers.filter(server => !server.audio || allowedAudio.has(server.audio as EpisodeAudio));
   }
 
   const preferredServer = byId(hasEnglishAudio ? 'vidnest-english' : 'vidnest-standard');
@@ -404,7 +414,10 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
   'Blue Lock': [ { season: 1, epCount: 24 }, { season: 2, epCount: 14 } ],
   'Haikyu': [ { season: 1, epCount: 25 }, { season: 2, epCount: 25 }, { season: 3, epCount: 10 }, { season: 4, epCount: 25 } ],
   'Steins;Gate': [ { season: 1, epCount: 24 } ],
-  'Black Clover': [ { season: 1, epCount: 51 }, { season: 2, epCount: 51 }, { season: 3, epCount: 52 }, { season: 4, epCount: 16 } ],
+  // The 2026 continuation is represented as Season 5 in the existing
+  // catalog. Only released episodes are admitted; the airing admission audit
+  // prevents future weekly slots from being fabricated.
+  'Black Clover': [ { season: 1, epCount: 51 }, { season: 2, epCount: 51 }, { season: 3, epCount: 52 }, { season: 4, epCount: 16 }, { season: 5, epCount: 2 } ],
   'Bleach: Thousand-Year Blood War': [ { season: 1, epCount: 13 }, { season: 2, epCount: 13 }, { season: 3, epCount: 13 } ],
   'Kaiju No. 8': [ { season: 1, epCount: 12 } ],
   'Dandadan': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 } ],
@@ -496,6 +509,7 @@ export function generateSeasons(
   showTitle: string,
   seasonConfigs: { season: number; epCount: number }[],
   unavailableEpisodes: Record<number, number[]> = {},
+  verifiedAudioByEpisode: Record<number, Record<number, EpisodeAudio[]>> = {},
 ): Season[] {
   const normalizedTitle = normalizeSearchText(showTitle);
   const lookupKey = Object.keys(LATEST_SHOW_SEASONS)
@@ -512,6 +526,7 @@ export function generateSeasons(
         synopsis: `Season ${season}, Episode ${epNum} of ${showTitle}.`,
         runtimeSeconds: getGeneratedEpisodeRuntimeSeconds(showTitle),
         playbackAvailable: !(unavailableEpisodes[season] || []).includes(epNum),
+        verifiedAudio: verifiedAudioByEpisode[season]?.[epNum],
       };
     });
 
@@ -1333,9 +1348,12 @@ const CATALOG_DATA: MediaItem[] = [
     genres: ['Animation', 'Action', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
     relatedGroup: 'Black Clover Universe',
     relatedOrder: 1,
-    anilistSeasonIds: {'1':'97940'},
-    seasonsCount: 4,
-    episodesCount: 170,
+    // AniList treats the 2026 continuation as its own airing entry. Keep it
+    // attached to the existing visible franchise card so watch history and
+    // deep links remain stable.
+    anilistSeasonIds: {'1':'97940', '5':'195604'},
+    seasonsCount: 5,
+    episodesCount: 172,
     seasons: generateSeasons('Black Clover', []),
   },
   {
@@ -5564,12 +5582,44 @@ const COMEDY_MOVIE_ADDITIONS: MediaItem[] = [
 // English provider stream verified against the popup-free resolver.
 const RECENT_MOVIE_ADDITIONS: MediaItem[] = [
   {
+    id: 'buddy-2026',
+    tmdbId: '1514026',
+    imdbId: 'tt37281055',
+    title: 'Buddy (2026)',
+    kind: 'Movie',
+    year: 2026,
+    rating: 7.4,
+    poster: 'https://image.tmdb.org/t/p/w500/1BdZbNvl1SfrrX8J9X5tQzN6Ivu.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/kghxBvN7f3vUt377yjO4ygbefYN.jpg',
+    synopsis: 'A magical, singing orange unicorn holds his cast hostage in a surreal TV-show dimension, as he becomes more and more demented.',
+    genres: ['Horror', 'Comedy', 'Fantasy', 'Movie', 'English Dub'],
+    featured: true,
+  },
+  {
+    id: 'matchbox-the-movie-2026',
+    tmdbId: '1148365',
+    imdbId: 'tt14051034',
+    title: 'Matchbox the Movie (2026)',
+    kind: 'Movie',
+    year: 2026,
+    rating: 7.2,
+    poster: 'https://image.tmdb.org/t/p/w500/lFKA4GMz36dImEy3DQPdPF7G4V9.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/y6RIuwuxLG3Nsb37KUj5yatnTIp.jpg',
+    synopsis: 'When a group of former childhood friends reconnect, their reunion takes a wild turn as they stumble upon a dangerous international plot—and must save the world.',
+    genres: ['Action', 'Adventure', 'Comedy', 'Movie', 'English Dub'],
+    featured: true,
+  },
+  {
     id: 'obsession-2026',
     tmdbId: '1339713',
     imdbId: 'tt37287335',
     title: 'Obsession (2026)',
     kind: 'Movie',
     year: 2026,
+    // The film premiered at TIFF in 2025 but its catalog/general-release
+    // identity is 2026. Keep the user-facing year canonical while allowing
+    // the provider's explicit festival-year metadata during strict admission.
+    providerYearAliases: [2025],
     rating: 8.2,
     poster: 'https://image.tmdb.org/t/p/w500/bRwnj8WEKBCvmfeUNOukJPwB43K.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/r013C8Me2bZ0pUi0OWJRh0h7MzT.jpg',
@@ -6389,7 +6439,17 @@ function inferAniListSeasonIds(poster: string): Record<number, string> | undefin
   return match ? { 1: match[1] } : undefined;
 }
 
-export const CATALOG: MediaItem[] = [
+// These IDs have appeared in older links, history entries, or generated
+// batches. Keep them resolvable, but expose only one visible card for each
+// TMDB identity so a future catalog addition cannot create duplicate titles.
+const CATALOG_ALIAS_TARGETS: Record<string, string> = {
+  'star-wars-episode-v-empire-strikes-back': 'star-wars-empire-strikes-back',
+  'the-lord-of-the-rings-return-of-the-king': 'lord-of-the-rings-return-king',
+  'gladiator-2000-movie': 'gladiator',
+  'deadpool-and-wolverine': 'deadpool-and-wolverine-2024',
+};
+
+const CATALOG_SOURCE: MediaItem[] = [
   ...CATALOG_DATA,
   ...ANIME_MOVIE_ADDITIONS,
   ...ANIMATED_MOVIE_ADDITIONS,
@@ -6398,7 +6458,11 @@ export const CATALOG: MediaItem[] = [
   ...LEGACY_MOVIE_ADDITIONS,
   ...POPULAR_TV_ADDITIONS,
   ...POPULAR_ANIME_ADDITIONS,
-].map(item => {
+];
+
+export const CATALOG: MediaItem[] = CATALOG_SOURCE
+  .filter(item => !CATALOG_ALIAS_TARGETS[item.id])
+  .map(item => {
   const override = CATALOG_OVERRIDES[item.id] ?? {};
   const inferredAniListSeasonIds = item.kind === 'Anime' ? inferAniListSeasonIds(item.poster) : undefined;
   const normalizedItem = {
@@ -6626,6 +6690,10 @@ const SEARCH_ALIASES: Record<string, string[]> = {
   'bloodhounds': ['Bloodhound'],
   'if-wishes-could-kill': ['Girigo', 'Wish Your Death', 'Wish Your Death Korean Drama'],
   'demon-slayer-mugen-train-movie': ['Mugen Train', 'Demon Slayer Mugen Train'],
+  'star-wars-empire-strikes-back': ['Star Wars Episode V The Empire Strikes Back'],
+  'lord-of-the-rings-return-king': ['The Lord of the Rings Return of the King'],
+  gladiator: ['Gladiator 2000'],
+  'deadpool-and-wolverine-2024': ['Deadpool and Wolverine'],
 };
 
 export function searchCatalog(query: string, category: string = 'All'): MediaItem[] {
@@ -6656,7 +6724,7 @@ export function searchCatalog(query: string, category: string = 'All'): MediaIte
 }
 
 export function getMediaById(id: string): MediaItem | undefined {
-  return CATALOG.find(item => item.id === id);
+  return CATALOG.find(item => item.id === (CATALOG_ALIAS_TARGETS[id] || id));
 }
 
 /** Match a live TMDB browse result to the locally vetted catalog identity. */

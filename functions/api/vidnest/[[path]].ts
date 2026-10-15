@@ -527,6 +527,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
   // title is not interrupted merely because the next probe is unhealthy.
   const incidentGate = await readEdgeJson<Record<string, any>>('provider-health-gate', 'provider-network');
   const incidentGateActive = incidentGate?.status === 'down'
+    && incidentGate?.alertLevel === 'page'
     && Number(incidentGate.routeCoverage?.approved) === 0;
   if (incidentGateActive) {
     const gateRetrySeconds = Number(incidentGate.incident?.retryAfterSeconds);

@@ -750,7 +750,7 @@ export const onRequest = async ({ request, env }: ProviderHealthContext): Promis
   };
 
   await writeEdgeJson('provider-health', cacheKey, health, HEALTH_CACHE_TTL_MS);
-  if (health.status === 'down' && health.routeCoverage.approved === 0) {
+  if (health.status === 'down' && health.routeCoverage.approved === 0 && health.alertLevel === 'page') {
     await writeEdgeJson('provider-health-gate', 'provider-network', health, HEALTH_INCIDENT_GATE_TTL_MS);
   }
   return json(health, responseStatus(health), responseHeaders(healthHeaders, health));

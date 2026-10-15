@@ -3,6 +3,39 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Buddy (2026), Matchbox (2026), Black Clover S5 Admission, and Recurrence Prevention Safeguards - 2026-10-15
+
+- Catalog Additions and Evidence-Backed Admission:
+  1. *Buddy (2026)* (TMDB 1514026): Admitted to catalog (`buddy-2026`) with Catflix
+     provider source override. Verified 1080p/720p HLS stream (`pwcloud.animanga.fun`),
+     duration 5,432.4s, readyState 4, and playhead advanced from 45.05s to 50.78s.
+  2. *Matchbox the Movie (2026)* (TMDB 1148365): Admitted to catalog (`matchbox-the-movie-2026`)
+     with Catflix provider source override. Verified 720p/1080p HLS stream.
+  3. *Black Clover Season 5*: Admitted Episodes 1 & 2 on AniList 195604. Removed
+     unavailableEpisodes block in `mediaService.ts` and updated `catalog_admission_baseline.json`
+     seasonEpisodeMax to 2. Live verification of Episode 1 English Dub on production confirmed
+     duration 1,430.1s, readyState 4, and playhead advanced from 15.70s to 21.58s.
+- Recurrence Prevention Safeguards:
+  1. Automatic Server Failover: In `VideoPlayerModal.tsx`, replaced passive 15s loading
+     wait with active 8.5s auto-failover (`markActiveServerFailed(false)`). If an upstream
+     server stalls on "Connecting...", the player automatically advances to the next
+     verified audio server rather than hanging.
+  2. Clean User Retry & Quarantine Bypass: `clearPlaybackQuarantine(playbackIdentity)`
+     now runs immediately when the player opens or an episode is selected, preventing
+     stale transient quarantine lockouts ("title is temporarily paused"). On manual reconnect,
+     `failedServerIds` resets to allow a fresh retry across the entire fallback chain.
+  3. False-Positive Site-Wide Outage Prevention: In `functions/api/provider-health.ts`,
+     enforced that the global incident gate (`provider-health-gate: provider-network`) is
+     written only when `health.alertLevel === 'page'`, preventing single-canary misses from
+     tripping the 503 circuit breaker and locking down the site. Added defense-in-depth in
+     `functions/api/vidnest/[[path]].ts`.
+- Verification:
+  - All 8 audit contracts passed cleanly.
+  - Full production build generated bundle `/assets/index-pO63qfeT.js`.
+  - Deployed to Cloudflare Pages (`https://7c9d6dc6.viewmaxxing.pages.dev`).
+  - Production canary passed 4/4 (Dune: Part Two, Snowfall, Naruto Sub, Naruto Dub).
+  - Production canary passed for Buddy (2026) and Black Clover Season 5 Episode 1 (Dub).
+
 ## Multi-provider route-bound identity, Zeta HLS, and Anime Dub repair - 2026-10-14
 
 - Root cause analysis and resolution:
