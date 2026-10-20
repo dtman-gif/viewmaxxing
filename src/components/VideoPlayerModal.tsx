@@ -16,15 +16,22 @@ import { recordPlaybackEvidence } from '../services/playbackStatusService';
 import {
   PlayerLayout,
   PlaybackPreferences,
+  SubtitlePreferences,
   readPlayerLayout,
   readPlaybackPreferences,
+  readSubtitlePreferences,
   subscribePlaybackPreferences,
+  subscribeSubtitlePreferences,
   writePlayerLayout,
   writePlaybackPreferences,
+  writeSubtitlePreferences,
+  getSubtitleCssValues,
 } from '../services/playbackPreferences';
+import { SubtitleSettingsModal } from './SubtitleSettingsModal';
 
 interface DirectVideoPlayerProps {
   playback: DirectPlayback;
+  subtitlePreferences: SubtitlePreferences;
   onReady: () => void;
   onVisualReady?: () => void;
   onPlaybackEvidence?: (durationSeconds: number) => void;
@@ -58,6 +65,7 @@ type FrameAwareVideo = HTMLVideoElement & {
 };
 const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
   playback,
+  subtitlePreferences,
   onReady,
   onVisualReady,
   onPlaybackEvidence,
@@ -88,6 +96,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
   const [needsUserGesture, setNeedsUserGesture] = useState(false);
   const [isVisualReady, setIsVisualReady] = useState(false);
   const [isValidated, setIsValidated] = useState(false);
+  const cueCss = getSubtitleCssValues(subtitlePreferences);
 
   useEffect(() => {
     onReadyRef.current = onReady;
@@ -285,9 +294,9 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       checkPlaybackHealth();
     };
 
-    const disableCaptions = () => {
-      Array.from(video.textTracks).forEach(track => {
-        track.mode = 'disabled';
+    const applyCaptionPreferences = () => {
+      Array.from(video.textTracks).forEach((track, index) => {
+        track.mode = subtitlePreferences.enabled && index === 0 ? 'showing' : 'disabled';
       });
     };
     const handleVolumeChange = () => {
@@ -297,7 +306,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     const handleCanPlay = beginHealthCheck;
     const handlePlaying = beginHealthCheck;
     const handleLoadedMetadata = () => {
-      disableCaptions();
+      applyCaptionPreferences();
       applyVolume();
       beginHealthCheck();
     };
@@ -391,6 +400,24 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     };
   }, [playback.type, playback.url]);
 
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    const syncCaptions = () => {
+      Array.from(video.textTracks).forEach((track, index) => {
+        track.mode = subtitlePreferences.enabled && index === 0 ? 'showing' : 'disabled';
+      });
+    };
+
+    syncCaptions();
+    const textTracks = video.textTracks;
+    textTracks.addEventListener('addtrack', syncCaptions);
+    return () => {
+      textTracks.removeEventListener('addtrack', syncCaptions);
+    };
+  }, [subtitlePreferences.enabled, playback.subtitles]);
+
   const handleStartPlayback = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -403,6 +430,15 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
 
   return (
     <div className="relative h-full w-full bg-black">
+      <style>{`
+        video::cue {
+          font-size: ${cueCss.fontSize} !important;
+          color: ${cueCss.color} !important;
+          background-color: ${cueCss.backgroundColor} !important;
+          text-shadow: ${cueCss.textShadow} !important;
+          font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+        }
+      `}</style>
       <video
         ref={videoRef}
         controls
@@ -422,6 +458,13 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
             src={subtitle.url}
             srcLang={subtitle.language}
             label={subtitle.label}
+            default={subtitlePreferences.enabled && index === 0}
+            onLoad={(e) => {
+              const target = e.currentTarget;
+              if (target.track) {
+                target.track.mode = subtitlePreferences.enabled && index === 0 ? 'showing' : 'disabled';
+              }
+            }}
           />
         ))}
       </video>
@@ -487,12 +530,21 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [playerLayout, setPlayerLayout] = useState<PlayerLayout>(() => readPlayerLayout());
   const [workspaceSeasonNumber, setWorkspaceSeasonNumber] = useState(seasonNumber);
   const [playbackPreferences, setPlaybackPreferences] = useState<PlaybackPreferences>(() => readPlaybackPreferences());
+  const [subtitlePreferences, setSubtitlePreferences] = useState<SubtitlePreferences>(() => readSubtitlePreferences());
+  const [isSubtitleSettingsOpen, setIsSubtitleSettingsOpen] = useState(false);
 
   const isSeries = item.kind !== 'Movie' && !!(item.seasons && item.seasons.length > 0);
   const currentSeason = isSeries ? item.seasons?.find(s => s.seasonNumber === seasonNumber) : undefined;
   const currentEpisode = isSeries
     ? episode || currentSeason?.episodes?.find(e => e.episodeNumber === episodeNumber)
     : undefined;
+  const isAnime = item.kind === 'Anime';
+  const isSubOnlyEpisode = Boolean(
+    currentEpisode?.verifiedAudio &&
+    currentEpisode.verifiedAudio.length === 1 &&
+    currentEpisode.verifiedAudio[0] === 'sub'
+  );
+  const isDubPending = isAnime && isSubOnlyEpisode;
   const workspaceSeason = isSeries
     ? item.seasons?.find(season => season.seasonNumber === workspaceSeasonNumber) || item.seasons?.[0]
     : undefined;
@@ -543,6 +595,12 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   }, [activeServer?.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading, failedServerIds]);
 
   useEffect(() => subscribePlaybackPreferences(setPlaybackPreferences), []);
+  useEffect(() => subscribeSubtitlePreferences(setSubtitlePreferences), []);
+
+  const handleSubtitlePreferencesChange = (next: SubtitlePreferences) => {
+    setSubtitlePreferences(next);
+    writeSubtitlePreferences(next);
+  };
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -878,6 +936,30 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
           </div>
         )}
 
+        {isDubPending && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200 sm:px-6"
+          >
+            <div className="flex items-center gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-[11px] font-bold text-amber-300">
+                🎙️
+              </span>
+              <span>
+                <strong className="font-semibold text-amber-100">English Dub not yet released:</strong>{' '}
+                Episode {episodeNumber} is airing weekly in Japan. Playing Japanese audio with English subtitles.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsSubtitleSettingsOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-bold text-amber-100 hover:bg-amber-500/30 transition"
+            >
+              <span>💬</span> Subtitle Settings
+            </button>
+          </div>
+        )}
+
         <div className={`flex min-h-0 flex-1 ${showWorkspace
           ? 'flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(190px,220px)_minmax(0,1fr)_minmax(220px,280px)] lg:overflow-hidden'
           : 'flex-col'
@@ -921,6 +1003,13 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                       const isActive = railSeasonNumber === seasonNumber && ep.episodeNumber === episodeNumber;
                       const isAvailable = ep.playbackAvailable !== false;
                       const isWatched = watchedKeys.has(`${item.id}:s${railSeasonNumber}e${ep.episodeNumber}`);
+                      const isEpSubOnly = Boolean(ep.verifiedAudio && ep.verifiedAudio.length === 1 && ep.verifiedAudio[0] === 'sub');
+                      const isEpDubReady = Boolean(ep.verifiedAudio && ep.verifiedAudio.includes('dub'));
+                      const epAudioTag = isEpSubOnly
+                        ? ' · Sub (Dub airing weekly)'
+                        : isEpDubReady
+                        ? ' · Dub & Sub'
+                        : '';
                       return (
                         <button
                           key={ep.id}
@@ -934,21 +1023,23 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                               ? 'border-magenta/70 bg-magenta/20 text-white shadow-sm shadow-magenta/20'
                               : isWatched
                               ? 'border-emerald-400/20 bg-emerald-500/[0.08] text-emerald-100 hover:border-emerald-400/50'
+                              : isEpSubOnly
+                              ? 'border-amber-400/20 bg-amber-500/[0.04] text-amber-200/90 hover:border-amber-400/50'
                               : 'border-white/[0.06] bg-white/[0.025] text-gray-400 hover:border-magenta/40 hover:bg-white/[0.06] hover:text-white'
                           }`}
                         >
                           <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[10px] font-bold ${
-                            isActive ? 'bg-magenta text-white' : isWatched ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/[0.08] text-gray-400 group-hover:text-white'
+                            isActive ? 'bg-magenta text-white' : isWatched ? 'bg-emerald-500/20 text-emerald-300' : isEpSubOnly ? 'bg-amber-500/20 text-amber-300' : 'bg-white/[0.08] text-gray-400 group-hover:text-white'
                           }`}>
                             {ep.episodeNumber}
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-[11px] font-semibold">{ep.title || `Episode ${ep.episodeNumber}`}</span>
-                            <span className={`mt-0.5 block text-[9px] font-mono ${isWatched ? 'text-emerald-300' : isAvailable ? 'text-gray-500' : 'text-red-300'}`}>
-                              S{railSeasonNumber} E{ep.episodeNumber} · {isWatched ? 'Watched' : isAvailable ? 'Ready' : 'Unavailable'}
+                            <span className={`mt-0.5 block text-[9px] font-mono ${isWatched ? 'text-emerald-300' : isEpSubOnly ? 'text-amber-300/90' : isAvailable ? 'text-gray-500' : 'text-red-300'}`}>
+                              S{railSeasonNumber} E{ep.episodeNumber}{epAudioTag} · {isWatched ? 'Watched' : isAvailable ? 'Ready' : 'Unavailable'}
                             </span>
                           </span>
-                          <span className={`shrink-0 text-xs ${isActive ? 'text-magenta' : isWatched ? 'text-emerald-300' : 'text-gray-600 group-hover:text-gray-300'}`}>
+                          <span className={`shrink-0 text-xs ${isActive ? 'text-magenta' : isWatched ? 'text-emerald-300' : isEpSubOnly ? 'text-amber-300' : 'text-gray-600 group-hover:text-gray-300'}`}>
                             {isWatched ? '✓' : '▶'}
                           </span>
                         </button>
@@ -1014,6 +1105,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             <DirectVideoPlayer
               key={activeServer.id + ':' + directPlayback.url + ':' + reloadNonce}
               playback={directPlayback}
+              subtitlePreferences={subtitlePreferences}
               onVisualReady={() => setIsLoading(false)}
               onPlaybackEvidence={(durationSeconds) => {
                 recordCurrentPlaybackEvidence('ready', directPlayback.provider, durationSeconds);
@@ -1074,6 +1166,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 language: 'English',
                 provider: activeServer.id,
               }}
+              subtitlePreferences={subtitlePreferences}
               onVisualReady={() => setIsLoading(false)}
               onPlaybackEvidence={(durationSeconds) => {
                 recordCurrentPlaybackEvidence('ready', activeServer.id, durationSeconds);
@@ -1119,6 +1212,15 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
           {/* Fullscreen Overlay Controls */}
           {isFullscreen && (
             <>
+              <button
+                type="button"
+                onClick={() => setIsSubtitleSettingsOpen(true)}
+                className="absolute top-4 left-4 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-gray-300 opacity-25 hover:opacity-100 hover:bg-black/90 hover:text-white transition-all duration-300 shadow-xl"
+                title="Subtitle Settings"
+              >
+                💬 Subtitles
+              </button>
+
               <button
                 onClick={handleToggleFullscreen}
                 className="absolute top-4 right-4 z-30 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-gray-300 opacity-25 hover:opacity-100 hover:bg-black/90 hover:text-white transition-all duration-300 shadow-xl"
@@ -1224,6 +1326,22 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               </button>
             </div>
 
+            <button
+              type="button"
+              onClick={() => setIsSubtitleSettingsOpen(true)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                subtitlePreferences.enabled
+                  ? 'bg-panel border-magenta/40 text-gray-200 hover:text-white hover:border-magenta shadow-sm shadow-magenta/10'
+                  : 'bg-panel border-border text-gray-400 hover:text-white'
+              }`}
+              title="Customize Subtitles & Captions"
+              aria-label="Customize Subtitles"
+            >
+              <span className="text-magenta">💬</span>
+              <span>Subtitles</span>
+              <span className={`h-1.5 w-1.5 rounded-full ${subtitlePreferences.enabled ? 'bg-magenta' : 'bg-gray-500'}`} />
+            </button>
+
             {/* Episode Navigation Buttons */}
             <div className="flex items-center space-x-2 shrink-0 ml-auto sm:ml-0">
               {onToggleWatched && (
@@ -1309,6 +1427,13 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
           )}
         </div>
       </div>
+
+      <SubtitleSettingsModal
+        isOpen={isSubtitleSettingsOpen}
+        onClose={() => setIsSubtitleSettingsOpen(false)}
+        preferences={subtitlePreferences}
+        onChange={handleSubtitlePreferencesChange}
+      />
     </div>
   );
 };

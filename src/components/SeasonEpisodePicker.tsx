@@ -9,6 +9,8 @@ interface SeasonEpisodePickerProps {
   onToggleWatched: (seasonNumber: number, episodeNumber: number) => void;
   activeSeason?: number;
   activeEpisode?: number;
+  playbackBlocked?: boolean;
+  playbackBlockMessage?: string;
 }
 
 export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
@@ -19,6 +21,8 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
   onToggleWatched,
   activeSeason = 1,
   activeEpisode = 1,
+  playbackBlocked = false,
+  playbackBlockMessage = 'New playback is temporarily unavailable while approved provider routes recover.',
 }) => {
   const [selectedSeasonNum, setSelectedSeasonNum] = useState<number>(activeSeason);
 
@@ -88,10 +92,19 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
           const isActive =
             selectedSeasonNum === activeSeason && ep.episodeNumber === activeEpisode;
           const isAvailable = ep.playbackAvailable !== false;
+          const canPlay = isAvailable && !playbackBlocked;
           const isWatched = watchedKeys.has(getEpisodeKey(selectedSeasonNum, ep.episodeNumber));
           const isFiller = ep.isFiller === true;
+          const isSubOnly = Boolean(ep.verifiedAudio && ep.verifiedAudio.length === 1 && ep.verifiedAudio[0] === 'sub');
+          const isDubReady = Boolean(ep.verifiedAudio && ep.verifiedAudio.includes('dub'));
           const stateLabel = !isAvailable
             ? 'Unavailable'
+            : playbackBlocked
+            ? 'Temporarily unavailable'
+            : isSubOnly
+            ? (isWatched ? 'Watched · Japanese Sub (Dub coming soon)' : 'Japanese Sub (Dub coming soon)')
+            : isDubReady
+            ? (isWatched ? 'Watched · Dub & Sub' : 'Dub & Sub Ready')
             : isWatched
             ? 'Watched'
             : isFiller
@@ -107,6 +120,8 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
                   ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-50'
                   : isFiller
                   ? 'bg-amber-500/10 border-amber-400/40 text-amber-50'
+                  : isSubOnly
+                  ? 'bg-amber-500/[0.04] border-amber-400/30 text-amber-100 hover:border-amber-400/60'
                   : isActive
                   ? 'bg-white/[0.06] border-magenta text-white shadow-sm shadow-magenta/20'
                   : 'bg-white/[0.025] border-white/[0.08] text-gray-400 hover:bg-white/[0.06] hover:border-magenta/50 hover:text-white'
@@ -114,12 +129,12 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
             >
               <button
                 type="button"
-                disabled={!isAvailable}
+                disabled={!canPlay}
                 onClick={() => onSelectEpisode(selectedSeasonNum, ep.episodeNumber, ep)}
-                aria-label={isAvailable
+                aria-label={canPlay
                   ? `Play ${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber}: ${ep.title || `Episode ${ep.episodeNumber}`}`
-                  : `${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber} unavailable`}
-                title={`${ep.title || `Episode ${ep.episodeNumber}`} · ${stateLabel}`}
+                  : `${currentSeason?.title || `Season ${selectedSeasonNum}`}, episode ${ep.episodeNumber} ${!isAvailable ? 'unavailable' : 'temporarily unavailable'}`}
+                title={!isAvailable ? `${ep.title || `Episode ${ep.episodeNumber}`} · No verified playback route` : playbackBlocked ? playbackBlockMessage : `${ep.title || `Episode ${ep.episodeNumber}`} · ${stateLabel}`}
                 className="flex min-w-0 flex-1 items-center justify-between p-3 text-left disabled:cursor-not-allowed"
               >
                 <div className="flex items-center space-x-3 overflow-hidden">
@@ -131,6 +146,8 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
                         ? 'bg-emerald-500/30 text-emerald-200'
                         : isFiller
                         ? 'bg-amber-500/20 text-amber-200'
+                        : isSubOnly
+                        ? 'bg-amber-500/20 text-amber-300'
                         : isActive
                         ? 'bg-white/10 text-gray-200'
                         : 'bg-white/[0.08] text-gray-400 group-hover:text-white'
@@ -139,8 +156,20 @@ export const SeasonEpisodePicker: React.FC<SeasonEpisodePickerProps> = ({
                     {ep.episodeNumber}
                   </div>
                   <div className="truncate">
-                    <p className="text-xs font-medium truncate">{ep.title}</p>
-                    <p className={`text-[10px] font-mono ${!isAvailable ? 'text-red-300' : isWatched ? 'text-emerald-300' : isFiller ? 'text-amber-300' : 'text-gray-500'}`}>
+                    <div className="flex items-center gap-1.5 truncate">
+                      <p className="text-xs font-medium truncate">{ep.title}</p>
+                      {isSubOnly && (
+                        <span className="shrink-0 rounded px-1.5 py-0.5 text-[8px] font-bold bg-amber-400/20 text-amber-200 border border-amber-400/30">
+                          Sub (Dub airing weekly)
+                        </span>
+                      )}
+                      {isDubReady && (
+                        <span className="shrink-0 rounded px-1.5 py-0.5 text-[8px] font-bold bg-cyan/20 text-cyan border border-cyan/30">
+                          Dub
+                        </span>
+                      )}
+                    </div>
+                    <p className={`text-[10px] font-mono ${!isAvailable ? 'text-red-300' : isWatched ? 'text-emerald-300' : isFiller ? 'text-amber-300' : isSubOnly ? 'text-amber-300/80' : 'text-gray-500'}`}>
                       S{selectedSeasonNum} E{ep.episodeNumber} · {stateLabel}
                     </p>
                   </div>

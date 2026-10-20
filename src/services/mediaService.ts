@@ -433,7 +433,7 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
   // The 2026 continuation is represented as Season 5 in the existing
   // catalog. Only released episodes are admitted; the airing admission audit
   // prevents future weekly slots from being fabricated.
-  'Black Clover': [ { season: 1, epCount: 51 }, { season: 2, epCount: 51 }, { season: 3, epCount: 52 }, { season: 4, epCount: 16 }, { season: 5, epCount: 2 } ],
+  'Black Clover': [ { season: 1, epCount: 51 }, { season: 2, epCount: 51 }, { season: 3, epCount: 52 }, { season: 4, epCount: 16 }, { season: 5, epCount: 3 } ],
   'Bleach: Thousand-Year Blood War': [ { season: 1, epCount: 13 }, { season: 2, epCount: 13 }, { season: 3, epCount: 13 } ],
   'Kaiju No. 8': [ { season: 1, epCount: 12 } ],
   'Dandadan': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 } ],
@@ -1369,8 +1369,14 @@ const CATALOG_DATA: MediaItem[] = [
     // deep links remain stable.
     anilistSeasonIds: {'1':'97940', '5':'195604'},
     seasonsCount: 5,
-    episodesCount: 172,
-    seasons: generateSeasons('Black Clover', []),
+    episodesCount: 173,
+    seasons: generateSeasons('Black Clover', [], {}, {
+      5: {
+        1: ['dub', 'sub'],
+        2: ['sub'],
+        3: ['sub'],
+      },
+    }),
   },
   {
     id: 'avatar-fire-and-ash',

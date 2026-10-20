@@ -3,6 +3,31 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Black Clover S5 Weekly Airing Admission, Dub Priority with Japanese Sub Fallback, and Subtitle Customization - 2026-10-20
+
+- Feature Additions and Upstream Probing:
+  1. *Black Clover Season 5* (AniList 195604):
+     - Episode 1: English Dub (`PwCloud 1080p`) & Japanese Sub (`1080p`). Admitted with dub priority.
+     - Episode 2 & Episode 3: Japanese Sub (`1080p HLS` with English WebVTT captions). English Dub not yet released (airing weekly in Japan).
+     - Catalog metadata in `src/services/mediaService.ts` updated with `verifiedAudio` mapping (`{ 1: ['dub', 'sub'], 2: ['sub'], 3: ['sub'] }`) and baseline updated in `scripts/catalog_admission_baseline.json`.
+  2. Dub Priority and Informative Airing Banner:
+     - `getServersForItem` returns `[vidnest-dub, vidnest-sub]` for dubbed episodes (prioritizing English dub).
+     - For weekly airing episodes where dub is not yet released (`verifiedAudio: ['sub']`), `getServersForItem` falls back to `vidnest-sub`.
+     - In `VideoPlayerModal.tsx` and `SeasonEpisodePicker.tsx`, clear status indicators explain:
+       "🎙️ English Dub not yet released: Episode {episodeNumber} is airing weekly in Japan. Playing Japanese audio with English subtitles."
+       Watch queue shows `Sub (Dub airing weekly)` vs `Dub & Sub Ready`.
+  3. Customizable WebVTT Subtitles:
+     - Added `SubtitleSettingsModal.tsx` and `playbackPreferences.ts` subtitle management (`readSubtitlePreferences`, `writeSubtitlePreferences`, `subscribeSubtitlePreferences`, `getSubtitleCssValues`).
+     - Subtitle preferences include: Toggle ON/OFF, Font size (Small, Medium, Large, X-Large), Text color (Yellow, White, Cyan, Green), Background style (None, Translucent, Solid, Box), Shadow/Outline (Outline, Drop Shadow, Cyan Glow, None), and 4 quick presets (Anime Yellow, Clean White, Cyberpunk Cyan, High Contrast).
+     - Scoped `video::cue` styling injected dynamically into `DirectVideoPlayer`, updating in real time.
+     - Track synchronization automatically activates `track.mode = 'showing'` on the first subtitle track when enabled and `'disabled'` when turned off.
+     - Dedicated `[💬 Subtitles]` button accessible in player bottom toolbar, fullscreen overlay, and dub notification banner.
+- Verification:
+  - All 8 contract audits passed cleanly (`audit:catalog:admission`, `audit:relay`, `audit:provider-health`, `audit:safeguards`, `audit:canary:contract`, `audit:catalog:policy`, `audit:api-boundary`, `audit:watch-providers`).
+  - Production build compiled successfully (`dist/assets/index-DmzLkeUy.js`, `dist/assets/VideoPlayerModal-BTq8Nj58.js`).
+  - Catalog audit passed: 366 titles, 11,380 episodes.
+  - Airing catalog watch passed cleanly.
+
 ## Buddy (2026), Matchbox (2026), Black Clover S5 Admission, and Recurrence Prevention Safeguards - 2026-10-15
 
 - Catalog Additions and Evidence-Backed Admission:
