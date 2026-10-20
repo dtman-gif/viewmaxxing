@@ -557,6 +557,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     : `Anime special (${item.year})`;
   const playbackIdentity: DirectPlaybackIdentity = {
     catalogId: item.id,
+    ...(item.tmdbId ? { tmdbId: String(item.tmdbId) } : {}),
     title: item.title,
     kind: item.kind === 'Movie' ? 'movie' : item.kind === 'Anime' ? 'anime' : 'tv',
     ...(item.kind !== 'Movie' ? { season: seasonNumber, episode: episodeNumber } : {}),

@@ -53,7 +53,9 @@ export function isAnimeMediaHost(hostname: string): boolean {
     || hostname.endsWith('.store')
     || hostname.endsWith('.aniwatchtv.site')
     || hostname.endsWith('.broforgotsave.online')
-    || hostname.endsWith('.krussdomi.com');
+    || hostname.endsWith('.krussdomi.com')
+    || hostname.endsWith('.megavid.se')
+    || hostname.endsWith('.megavid.buzz');
 }
 
 export function isApprovedMediaHost(hostname: string): boolean {

@@ -27,6 +27,7 @@ export interface DirectSubtitle {
 
 export interface DirectPlaybackIdentity {
   catalogId?: string;
+  tmdbId?: string;
   title: string;
   kind: 'movie' | 'tv' | 'anime';
   season?: number;
@@ -1386,7 +1387,31 @@ async function resolveDirectVidNestPlaybackWithIdentity(
   if (!route || route.kind !== identity.kind) return null;
 
   if (route.kind === 'anime') {
-    return resolveAnimePlayback({ ...route, kind: 'anime' }, identity);
+    let animePlayback: DirectPlayback | null = null;
+    let animeError: unknown = null;
+    try {
+      animePlayback = await resolveAnimePlayback({ ...route, kind: 'anime' }, identity);
+    } catch (err) {
+      animeError = err;
+    }
+    if (animePlayback) return animePlayback;
+
+    // Secondary fallback: when anime-specific routes (GogoAnime/MegaVid/Aniwave) fail
+    // or return no verified stream, attempt approved direct TV routes (Catflix, Filxer, Delta, Videasy, Lamda)
+    // using TMDB show ID if available.
+    if (identity?.tmdbId && identity?.season && identity?.episode) {
+      try {
+        const tvEmbedUrl = `https://vidnest.fun/tv/${identity.tmdbId}/${identity.season}/${identity.episode}`;
+        const tvIdentity: DirectPlaybackIdentity = { ...identity, kind: 'tv' };
+        const tvPlayback = await resolveDirectVidNestPlaybackWithIdentity(tvEmbedUrl, tvIdentity);
+        if (tvPlayback) return tvPlayback;
+      } catch {
+        // TV fallback attempt failed, continue to throw/return anime error
+      }
+    }
+
+    if (animeError) throw animeError;
+    return null;
   }
 
   if (!SUPPORTED_DIRECT_PROVIDERS.has(route.provider)) return null;
@@ -1615,7 +1640,31 @@ async function resolveDirectVidNestPlaybackUncached(
   if (!route) return null;
 
   if (route.kind === 'anime') {
-    return resolveAnimePlayback({ ...route, kind: 'anime' }, identity);
+    let animePlayback: DirectPlayback | null = null;
+    let animeError: unknown = null;
+    try {
+      animePlayback = await resolveAnimePlayback({ ...route, kind: 'anime' }, identity);
+    } catch (err) {
+      animeError = err;
+    }
+    if (animePlayback) return animePlayback;
+
+    // Secondary fallback: when anime-specific routes (GogoAnime/MegaVid/Aniwave) fail
+    // or return no verified stream, attempt approved direct TV routes (Catflix, Filxer, Delta, Videasy, Lamda)
+    // using TMDB show ID if available.
+    if (identity?.tmdbId && identity?.season && identity?.episode) {
+      try {
+        const tvEmbedUrl = `https://vidnest.fun/tv/${identity.tmdbId}/${identity.season}/${identity.episode}`;
+        const tvIdentity: DirectPlaybackIdentity = { ...identity, kind: 'tv' };
+        const tvPlayback = await resolveDirectVidNestPlaybackUncached(tvEmbedUrl, tvIdentity);
+        if (tvPlayback) return tvPlayback;
+      } catch {
+        // TV fallback attempt failed, continue to throw/return anime error
+      }
+    }
+
+    if (animeError) throw animeError;
+    return null;
   }
 
   if (!SUPPORTED_DIRECT_PROVIDERS.has(route.provider)) return null;

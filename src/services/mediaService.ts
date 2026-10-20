@@ -437,7 +437,7 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
   'Bleach: Thousand-Year Blood War': [ { season: 1, epCount: 13 }, { season: 2, epCount: 13 }, { season: 3, epCount: 13 } ],
   'Kaiju No. 8': [ { season: 1, epCount: 12 } ],
   'Dandadan': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 } ],
-  'Re:ZERO - Starting Life in Another World': [ { season: 1, epCount: 25 }, { season: 2, epCount: 25 }, { season: 3, epCount: 16 } ]
+  'Re:ZERO - Starting Life in Another World': [ { season: 1, epCount: 25 }, { season: 2, epCount: 25 }, { season: 3, epCount: 16 }, { season: 4, epCount: 19 } ]
 };
 
 // Conservative runtime profiles keep a trailer, studio reel, or intro-only
@@ -594,19 +594,26 @@ const CATALOG_DATA: MediaItem[] = [
     imdbId: 'tt5607616',
     title: 'Re:ZERO - Starting Life in Another World',
     kind: 'Anime',
-    year: 2024,
+    year: 2026,
     rating: 8.7,
     poster: 'https://image.tmdb.org/t/p/w500/oHqYrPAsIiTD5m4DuxumV4er8BU.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/7ZruEnSnHD6Jx5mF0hBt1E306Vt.jpg',
     synopsis: "Subaru Natsuki is transported to a fantasy world where he acquires the ability Return by Death to save those he loves.",
     genres: ['Animation', 'Action', 'Fantasy', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
-    anilistSeasonIds: {'1':'21355','2':'108632','3':'163581'},
-    seasonsCount: 3,
-    episodesCount: 66,
+    anilistSeasonIds: { '1': '21355', '2': '108632', '3': '163134', '4': '189046' },
+    anilistEpisodeRoutes: {
+      2: [
+        { startEpisode: 1, endEpisode: 13, anilistId: '108632' },
+        { startEpisode: 14, endEpisode: 25, anilistId: '119661' },
+      ],
+    },
+    seasonsCount: 4,
+    episodesCount: 85,
     seasons: generateSeasons('Re:ZERO - Starting Life in Another World', [
       { season: 1, epCount: 25 },
       { season: 2, epCount: 25 },
-      { season: 3, epCount: 16 }
+      { season: 3, epCount: 16 },
+      { season: 4, epCount: 19 },
     ]),
   },
   {
@@ -3038,6 +3045,9 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/5DUMPBSnHOZsbBv81GFXZXvDpo6.jpg',
     synopsis: 'Denji dreams of a peaceful life, but the yakuza force him to kill devils to repay his debts, with his pet devil Pochita as his only weapon.',
     genres: ['Animation', 'Action', 'Anime', 'English Dub'],
+    anilistSeasonIds: { '1': '127230' },
+    seasonsCount: 1,
+    episodesCount: 12,
     seasons: generateSeasons('Chainsaw Man', [
       { season: 1, epCount: 12 },
     ]),
@@ -4093,6 +4103,17 @@ const CATALOG_DATA: MediaItem[] = [
     synopsis: "When man-eating Titans breach the colossal walls safeguarding civilization, Eren Yeager vows to eradicate every last Titan from the earth.",
     genres: ['Action', 'Drama', 'Fantasy', 'Mystery', 'Anime', 'English Dub', "Diggy's Favorites"],
     anilistSeasonIds: {'1':'16498','2':'20958','3':'99147','4':'110277'},
+    anilistEpisodeRoutes: {
+      3: [
+        { startEpisode: 1, endEpisode: 12, anilistId: '99147' },
+        { startEpisode: 13, endEpisode: 22, anilistId: '104578' },
+      ],
+      4: [
+        { startEpisode: 1, endEpisode: 16, anilistId: '110277' },
+        { startEpisode: 17, endEpisode: 28, anilistId: '131681' },
+        { startEpisode: 29, endEpisode: 30, anilistId: '146065' },
+      ],
+    },
     seasonsCount: 4,
     episodesCount: 89,
     seasons: generateSeasons('Attack on Titan', [
@@ -6166,7 +6187,12 @@ const POPULAR_ANIME_ADDITIONS: MediaItem[] = ([
     synopsis: 'Young Viking Thorfinn pursues revenge in a brutal world of war before confronting what it means to build a life beyond violence.',
     genres: ['Animation', 'Action', 'Adventure', 'Drama', 'Anime', 'English Dub', "Diggy's Favorites"],
     anilistSeasonIds: { 1: '101348', 2: '136430' },
-    seasons: generateSeasons('Vinland Saga', []),
+    seasonsCount: 2,
+    episodesCount: 48,
+    seasons: generateSeasons('Vinland Saga', [
+      { season: 1, epCount: 24 },
+      { season: 2, epCount: 24 },
+    ]),
   },
   {
     id: 'cyberpunk-edgerunners',

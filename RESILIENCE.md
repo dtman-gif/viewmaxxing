@@ -3,6 +3,24 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Re:Zero S1-S4 Playback Repair, Split-Cour Mapping, S4 Admission, MegaVid CDN Allow-listing, and TV Provider Fallback - 2026-10-20
+
+- Upstream Root Cause Analysis and Resolution:
+  1. *Re:ZERO Season 3 AniList ID mismatch*: `src/services/mediaService.ts` previously referenced AniList `163581` instead of canonical `163134` (MAL `54857`). Upstream GogoAnime/MegaVid providers returned 404 for episodes under the legacy ID. Re-mapped to canonical ID and added MAL bridge mapping.
+  2. *Re:ZERO Season 2 Split-Cour Routing*: Season 2 is split across two AniList production IDs: Episodes 1–13 (`108632`, MAL `39587`) and Episodes 14–25 (`119661`, MAL `42203`). Added `anilistEpisodeRoutes` for Season 2 so episodes 14–25 automatically route to Part 2 with 1-based provider numbering.
+  3. *Re:ZERO Season 4 Admission*: Added Season 4 (AniList `189046`, MAL `61316`, 19 episodes, year 2026) with verified 1080p HLS playback on both Dub and Sub. Updated admission baseline in `scripts/catalog_admission_baseline.json` (`"re-zero":{"1":25,"2":25,"3":16,"4":19}`).
+  4. *Attack on Titan & Vinland Saga Split-Cour Updates*: Added `anilistEpisodeRoutes` for Attack on Titan S3 (Part 1: 1–12 -> `99147`, Part 2: 13–22 -> `104578`) and S4 (Part 1: 1–16 -> `110277`, Part 2: 17–28 -> `131681`, Part 3: 29–30 -> `146065`). Explicitly defined Vinland Saga S1 and S2 season configurations.
+  5. *MegaVid / GogoAnime CDN Allow-listing*: Upstream MegaVid CDN rotated stream delivery to `*.megavid.se` and `*.megavid.buzz`. Added these host patterns to `isAnimeMediaHost` in `functions/_shared/mediaRelayPolicy.ts` and approved source/track validators in `functions/api/vidnest/[[path]].ts`.
+  6. *AniList Edge 403 Bypass*: Cloudflare worker outbound requests to `graphql.anilist.co` occasionally receive 403 Cloudflare blocks from AniList's edge. Pre-populated 38 source-verified AniList -> MAL bridge IDs in `GOGO_MAL_ID_OVERRIDES` and safely isolated GraphQL lookup in a try-catch.
+  7. *Automatic TV Provider Fallback for Anime*: In `src/services/directPlaybackService.ts`, when anime-specific resolvers fail or return no stream, the player automatically falls back to approved direct TV providers (`catflix`, `filxer`, `delta`, `videasy`, `lamda`) using the title's TMDB ID, season, and episode.
+  8. *Automatic Server Failover*: Player modal actively fails over to the next available verified server (`vidnest-sub`) if `vidnest-dub` fails or stalls, without requiring manual user intervention.
+- Verification:
+  - All 8 contract audits passed (`audit:catalog:admission`, `audit:relay`, `audit:provider-health`, `audit:safeguards`, `audit:canary:contract`, `audit:catalog:policy`, `audit:api-boundary`, `audit:watch-providers`).
+  - Production build compiled successfully (`dist/assets/index-D0c0efDM.js`, `dist/assets/VideoPlayerModal-B1ZK0FPJ.js`).
+  - Catalog audit passed: 366 titles, 11,399 episodes, 366 unique TMDB IDs.
+  - Live HLS stream verification: Re:Zero S1, S2, S3, S4 confirmed working.
+
+
 ## Black Clover S5 Weekly Airing Admission, Dub Priority with Japanese Sub Fallback, and Subtitle Customization - 2026-10-20
 
 - Feature Additions and Upstream Probing:

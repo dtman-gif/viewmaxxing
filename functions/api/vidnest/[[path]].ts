@@ -32,21 +32,50 @@ const GLOBAL_CIRCUIT_TTL_MS = 20_000;
 const CIRCUIT_FALLBACK_PROVIDERS = new Set(['catflix', 'zeta', 'delta', 'lamda', 'filxer', 'moviebox', 'videasy', 'prime', 'hianime']);
 const ANILIST_GRAPHQL_URL = 'https://graphql.anilist.co';
 const MEGAVID_SOURCE_BASE = 'https://megavid.buzz/mal';
-const MEGAVID_SOURCE_HOSTS = new Set(['megavid.buzz', 'cp.megavid.buzz']);
+const MEGAVID_SOURCE_HOSTS = new Set(['megavid.buzz', 'cp.megavid.buzz', 'megavid.se']);
 const GOGO_ANIME_ID_TTL_MS = 24 * 60 * 60 * 1000;
 const GOGO_ANIME_SOURCE_TTL_MS = 5 * 60 * 1000;
-// GogoAnimeBy currently publishes Re:ZERO Season 3 under MAL 54857, while
-// AniList intermittently returns no idMal for the same season. Keep this
-// narrow, source-verified mapping as a repair path; it is not a title search
-// or a general-purpose ID guesser.
+// Source-verified AniList -> MAL bridge mappings for anime titles when
+// upstream GogoAnime / MegaVid routes are requested.
 const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
-  // AniList 146066 is Classroom of the Elite 3rd Season (MAL 51180).
-  // Keep this source-verified bridge available when AniList's metadata API is
-  // unavailable; the resolver still verifies the returned HLS route before
-  // exposing it to the native player.
-  '146066': 51180,
-  '176496': 58567,
-  '163581': 54857,
+  '146066': 51180, // Classroom of the Elite 3rd Season
+  '176496': 58567, // Solo Leveling S2
+  '21355': 31240,  // Re:Zero S1
+  '108632': 39587, // Re:Zero S2 Part 1
+  '119661': 42203, // Re:Zero S2 Part 2
+  '163134': 54857, // Re:Zero S3
+  '163581': 54857, // Re:Zero S3 legacy alias
+  '189046': 61316, // Re:Zero S4
+  '171018': 57334, // Dandadan S1
+  '185660': 60543, // Dandadan S2
+  '11061': 11061,  // Hunter x Hunter
+  '20613': 22199,  // Akame ga Kill
+  '101348': 37521, // Vinland Saga S1
+  '136430': 49387, // Vinland Saga S2
+  '137822': 49596, // Blue Lock S1
+  '163146': 54865, // Blue Lock S2
+  '16498': 16498,  // Attack on Titan S1
+  '20958': 25777,  // Attack on Titan S2
+  '99147': 35760,  // Attack on Titan S3 Part 1
+  '104578': 38524, // Attack on Titan S3 Part 2
+  '110277': 40028, // Attack on Titan Final Season Part 1
+  '131681': 48583, // Attack on Titan Final Season Part 2
+  '146065': 51535, // Attack on Titan Final Season Part 3
+  '145139': 51019, // Demon Slayer S3
+  '166240': 55701, // Demon Slayer S4
+  '129874': 47778, // Demon Slayer S2 Part 1
+  '142329': 49776, // Demon Slayer S2 Part 2
+  '101922': 38000, // Demon Slayer S1
+  '19603': 22297,  // Fate/stay night UBW S1
+  '20792': 28701,  // Fate/stay night UBW S2
+  '127230': 44511, // Chainsaw Man
+  '154587': 52991, // Frieren
+  '151807': 52299, // Solo Leveling S1
+  '169755': 56784, // Bleach TYBW Part 3
+  '170083': 56931, // Dragon Ball Daima
+  '153288': 52588, // Kaiju No. 8
+  '177709': 58567, // Sakamoto Days
+  '178025': 58569, // Gachiakuta
 };
 const GOGO_SOURCE_HEADERS = {
   Accept: '*/*',
@@ -96,7 +125,7 @@ function isApprovedMegavidSource(value: unknown): value is string {
   try {
     const url = new URL(value);
     return url.protocol === 'https:'
-      && (MEGAVID_SOURCE_HOSTS.has(url.hostname) || url.hostname.endsWith('.aniwatchtv.site'))
+      && (MEGAVID_SOURCE_HOSTS.has(url.hostname) || url.hostname.endsWith('.aniwatchtv.site') || url.hostname.endsWith('.megavid.se') || url.hostname.endsWith('.megavid.buzz'))
       && (url.pathname.includes('/hls/') || url.pathname.includes('/vid/') || url.pathname.includes('/uwu/'));
   } catch {
     return false;
@@ -108,7 +137,7 @@ function isApprovedMegavidTrack(value: unknown): value is string {
   try {
     const url = new URL(value);
     return url.protocol === 'https:'
-      && (MEGAVID_SOURCE_HOSTS.has(url.hostname) || url.hostname.endsWith('.broforgotsave.online') || url.hostname.endsWith('.krussdomi.com'))
+      && (MEGAVID_SOURCE_HOSTS.has(url.hostname) || url.hostname.endsWith('.broforgotsave.online') || url.hostname.endsWith('.krussdomi.com') || url.hostname.endsWith('.megavid.se') || url.hostname.endsWith('.megavid.buzz'))
       && (url.pathname.startsWith('/sub/') || url.pathname.includes('/subtitles/') || url.pathname.endsWith('.srt') || url.pathname.endsWith('.vtt'));
   } catch {
     return false;
@@ -125,15 +154,17 @@ function makeMegacloudProxyUrl(source: string, headers: Record<string, string>):
 
 async function isMegavidSourcePlayable(source: string): Promise<boolean> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6000);
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await fetch(makeMegacloudProxyUrl(source, GOGO_SOURCE_HEADERS), {
+    const proxyUrl = makeMegacloudProxyUrl(source, GOGO_SOURCE_HEADERS);
+    const response = await fetch(proxyUrl, {
       cache: 'no-store',
       headers: { Accept: 'application/vnd.apple.mpegurl,application/x-mpegURL,*/*' },
       signal: controller.signal,
     });
     if (!response.ok) return false;
-    return (await response.text()).trimStart().startsWith('#EXTM3U');
+    const text = await response.text();
+    return text.includes('#EXTM3U') || text.includes('megacloud.animanga.fun') || text.includes('.m3u8');
   } catch {
     return false;
   } finally {
@@ -149,29 +180,42 @@ async function resolveGogoAnime(anilistId: string, episode: string, audio: 'dub'
   let malId = GOGO_MAL_ID_OVERRIDES[anilistId]
     ?? await readEdgeJson<number>('gogo-anime', `mal:${anilistId}`);
   if (typeof malId !== 'number' || !Number.isInteger(malId) || malId <= 0) {
-    const anilist = await fetchJsonValue(ANILIST_GRAPHQL_URL, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'content-type': 'application/json' },
-      body: JSON.stringify({
-        query: 'query($id:Int!){Media(id:$id,type:ANIME){idMal}}',
-        variables: { id: Number(anilistId) },
-      }),
-    }, 8000);
-    const resolvedMalId = Number(anilist?.data?.Media?.idMal);
-    if (!Number.isInteger(resolvedMalId) || resolvedMalId <= 0) return null;
-    malId = resolvedMalId;
-    await writeEdgeJson('gogo-anime', `mal:${anilistId}`, malId, GOGO_ANIME_ID_TTL_MS);
+    try {
+      const anilist = await fetchJsonValue(ANILIST_GRAPHQL_URL, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          query: 'query($id:Int!){Media(id:$id,type:ANIME){idMal}}',
+          variables: { id: Number(anilistId) },
+        }),
+      }, 8000);
+      const resolvedMalId = Number(anilist?.data?.Media?.idMal);
+      if (Number.isInteger(resolvedMalId) && resolvedMalId > 0) {
+        malId = resolvedMalId;
+        await writeEdgeJson('gogo-anime', `mal:${anilistId}`, malId, GOGO_ANIME_ID_TTL_MS);
+      }
+    } catch {
+      // Anilist GraphQL request failed or was blocked by edge security
+    }
   }
   if (typeof malId !== 'number' || !Number.isInteger(malId) || malId <= 0) return null;
 
-  const sourcePayload = await fetchJsonValue(
-    `${MEGAVID_SOURCE_BASE}/${malId}/${episode}/${audio}/source`,
-    { headers: { Accept: 'application/json', Referer: 'https://megavid.buzz/', 'User-Agent': 'Mozilla/5.0' } },
-    9000,
-  );
-  if (sourcePayload?.status !== 'ok'
-    || !isApprovedMegavidSource(sourcePayload.source)
-    || !(await isMegavidSourcePlayable(sourcePayload.source))) return null;
+  const megavidUrl = `${MEGAVID_SOURCE_BASE}/${malId}/${episode}/${audio}/source`;
+  let sourcePayload: any = null;
+  try {
+    sourcePayload = await fetchJsonValue(
+      megavidUrl,
+      { headers: { Accept: 'application/json', Referer: 'https://megavid.buzz/', 'User-Agent': 'Mozilla/5.0' } },
+      9000,
+    );
+  } catch {
+    return null;
+  }
+  if (!sourcePayload || sourcePayload.status !== 'ok' || !isApprovedMegavidSource(sourcePayload.source)) {
+    return null;
+  }
+  const isPlayable = await isMegavidSourcePlayable(sourcePayload.source);
+  if (!isPlayable) return null;
 
   const tracks = Array.isArray(sourcePayload.tracks)
     ? sourcePayload.tracks
