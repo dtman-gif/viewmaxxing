@@ -91,6 +91,7 @@ const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
 };
 const GOGO_SOURCE_HEADERS = {
   Accept: '*/*',
+  Origin: 'https://megavid.buzz',
   Referer: 'https://megavid.buzz/',
   'User-Agent': 'Mozilla/5.0',
 };
@@ -176,7 +177,7 @@ async function isMegavidSourcePlayable(source: string): Promise<boolean> {
     });
     if (!response.ok) return false;
     const text = await response.text();
-    return text.includes('#EXTM3U') || text.includes('megacloud.animanga.fun') || text.includes('.m3u8');
+    return text.trimStart().startsWith('#EXTM3U') && !text.includes('/forbidden');
   } catch {
     return false;
   } finally {
@@ -185,9 +186,13 @@ async function isMegavidSourcePlayable(source: string): Promise<boolean> {
 }
 
 async function resolveGogoAnime(anilistId: string, episode: string, audio: 'dub' | 'sub'): Promise<GogoAnimePayload | null> {
-  const sourceKey = `${anilistId}:${episode}:${audio}`;
+  const sourceKey = `v3:${anilistId}:${episode}:${audio}`;
   const cachedSource = await readEdgeJson<GogoAnimePayload>('gogo-anime', sourceKey);
-  if (cachedSource?.provider === 'gogoanime' && cachedSource.sources?.[0]?.file) return cachedSource;
+  if (
+    cachedSource?.provider === 'gogoanime'
+    && cachedSource.sources?.[0]?.file
+    && cachedSource.sources[0]?.headers?.Origin === 'https://megavid.buzz'
+  ) return cachedSource;
 
   let malId = GOGO_MAL_ID_OVERRIDES[anilistId]
     ?? await readEdgeJson<number>('gogo-anime', `mal:${anilistId}`);

@@ -3,22 +3,29 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
-## Black Clover S1-S5 English Dub Repair, AniList Edge Outage Bypass, and GogoAnime Provider Prioritization - 2026-10-21
+## Black Clover S1-S5 English Dub Repair, MegaVid CDN Origin Header Injection, and Edge Outage Bypass - 2026-10-21
 
 - Root Cause Analysis and Upstream Outage Resolution:
   1. *AniList Edge 403 API Outage*: Upstream AniList GraphQL API (`https://graphql.anilist.co`) suffered an edge outage returning HTTP 403 (`"The AniList API has been temporarily disabled due to severe stability issues."`). Any anime title without a pre-mapped AniList -> MAL ID in `GOGO_MAL_ID_OVERRIDES` inside `functions/api/vidnest/[[path]].ts` failed to resolve upstream MAL IDs, causing GogoAnime/MegaVid route resolution to return 404.
-  2. *Black Clover S1-S4 Missing MAL Bridge*: Black Clover S1-S4 (AniList `97940`) maps to MAL ID `34572` (170 episodes). Because AniList API was down and the override was missing, GogoAnime failed with 404 for all Season 1–4 dub and sub requests. Added `'97940': 34572` to `GOGO_MAL_ID_OVERRIDES`.
-  3. *Black Clover S5 Missing MAL Bridge*: Black Clover 2026 continuation / Season 5 (AniList `195604`) maps to MAL ID `61967` (*Black Clover 2nd Season*). Missing override caused GogoAnime lookup to fail. Added `'195604': 61967` to `GOGO_MAL_ID_OVERRIDES`.
-  4. *Core Franchise Overrides Pre-populated*: Pre-populated high-traffic anime IDs in `GOGO_MAL_ID_OVERRIDES` to ensure immunity from future AniList API edge outages: Naruto (`20`), Naruto Shippuden (`1735`), One Piece (`21`), Death Note (`1535`), Jujutsu Kaisen S1 (`40748`) and S2 (`51009`), Spy x Family S1 (`50265`), Tokyo Ghoul S1 (`22319`), Cowboy Bebop (`1`), and Fullmetal Alchemist: Brotherhood (`5114`).
-  5. *Provider Route Ordering*: In `src/services/directPlaybackService.ts`, `gogoanime` was previously ordered 5th behind 4 failing/stalling providers (`aniwave`, `hianime`, `anitaku`, `megaplay`). When attempting Dub playback, waiting on secondary providers could cause the fallback timer to trip and switch to Japanese sub. Prioritized `{ id: 'gogoanime' }` first in `providerRoutes`, achieving instant (<200ms) resolution of verified 1080p HLS streams.
+  2. *Black Clover S1-S4 Missing MAL Bridge*: Black Clover S1-S4 (AniList `97940`) maps to MAL ID `34572` (170 episodes). Added `'97940': 34572` to `GOGO_MAL_ID_OVERRIDES`.
+  3. *Black Clover S5 Missing MAL Bridge*: Black Clover 2026 continuation / Season 5 (AniList `195604`) maps to MAL ID `61967` (*Black Clover 2nd Season*). Added `'195604': 61967` to `GOGO_MAL_ID_OVERRIDES`.
+  4. *MegaVid CDN Origin Header Requirement*: Upstream MegaVid storage node `s-90.megavid.se` serving 1080p HLS streams strictly enforces `Origin: https://megavid.buzz`. Without this exact Origin header, requests return HTTP 403 `forbidden`. Added `Origin: 'https://megavid.buzz'` to `GOGO_SOURCE_HEADERS` in `functions/api/vidnest/[[path]].ts` so the media proxy forwards the required Origin header to the upstream CDN.
+  5. *Edge Cache & Stream Validation Guardrails*:
+     - `isMegavidSourcePlayable` previously accepted proxy URLs where the response body contained `megacloud.animanga.fun`, masking upstream `forbidden` errors. Hardened the check to require `text.trimStart().startsWith('#EXTM3U') && !text.includes('/forbidden')`.
+     - Bumped edge cache key version to `v3:${anilistId}:${episode}:${audio}` and added strict validation `cachedSource.sources[0]?.headers?.Origin === 'https://megavid.buzz'` to purge stale poisoned cache entries.
+  6. *Core Franchise Overrides Pre-populated*: Pre-populated high-traffic anime IDs in `GOGO_MAL_ID_OVERRIDES` to ensure immunity from future AniList API edge outages: Naruto (`20`), Naruto Shippuden (`1735`), One Piece (`21`), Death Note (`1535`), Jujutsu Kaisen S1 (`40748`) and S2 (`51009`), Spy x Family S1 (`50265`), Tokyo Ghoul S1 (`22319`), Cowboy Bebop (`1`), and Fullmetal Alchemist: Brotherhood (`5114`).
+  7. *Provider Route Ordering*: Prioritized `{ id: 'gogoanime' }` first in `providerRoutes` in `src/services/directPlaybackService.ts` for instant resolution of verified 1080p HLS streams.
 - Verification:
   - All 8 contract audits passed (`audit:catalog:admission`, `audit:relay`, `audit:provider-health`, `audit:safeguards`, `audit:canary:contract`, `audit:catalog:policy`, `audit:api-boundary`, `audit:watch-providers`).
   - Production build compiled successfully (`dist/assets/index-CEVBIvp-.js`).
-  - Live deployment published to Cloudflare Pages (`https://2c87c568.viewmaxxing.pages.dev` and `https://view.maxxtopia.com`).
-  - Edge endpoints verified returning HTTP 200 with 1080p HLS sources for Black Clover S5 E1 Dub (`195604/1/dub`), S4 E1 Dub (`97940/155/dub`), and S4 E16 Dub (`97940/170/dub`).
+  - Live deployment published to Cloudflare Pages (`https://c281d713.viewmaxxing.pages.dev` and `https://view.maxxtopia.com`).
+  - Edge endpoints verified returning HTTP 200 with `#EXTM3U` and binary TS segments:
+    - S5 E1 Dub (`195604/1/dub`): HTTP 200, `#EXTM3U`, TS segment 0x47 verified.
+    - S4 E1 Dub (`97940/155/dub`): HTTP 200, `#EXTM3U`, clean stream verified.
+    - S4 E16 Dub (`97940/170/dub`): HTTP 200, `#EXTM3U`, clean stream verified.
   - Native browser canary passed with Playwright on live production (`view.maxxtopia.com`):
-    - Season 5 Episode 1 (Dub): reached `readyState: 4`, duration `1430.05s`, playhead advancing from `15.19s` to `18.50s`, with zero fallback to Japanese sub.
-    - Season 4 Episode 1 (Dub, Ep 155): reached `readyState: 4`, duration `1434.02s`, playhead advancing.
+    - Season 5 Episode 1 (Dub): reached `readyState: 4` in 5 attempts, duration `1430.05s`, playhead advancing from `15.43s` to `17.24s`, with zero fallback to Japanese sub.
+
 
 
 ## Black Clover Catalog Release Year Alignment and Newest Release Sort Tie-Breaking - 2026-10-21
