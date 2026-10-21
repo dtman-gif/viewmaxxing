@@ -1259,6 +1259,7 @@ async function resolveAnimePlayback(
     id: 'gogoanime' | 'aniwave' | 'megaplay' | 'anitaku' | 'hianime';
     directPath?: string;
   }> = [
+    { id: 'gogoanime' },
     {
       id: 'aniwave',
       directPath: `aniwave_hls/${route.id}/${route.episode}/${route.audio}`,
@@ -1275,7 +1276,6 @@ async function resolveAnimePlayback(
       id: 'megaplay',
       directPath: `animehub/${route.id}/${route.episode}/${route.audio}`,
     },
-    { id: 'gogoanime' },
   ];
   const scope = `anime:${route.id}:${route.episode}:${route.audio}`;
   const healthyRoutes = providerRoutes.filter(({ id }) => !isProviderCoolingDown(id, scope));

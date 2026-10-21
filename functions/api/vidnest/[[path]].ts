@@ -76,6 +76,18 @@ const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
   '153288': 52588, // Kaiju No. 8
   '177709': 58567, // Sakamoto Days
   '178025': 58569, // Gachiakuta
+  '97940': 34572,  // Black Clover S1-S4
+  '195604': 61967, // Black Clover S5 (2026 continuation)
+  '20': 20,        // Naruto
+  '1735': 1735,    // Naruto Shippuden
+  '21': 21,        // One Piece
+  '1535': 1535,    // Death Note
+  '113415': 40748, // Jujutsu Kaisen S1
+  '145064': 51009, // Jujutsu Kaisen S2
+  '140960': 50265, // Spy x Family S1
+  '20605': 22319,  // Tokyo Ghoul S1
+  '1': 1,          // Cowboy Bebop
+  '5114': 5114,    // Fullmetal Alchemist: Brotherhood
 };
 const GOGO_SOURCE_HEADERS = {
   Accept: '*/*',
