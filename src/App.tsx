@@ -1,16 +1,15 @@
-import { useState, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { MediaCard } from './components/MediaCard';
 import { FilterBar } from './components/FilterBar';
-import { MediaDetailsModal } from './components/MediaDetailsModal';
-import { VideoPlayerModal } from './components/VideoPlayerModal';
-import { WatchHistoryModal } from './components/WatchHistoryModal';
-import { AccountModal } from './components/AccountModal';
-import { PlaybackStatusPanel } from './components/PlaybackStatusPanel';
 import { MediaItem, Episode, WatchProgress } from './types/media';
 import { fetchLiveCatalogPulse, LiveCatalogSource } from './services/liveCatalogService';
-import { fetchProviderHealth, ProviderHealthSnapshot } from './services/providerHealthService';
+import {
+  fetchProviderHealth,
+  getProviderPlaybackGate,
+  ProviderHealthSnapshot,
+} from './services/providerHealthService';
 import {
   getPlaybackReport,
   getPlaybackStatusEventName,
@@ -45,6 +44,29 @@ import {
 } from './services/mediaService';
 
 const GUEST_STORAGE_PREFIX = 'vm_pc_guest_';
+
+// Keep player and account surfaces out of the initial catalog bundle. These
+// components are only needed after an explicit user action, and the player
+// chunk also contains the heavier HLS runtime.
+const MediaDetailsModal = lazy(() => import('./components/MediaDetailsModal').then(module => ({ default: module.MediaDetailsModal })));
+const VideoPlayerModal = lazy(() => import('./components/VideoPlayerModal').then(module => ({ default: module.VideoPlayerModal })));
+const WatchHistoryModal = lazy(() => import('./components/WatchHistoryModal').then(module => ({ default: module.WatchHistoryModal })));
+const AccountModal = lazy(() => import('./components/AccountModal').then(module => ({ default: module.AccountModal })));
+const PlaybackStatusPanel = lazy(() => import('./components/PlaybackStatusPanel').then(module => ({ default: module.PlaybackStatusPanel })));
+
+function ModalLoadingState({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
+    >
+      <div className="rounded-2xl border border-white/15 bg-[#100b1d] px-5 py-4 text-sm font-semibold text-gray-200 shadow-2xl">
+        {label}
+      </div>
+    </div>
+  );
+}
 
 function readStored<T>(key: string, fallbackKey: string | null, fallback: T): T {
   try {
@@ -325,6 +347,7 @@ export default function App() {
   }, [featuredItems.length]);
 
   const currentFeatured = featuredItems[featuredIndex] || featuredItems[0];
+  const providerPlaybackGate = getProviderPlaybackGate(providerHealth);
 
   // Handle Tab / Category Sync
   const handleCategoryChange = (cat: string) => {
@@ -428,11 +451,11 @@ export default function App() {
       if (indexB !== -1) return 1;
     }
     if (sortBy === 'newest') {
-      return b.year - a.year;
+      return (b.year - a.year) || (getPopularityScore(b) - getPopularityScore(a));
     } else if (sortBy === 'oldest') {
       return a.year - b.year;
     } else if (sortBy === 'rating') {
-      return (b.rating || 0) - (a.rating || 0);
+      return ((b.rating || 0) - (a.rating || 0)) || (getPopularityScore(b) - getPopularityScore(a));
     } else if (sortBy === 'title') {
       return a.title.localeCompare(b.title);
     } else if (sortBy === 'popular') {
@@ -497,6 +520,14 @@ export default function App() {
     episodeNumber: number = 1,
     episode?: Episode
   ) => {
+    if (providerPlaybackGate.mode === 'browse-only') {
+      setIsStatusOpen(true);
+      return;
+    }
+    if (item.catalogOrigin === 'pending') {
+      setSelectedMedia(item);
+      return;
+    }
     const resolvedEpisode = episode || item.seasons
       ?.find(season => season.seasonNumber === seasonNumber)
       ?.episodes.find(candidate => candidate.episodeNumber === episodeNumber);
@@ -725,15 +756,17 @@ export default function App() {
       />
 
       {isStatusOpen && (
-        <PlaybackStatusPanel
-          items={statusCatalogItems}
-          providerHealth={providerHealth}
-          revision={playbackStatusRevision}
-          onClose={() => setIsStatusOpen(false)}
-          onRefreshProviderHealth={handleRefreshProviderHealth}
-          isRefreshingProviderHealth={isProviderHealthRefreshing}
-          providerHealthError={providerHealthError}
-        />
+        <Suspense fallback={<ModalLoadingState label="Loading playback status..." />}>
+          <PlaybackStatusPanel
+            items={statusCatalogItems}
+            providerHealth={providerHealth}
+            revision={playbackStatusRevision}
+            onClose={() => setIsStatusOpen(false)}
+            onRefreshProviderHealth={handleRefreshProviderHealth}
+            isRefreshingProviderHealth={isProviderHealthRefreshing}
+            providerHealthError={providerHealthError}
+          />
+        </Suspense>
       )}
 
       <div className="flex flex-1 overflow-hidden">
@@ -750,6 +783,23 @@ export default function App() {
 
         {/* Main Content Area */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-8">
+          {providerPlaybackGate.mode === 'browse-only' && (
+            <div
+              role="status"
+              className="flex flex-col gap-3 rounded-2xl border border-yellow-400/30 bg-yellow-400/[0.08] px-4 py-3 text-sm text-yellow-100 shadow-lg sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div>
+                <p className="font-bold">New playback is temporarily unavailable.</p>
+                <p className="mt-1 text-xs text-yellow-100/75">{providerPlaybackGate.message}</p>
+              </div>
+              <button
+                onClick={() => setIsStatusOpen(true)}
+                className="shrink-0 rounded-xl border border-yellow-300/30 px-3 py-2 text-xs font-bold text-yellow-100 transition hover:bg-yellow-300/10"
+              >
+                View playback status
+              </button>
+            </div>
+          )}
           {/* Featured Hero Banner Carousel */}
           {!searchQuery && currentFeatured && (
             <div className="relative w-full h-[360px] sm:h-[420px] md:h-[480px] lg:h-[510px] rounded-3xl overflow-hidden glass-panel border border-white/[0.12] shadow-2xl group transition-all duration-500 bg-[#07040e]">
@@ -816,7 +866,9 @@ export default function App() {
                 <div className="flex items-center space-x-3 pt-2">
                   <button
                     onClick={() => handlePlayMedia(currentFeatured)}
-                    className="flex items-center space-x-2 px-6 sm:px-7 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-magenta via-fuchsia-600 to-purple-600 text-white font-extrabold text-sm shadow-xl shadow-magenta/40 hover:scale-105 hover:shadow-magenta/60 transition-all duration-200"
+                    disabled={providerPlaybackGate.mode === 'browse-only'}
+                    title={providerPlaybackGate.mode === 'browse-only' ? providerPlaybackGate.message : 'Watch now'}
+                    className="flex items-center space-x-2 px-6 sm:px-7 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-magenta via-fuchsia-600 to-purple-600 text-white font-extrabold text-sm shadow-xl shadow-magenta/40 hover:scale-105 hover:shadow-magenta/60 transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:scale-100"
                   >
                     <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
                       <path d="M8 5v14l11-7z" />
@@ -917,68 +969,86 @@ export default function App() {
 
       {/* Show/Movie Details Modal */}
       {selectedMedia && (
-        <MediaDetailsModal
-          item={selectedMedia}
-          onClose={() => setSelectedMedia(null)}
-          onPlay={(sNum = 1, eNum = 1, ep) => {
-            handlePlayMedia(selectedMedia, sNum, eNum, ep);
-          }}
-          watchedKeys={new Set(watchedKeys)}
-          onToggleWatched={(sNum, eNum) => toggleWatched(selectedMedia, sNum, eNum)}
-          isHidden={hiddenIdSet.has(selectedMedia.id)}
-          onToggleHidden={() => handleToggleHidden(selectedMedia)}
-        />
+        <Suspense fallback={<ModalLoadingState label="Loading title details..." />}>
+          <MediaDetailsModal
+            item={selectedMedia}
+            onClose={() => setSelectedMedia(null)}
+            onPlay={(sNum = 1, eNum = 1, ep) => {
+              handlePlayMedia(selectedMedia, sNum, eNum, ep);
+            }}
+            watchedKeys={new Set(watchedKeys)}
+            onToggleWatched={(sNum, eNum) => toggleWatched(selectedMedia, sNum, eNum)}
+            isHidden={hiddenIdSet.has(selectedMedia.id)}
+            onToggleHidden={() => handleToggleHidden(selectedMedia)}
+            playbackBlocked={providerPlaybackGate.mode === 'browse-only'}
+            playbackBlockMessage={providerPlaybackGate.message}
+          />
+        </Suspense>
       )}
 
       {/* Embedded Video Player Modal */}
       {playingState && (
-        <VideoPlayerModal
-          item={playingState.item}
-          seasonNumber={playingState.seasonNumber}
-          episodeNumber={playingState.episodeNumber}
-          episode={playingState.episode}
-          isMarkedWatched={isMarkedWatched(playingState.item, playingState.seasonNumber, playingState.episodeNumber)}
-          onToggleWatched={() => toggleWatched(playingState.item, playingState.seasonNumber, playingState.episodeNumber)}
-          onClose={() => setPlayingState(null)}
-          onNextEpisode={playingState.item.kind !== 'Movie' ? handleNextEpisode : undefined}
-          onPrevEpisode={playingState.item.kind !== 'Movie' ? handlePrevEpisode : undefined}
-        />
+        <Suspense fallback={<ModalLoadingState label="Loading player..." />}>
+          <VideoPlayerModal
+            item={playingState.item}
+            seasonNumber={playingState.seasonNumber}
+            episodeNumber={playingState.episodeNumber}
+            episode={playingState.episode}
+            relatedItems={statusCatalogItems}
+            watchedKeys={new Set(watchedKeys)}
+            isMarkedWatched={isMarkedWatched(playingState.item, playingState.seasonNumber, playingState.episodeNumber)}
+            onToggleWatched={() => toggleWatched(playingState.item, playingState.seasonNumber, playingState.episodeNumber)}
+            onClose={() => setPlayingState(null)}
+            onNextEpisode={playingState.item.kind !== 'Movie' ? handleNextEpisode : undefined}
+            onPrevEpisode={playingState.item.kind !== 'Movie' ? handlePrevEpisode : undefined}
+            onSelectEpisode={(nextSeasonNumber, nextEpisodeNumber, nextEpisode) => {
+              handlePlayMedia(playingState.item, nextSeasonNumber, nextEpisodeNumber, nextEpisode);
+            }}
+            onPlayRelated={relatedItem => handlePlayMedia(relatedItem)}
+            playbackBlocked={providerPlaybackGate.mode === 'browse-only'}
+            playbackBlockMessage={providerPlaybackGate.message}
+          />
+        </Suspense>
       )}
 
       {/* Watch History Drawer */}
       {isHistoryOpen && (
-        <WatchHistoryModal
-          history={history}
-          onClose={() => setIsHistoryOpen(false)}
-          onClear={() => setHistory([])}
-          onRemoveItem={(index) => {
-            setHistory(prev => prev.filter((_, idx) => idx !== index));
-          }}
-          onResume={h => {
-            const media = getMediaById(h.mediaId);
-            if (media) {
-              setIsHistoryOpen(false);
-              setSelectedMedia(media);
-            }
-          }}
-        />
+        <Suspense fallback={<ModalLoadingState label="Loading watch history..." />}>
+          <WatchHistoryModal
+            history={history}
+            onClose={() => setIsHistoryOpen(false)}
+            onClear={() => setHistory([])}
+            onRemoveItem={(index) => {
+              setHistory(prev => prev.filter((_, idx) => idx !== index));
+            }}
+            onResume={h => {
+              const media = getMediaById(h.mediaId);
+              if (media) {
+                setIsHistoryOpen(false);
+                setSelectedMedia(media);
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {isAccountOpen && (
-        <AccountModal
-          user={accountUser}
-          syncStatus={accountStatus}
-          recoveryCode={accountRecoveryCode}
-          serviceError={accountServiceError}
-          onClose={() => setIsAccountOpen(false)}
-          onSignIn={handleAccountSignIn}
-          onSignUp={handleAccountSignUp}
-          onResetPassword={handleAccountReset}
-          onSignOut={handleAccountSignOut}
-          onDeleteAccount={handleAccountDelete}
-          onExportBackup={handleExportBackup}
-          onImportBackup={handleImportBackup}
-        />
+        <Suspense fallback={<ModalLoadingState label="Loading account..." />}>
+          <AccountModal
+            user={accountUser}
+            syncStatus={accountStatus}
+            recoveryCode={accountRecoveryCode}
+            serviceError={accountServiceError}
+            onClose={() => setIsAccountOpen(false)}
+            onSignIn={handleAccountSignIn}
+            onSignUp={handleAccountSignUp}
+            onResetPassword={handleAccountReset}
+            onSignOut={handleAccountSignOut}
+            onDeleteAccount={handleAccountDelete}
+            onExportBackup={handleExportBackup}
+            onImportBackup={handleImportBackup}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -1363,7 +1363,7 @@ const CATALOG_DATA: MediaItem[] = [
     imdbId: 'tt7441658',
     title: 'Black Clover',
     kind: 'Anime',
-    year: 2021,
+    year: 2026,
     rating: 8.6,
     poster: 'https://image.tmdb.org/t/p/w500/kaMisKeOoTBPxPkbC3OW7Wgt6ON.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/oUsm3pq6rUga7lVGQFS3g84etVE.jpg',

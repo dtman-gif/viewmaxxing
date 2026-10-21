@@ -3,6 +3,19 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Black Clover Catalog Release Year Alignment and Newest Release Sort Tie-Breaking - 2026-10-21
+
+- Catalog Metadata and Sort Order Analysis:
+  1. *Root Cause*: In `src/services/mediaService.ts`, `black-clover-series` had `year: 2021` (the broadcast year of Season 4). Even though Season 5 (the 2026 continuation, AniList `195604`) was admitted and verified, the catalog item's `year` property remained `2021`. In `src/App.tsx`, `sortBy === 'newest'` ordered items strictly by `b.year - a.year`, causing Black Clover to rank behind all 2026, 2025, 2024, 2023, and 2022 anime.
+  2. *Resolution*: Updated `black-clover-series` to `year: 2026` to reflect its latest active airing season.
+  3. *Sort Tie-Breaker*: In `src/App.tsx`, enhanced the `newest` sort comparator with a secondary popularity tiebreaker `(b.year - a.year) || (getPopularityScore(b) - getPopularityScore(a))` so that multiple titles released in the same current year sort by popularity rather than raw catalog array order.
+- Verification:
+  - All 8 contract audits passed (`audit:catalog:admission`, `audit:relay`, `audit:provider-health`, `audit:safeguards`, `audit:canary:contract`, `audit:catalog:policy`, `audit:api-boundary`, `audit:watch-providers`).
+  - Production build compiled successfully (`dist/assets/index-Chsyg2ml.js`).
+  - Sort verification confirmed Black Clover is now ranked #2 in Anime (immediately alongside Re:Zero Season 4 at 2026).
+  - Deployed to Cloudflare Pages (`https://ba5bee5f.viewmaxxing.pages.dev`).
+
+
 ## Re:Zero S1-S4 Playback Repair, Split-Cour Mapping, S4 Admission, MegaVid CDN Allow-listing, and TV Provider Fallback - 2026-10-20
 
 - Upstream Root Cause Analysis and Resolution:
