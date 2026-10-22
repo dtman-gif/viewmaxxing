@@ -451,9 +451,21 @@ export default function App() {
       if (indexB !== -1) return 1;
     }
     if (sortBy === 'newest') {
-      return (b.year - a.year) || (getPopularityScore(b) - getPopularityScore(a));
+      const yearDiff = b.year - a.year;
+      if (yearDiff !== 0) return yearDiff;
+      if (getRelatedMediaKey(a) === getRelatedMediaKey(b)) {
+        const partDiff = getRelatedMediaPart(b) - getRelatedMediaPart(a);
+        if (partDiff !== 0) return partDiff;
+      }
+      return getPopularityScore(b) - getPopularityScore(a);
     } else if (sortBy === 'oldest') {
-      return a.year - b.year;
+      const yearDiff = a.year - b.year;
+      if (yearDiff !== 0) return yearDiff;
+      if (getRelatedMediaKey(a) === getRelatedMediaKey(b)) {
+        const partDiff = getRelatedMediaPart(a) - getRelatedMediaPart(b);
+        if (partDiff !== 0) return partDiff;
+      }
+      return getPopularityScore(b) - getPopularityScore(a);
     } else if (sortBy === 'rating') {
       return ((b.rating || 0) - (a.rating || 0)) || (getPopularityScore(b) - getPopularityScore(a));
     } else if (sortBy === 'title') {
@@ -493,25 +505,29 @@ export default function App() {
       });
   }
 
-  mediaItems = Array.from(relatedGroups.values())
-    .sort((groupA, groupB) => {
-      if (liveCatalogPriorityEnabled) {
-        const rankA = liveCatalogRank.get(getRelatedMediaKey(groupA[0]));
-        const rankB = liveCatalogRank.get(getRelatedMediaKey(groupB[0]));
-        if (rankA !== rankB) {
-          if (rankA === undefined) return 1;
-          if (rankB === undefined) return -1;
-          return rankA - rankB;
+  if (sortBy === 'popular' || sortBy === 'diggys-favorites') {
+    mediaItems = Array.from(relatedGroups.values())
+      .sort((groupA, groupB) => {
+        if (liveCatalogPriorityEnabled) {
+          const rankA = liveCatalogRank.get(getRelatedMediaKey(groupA[0]));
+          const rankB = liveCatalogRank.get(getRelatedMediaKey(groupB[0]));
+          if (rankA !== rankB) {
+            if (rankA === undefined) return 1;
+            if (rankB === undefined) return -1;
+            return rankA - rankB;
+          }
         }
-      }
-      const representativeA = [...groupA].sort(compareMediaItems)[0];
-      const representativeB = [...groupB].sort(compareMediaItems)[0];
-      return compareMediaItems(representativeA, representativeB);
-    })
-    .flatMap(group => [...group].sort((a, b) => {
-      const partOrder = getRelatedMediaPart(a) - getRelatedMediaPart(b);
-      return partOrder || compareMediaItems(a, b);
-    }));
+        const representativeA = [...groupA].sort(compareMediaItems)[0];
+        const representativeB = [...groupB].sort(compareMediaItems)[0];
+        return compareMediaItems(representativeA, representativeB);
+      })
+      .flatMap(group => [...group].sort((a, b) => {
+        const partOrder = getRelatedMediaPart(a) - getRelatedMediaPart(b);
+        return partOrder || compareMediaItems(a, b);
+      }));
+  } else {
+    mediaItems = [...mediaItems].sort(compareMediaItems);
+  }
 
   // Play Media Trigger
   const handlePlayMedia = (

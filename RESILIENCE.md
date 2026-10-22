@@ -3,6 +3,27 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Global Newest Release Sort Monotonicity Alignment and Franchise Part Decoupling - 2026-10-21
+
+- Problem Statement & Root Cause:
+  1. *Sort Inversion via Franchise Grouping*: In `src/App.tsx`, catalog media items were previously grouped into franchise clusters (`relatedGroups`) unconditionally across all sort criteria (`popular`, `diggys-favorites`, `newest`, `oldest`, `rating`, `title`).
+  2. *Ascending Sub-sort within Clustered Groups*: Clustered groups were flattened by ordering parts ascending (`getRelatedMediaPart(a) - getRelatedMediaPart(b)`). When a franchise had a new continuation (e.g., Solo Leveling Season 2 in 2025), the group was evaluated by its latest release year (2025), but Part 1 (2024) was rendered first in the DOM, producing visible chronological inversions in the "Newest Release" view.
+- Implementation:
+  1. *Decoupled Franchise Clustering*: In `src/App.tsx`, scoped `relatedGroups` clustering strictly to `sortBy === 'popular' || sortBy === 'diggys-favorites'`.
+  2. *Direct Attribute Sorting*: Explicit attribute sorts (`newest`, `oldest`, `rating`, `title`) now directly sort `mediaItems` through `compareMediaItems` without grouping into franchise clusters.
+  3. *Strict Monotonicity & Tiebreakers*:
+     - `newest`: Evaluates release year delta `(b.year - a.year)`. On year match, orders related franchise parts descending `(getRelatedMediaPart(b) - getRelatedMediaPart(a))` to display the latest part first, followed by `(getPopularityScore(b) - getPopularityScore(a))` as the final tiebreaker.
+     - `oldest`: Evaluates release year delta `(a.year - b.year)`. On year match, orders related franchise parts ascending `(getRelatedMediaPart(a) - getRelatedMediaPart(b))`, followed by popularity score.
+- Verification:
+  - All 8 contract audits passed cleanly (`audit:catalog:admission`, `audit:relay`, `audit:provider-health`, `audit:safeguards`, `audit:canary:contract`, `audit:catalog:policy`, `audit:api-boundary`, `audit:watch-providers`).
+  - Production build compiled bundle `dist/assets/index-CdZx2ByN.js`.
+  - Deployed to Cloudflare Pages (`https://6681646d.viewmaxxing.pages.dev` and `https://view.maxxtopia.com`).
+  - Automated Playwright canary verified production live across all 4 categories ("All", "Movies", "TV Shows", "Anime"):
+    - "All" tab: 0 inversions across all titles (ordered strictly 2026 -> 2025 -> 2024 -> ... -> 1972).
+    - "Movies" tab: 0 inversions across all titles (ordered strictly 2026 -> 2025 -> ...).
+    - "TV Shows" tab: 0 inversions across all titles (ordered strictly 2026 -> 2025 -> ...).
+    - "Anime" tab: 0 inversions across all titles (ordered strictly 2026 -> 2025 -> ...).
+
 ## The Future Diary (Mirai Nikki) Admission and English Dub / Sub Verification - 2026-10-21
 
 - Catalog Admission and Evidence-Backed Verification:
