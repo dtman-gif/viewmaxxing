@@ -39,6 +39,7 @@ const GOGO_ANIME_SOURCE_TTL_MS = 5 * 60 * 1000;
 // upstream GogoAnime / MegaVid routes are requested.
 const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
   '146066': 51180, // Classroom of the Elite 3rd Season
+  '180745': 59708, // Classroom of the Elite 4th Season
   '176496': 58567, // Solo Leveling S2
   '21355': 31240,  // Re:Zero S1
   '108632': 39587, // Re:Zero S2 Part 1
@@ -89,6 +90,9 @@ const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
   '1': 1,          // Cowboy Bebop
   '5114': 5114,    // Fullmetal Alchemist: Brotherhood
   '10620': 10620,  // Future Diary (Mirai Nikki)
+  '21175': 30694,  // Dragon Ball Super
+  '21087': 30276,  // One Punch Man S1
+  '21459': 31964,  // My Hero Academia S1
 };
 const GOGO_SOURCE_HEADERS = {
   Accept: '*/*',

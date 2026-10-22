@@ -3,6 +3,48 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Major 2024–2026 Catalog Expansion: Classroom of the Elite Season 4, 6 Blockbuster Movies, Jujutsu Kaisen, Dragon Ball Super, and Prestige TV - 2026-10-22
+
+- Catalog Admission & Evidence-Backed Verification:
+  1. *Classroom of the Elite Season 4 Admission*:
+     - Title metadata: `classroom-of-the-elite-anime` (TMDB `72517`, IMDb `tt7146522`, year `2026`, `providerYearAliases: [2017, 2022, 2024]`, rating `8.3`, seasons: 4, episodes: 54).
+     - Season 4 (*4th Season: Second Year, First Semester*, AniList `180745`, MAL `59708`, 16 episodes) aired Spring 2026.
+     - Added AniList `180745` -> MAL `59708` override to `GOGO_MAL_ID_OVERRIDES` in `functions/api/vidnest/[[path]].ts`.
+     - Updated `LATEST_SHOW_SEASONS['Classroom of the Elite']` to 4 seasons: S1 (12 eps), S2 (13 eps), S3 (13 eps), S4 (16 eps).
+     - Verified both English Dub and Japanese Sub on MegaVid upstream CDN and native player.
+  2. *Anime Catalog Audit & MAL Bridge Hardening*:
+     - Audited existing catalog anime (*Demon Slayer*, *Bleach: TYBW*, *Re:Zero*, *DanDaDan*, *Blue Lock*, *Slime*, *Shield Hero*, *Solo Leveling*); all verified up to date with their latest aired seasons.
+     - Hardened AniList -> MAL overrides in `functions/api/vidnest/[[path]].ts` for `21175: 30694` (*Dragon Ball Super*), `21087: 30276` (*One-Punch Man*), and `21459: 31964` (*My Hero Academia*).
+     - Admitted `'jujutsu-kaisen-series'` (S1 + S2 Shibuya Incident) and `'dragon-ball-super'` (131 episodes) to `POPULAR_ANIME_ADDITIONS` filter.
+  3. *6 Blockbuster 2024 Movies Admitted*:
+     - Added verified 2024 movie hit releases to `RECENT_MOVIE_ADDITIONS` in `src/services/mediaService.ts`:
+       - *Sonic the Hedgehog 3* (TMDB `939243`, IMDb `tt18259086`, rating 7.6)
+       - *Bad Boys: Ride or Die* (TMDB `573435`, IMDb `tt4919268`, rating 7.3)
+       - *A Quiet Place: Day One* (TMDB `762441`, IMDb `tt13433802`, rating 6.6)
+       - *Smile 2* (TMDB `1100782`, IMDb `tt29268110`, rating 6.6)
+       - *Nosferatu* (TMDB `426063`, IMDb `tt5040012`, rating 6.7)
+       - *Joker: Folie à Deux* (TMDB `889737`, IMDb `tt11315808`, rating 5.4)
+  4. *5 Prestige TV Series Unlocked*:
+     - Admitted to `POPULAR_TV_ADDITIONS` filter in `src/services/mediaService.ts`:
+       - *The Office* (TMDB `2316`, S1-S9, 201 episodes)
+       - *The Wire* (TMDB `1438`, S1-S5, 60 episodes)
+       - *Succession* (TMDB `76331`, S1-S4, 39 episodes)
+       - *Ozark* (TMDB `63351`, S1-S4, 44 episodes)
+       - *Black Mirror* (TMDB `42009`, S1-S7, 33 episodes)
+  5. *Search Aliases and Popularity Weights*:
+     - Added weights in `POPULAR_WEIGHTS` and aliases in `SEARCH_ALIASES`.
+  6. *Admission Baseline Update*:
+     - Baseline expanded from 368 titles / 11,455 episodes to 381 titles / 12,011 episodes (+13 titles, +556 episodes) in `scripts/catalog_admission_baseline.json`.
+- Production Verification:
+  - All 8 contract audits passed cleanly (`audit:catalog:admission`, `audit:relay`, `audit:provider-health`, `audit:safeguards`, `audit:canary:contract`, `audit:catalog:policy`, `audit:api-boundary`, `audit:watch-providers`).
+  - Production build compiled bundle `dist/assets/index-O9M4r3yY.js`.
+  - Deployed to Cloudflare Pages (`https://e836fffb.viewmaxxing.pages.dev` and `https://view.maxxtopia.com`).
+  - Automated Playwright canary verified live on production (`view.maxxtopia.com`):
+    - *Classroom of the Elite* S4E1: `readyState: 4`, duration `1419.96s`, playhead delta `+5.90s`.
+    - *Sonic the Hedgehog 3*: `readyState: 4`, duration `6605.35s`, playhead delta `+6.02s`.
+    - *Jujutsu Kaisen* S1E1: `readyState: 4`, duration `1435.07s`, playhead delta `+5.92s`.
+    - *Succession* S1E1: `readyState: 4`, duration `3707.48s`, playhead delta `+5.96s`.
+
 ## Tulsa King Series Admission, Season 4 Airing Support, and Native Playback Verification - 2026-10-21
 
 - Catalog Admission & Evidence-Backed Verification:
