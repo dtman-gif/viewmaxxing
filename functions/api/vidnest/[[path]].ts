@@ -88,6 +88,7 @@ const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
   '20605': 22319,  // Tokyo Ghoul S1
   '1': 1,          // Cowboy Bebop
   '5114': 5114,    // Fullmetal Alchemist: Brotherhood
+  '10620': 10620,  // Future Diary (Mirai Nikki)
 };
 const GOGO_SOURCE_HEADERS = {
   Accept: '*/*',

@@ -3,6 +3,26 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## The Future Diary (Mirai Nikki) Admission and English Dub / Sub Verification - 2026-10-21
+
+- Catalog Admission and Evidence-Backed Verification:
+  1. *Title Identity and Metadata*: Admitted *The Future Diary* (`future-diary`, TMDB `46671`, IMDb `tt2069441`, AniList `10620`, MAL `10620`, year 2011, rating 7.6, 26 episodes) to the Anime catalog.
+  2. *Aliases*: Added search aliases `['Future Diary', 'Mirai Nikki']` in `src/services/mediaService.ts` so all naming variations match immediately.
+  3. *AniList & MAL ID Overrides*: Pre-populated `'10620': 10620` in `GOGO_MAL_ID_OVERRIDES` inside `functions/api/vidnest/[[path]].ts`.
+  4. *Evidence-Backed Upstream Probing*: Verified all 26 episodes on upstream MegaVid for both English Dub and Japanese Sub. All 26 episodes returned status `ok` with valid streams.
+  5. *Admission Baseline Update*: Updated `scripts/catalog_admission_baseline.json` to 367 titles and added `"future-diary": { "1": 26 }`.
+- Verification:
+  - All 8 contract audits passed cleanly (`audit:catalog:admission`, `audit:relay`, `audit:provider-health`, `audit:safeguards`, `audit:canary:contract`, `audit:catalog:policy`, `audit:api-boundary`, `audit:watch-providers`).
+  - Production build compiled successfully (`dist/assets/index-BzPv2Etr.js`).
+  - Deployed to Cloudflare Pages (`https://f8f153f1.viewmaxxing.pages.dev` and `https://view.maxxtopia.com`).
+  - Edge endpoints verified:
+    - Episode 1 Dub (`10620/1/dub`): HTTP 200, valid `#EXTM3U` HLS stream.
+    - Episode 26 Dub (`10620/26/dub`): HTTP 200, valid `#EXTM3U` HLS stream.
+  - Native browser canary passed with Playwright on live production (`view.maxxtopia.com`):
+    - Searched "Future Diary", opened details modal, clicked Play Episode 1.
+    - Video reached `readyState: 4` in 4 attempts, duration `1519.82s`, playhead advanced from `15.16s` to `18.19s`, and played in English Dub on `vidnest-dub`.
+
+
 ## Black Clover S1-S5 English Dub Repair, MegaVid CDN Origin Header Injection, and Edge Outage Bypass - 2026-10-21
 
 - Root Cause Analysis and Upstream Outage Resolution:

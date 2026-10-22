@@ -4063,6 +4063,25 @@ const CATALOG_DATA: MediaItem[] = [
     ]),
   },
   {
+    id: 'future-diary',
+    tmdbId: '46671',
+    imdbId: 'tt2069441',
+    title: 'The Future Diary',
+    kind: 'Anime',
+    year: 2011,
+    rating: 7.6,
+    poster: 'https://image.tmdb.org/t/p/w500/rQScQD92q6CYAGL0DWQQNxjuVVh.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/86JFnMyoj6Mk8P66QoT4NLkiMO7.jpg',
+    synopsis: "Yukiteru Amano is a loner who spends his time writing in his cell phone diary. His life changes dramatically when Deus Ex Machina, the God of Time and Space, turns his diary into a Future Diary that predicts the next 90 days. He must now participate in a deadly battle royale against 11 other diary holders to become the new God of Time and Space, aided by his obsessive stalker Yuno Gasai.",
+    genres: ['Animation', 'Action', 'Anime', 'English Dub', 'Psychological', 'Thriller', 'Mystery'],
+    anilistSeasonIds: {'1':'10620'},
+    seasonsCount: 1,
+    episodesCount: 26,
+    seasons: generateSeasons('The Future Diary', [
+      { season: 1, epCount: 26 }
+    ]),
+  },
+  {
     id: 'demon-slayer',
     tmdbId: '85937',
     imdbId: 'tt9335498',
@@ -6742,6 +6761,7 @@ const SEARCH_ALIASES: Record<string, string[]> = {
   'lord-of-the-rings-return-king': ['The Lord of the Rings Return of the King'],
   gladiator: ['Gladiator 2000'],
   'deadpool-and-wolverine-2024': ['Deadpool and Wolverine'],
+  'future-diary': ['Future Diary', 'Mirai Nikki'],
 };
 
 export function searchCatalog(query: string, category: string = 'All'): MediaItem[] {
