@@ -3,6 +3,29 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Tulsa King Series Admission, Season 4 Airing Support, and Native Playback Verification - 2026-10-21
+
+- Catalog Admission & Evidence-Backed Verification:
+  1. *Title Identity & Metadata*: Admitted *Tulsa King* (`tulsa-king`, TMDB `153312`, IMDb `tt16358384`, year 2026, `providerYearAliases: [2022, 2024, 2025]`, rating 8.3, 4 seasons, 30 episodes) to the TV Shows catalog.
+  2. *Airing Season Support*: Season 4 premiered on October 16, 2026 (`W.W.D.D.`). Following the strict policy that only released episodes may be admitted (avoiding synthetic unreleased slots), Season 4 is admitted with Episode 1 (`epCount: 1`). Previous completed seasons are fully admitted: Season 1 (9 episodes), Season 2 (10 episodes), Season 3 (10 episodes).
+  3. *Search Aliases*: Added `['Tulsa King', 'Tusla King']` in `SEARCH_ALIASES` within `src/services/mediaService.ts` so common user queries and typos immediately match the title card.
+  4. *Upstream Edge & Native HLS Verification*:
+     - Season 1 Episode 9 (`tv/153312/1/9`): HTTP 200, valid streams.
+     - Season 2 Episode 10 (`tv/153312/2/10`): HTTP 200, valid streams.
+     - Season 3 Episode 10 (`tv/153312/3/10`): HTTP 200, valid streams.
+     - Season 4 Episode 1 (`tv/153312/4/1`): HTTP 200, 1080p English HLS stream (`#EXTM3U`, `RESOLUTION=1920x1080`, `LANGUAGE="eng"`).
+     - Season 4 Episode 2 (`tv/153312/4/2`): Fails closed (504, not aired yet until 2026-10-23), confirming strict real-episode bounds.
+  5. *Admission Baseline Update*: Updated `scripts/catalog_admission_baseline.json` (368 titles, 11,455 episodes, `tulsa-king: { "1": 9, "2": 10, "3": 10, "4": 1 }`).
+- Production Verification:
+  - All 8 contract audits passed cleanly (`audit:catalog:admission`, `audit:relay`, `audit:provider-health`, `audit:safeguards`, `audit:canary:contract`, `audit:catalog:policy`, `audit:api-boundary`, `audit:watch-providers`).
+  - Production build compiled bundle `dist/assets/index-Iv6bRmTQ.js`.
+  - Deployed to Cloudflare Pages (`https://dfcb4ed7.viewmaxxing.pages.dev` and `https://view.maxxtopia.com`).
+  - Automated Playwright canary verified live on production (`view.maxxtopia.com`):
+    - Search alias `'tusla king'` matched card and opened modal.
+    - All 4 seasons rendered in modal: Season 1 (9 Eps), Season 2 (10 Eps), Season 3 (10 Eps), Season 4 (1 Eps).
+    - Season 4 Episode 1 clicked and player opened.
+    - Video reached `readyState: 4`, duration `2664.28s`, and playhead advanced from `16.56s` to `20.59s`.
+
 ## Global Newest Release Sort Monotonicity Alignment and Franchise Part Decoupling - 2026-10-21
 
 - Problem Statement & Root Cause:
