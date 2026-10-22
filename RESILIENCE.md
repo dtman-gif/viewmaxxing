@@ -3,6 +3,25 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## A Minecraft Movie (2025) Poster and Backdrop Alignment and Verification - 2026-10-22
+
+- Issue & Root Cause:
+  - *A Minecraft Movie (2025)* (`a-minecraft-movie-2025`, TMDB `950387`, IMDb `tt3566834`) had mismatched placeholder artwork pointing to assets from an unrelated title (*Deva*):
+    - Poster: `https://image.tmdb.org/t/p/w500/4wKpglgZYMYpISMdThgdqS1TSQc.jpg` (erroneous *Deva* key art).
+    - Backdrop: `https://image.tmdb.org/t/p/w1280/lqHt4icP1GTaNBeVTxTrwTZdoAW.jpg` (erroneous *Deva* still).
+- Implementation:
+  - Updated `src/services/mediaService.ts` with official verified TMDB assets:
+    - Poster: `https://image.tmdb.org/t/p/w500/yFHHfHcUgGAxziP1C3lLt0q2T4s.jpg` (official English theatrical key art featuring Jack Black as Steve and Jason Momoa).
+    - Backdrop: `https://image.tmdb.org/t/p/w1280/2Nti3gYAX513wvhp8IiLL6ZDyOm.jpg` (official Overworld panoramic landscape).
+  - Added `'a-minecraft-movie-2025': ['Minecraft', 'A Minecraft Movie', 'Minecraft Movie']` to `SEARCH_ALIASES`.
+- Verification & Deployment:
+  - Full audit suite passed cleanly: `npm run build` compiled bundle `dist/assets/index-C2XzjlzV.js`.
+  - Deployed to Cloudflare Pages (`https://4510273f.viewmaxxing.pages.dev` and `https://view.maxxtopia.com`).
+  - Automated Playwright canary verified live on production:
+    - Searched "Minecraft"; card rendered with official poster `yFHHfHcUgGAxziP1C3lLt0q2T4s.jpg`.
+    - Modal opened with official backdrop `2Nti3gYAX513wvhp8IiLL6ZDyOm.jpg`.
+    - Native video playback verified: `readyState: 4`, duration `6069.5s`, and playhead advanced smoothly (`+5.92s`).
+
 ## Major 2024–2026 Catalog Expansion: Classroom of the Elite Season 4, 6 Blockbuster Movies, Jujutsu Kaisen, Dragon Ball Super, and Prestige TV - 2026-10-22
 
 - Catalog Admission & Evidence-Backed Verification:
