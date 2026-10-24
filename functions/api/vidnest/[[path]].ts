@@ -38,6 +38,7 @@ const GOGO_ANIME_SOURCE_TTL_MS = 5 * 60 * 1000;
 // Source-verified AniList -> MAL bridge mappings for anime titles when
 // upstream GogoAnime / MegaVid routes are requested.
 const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
+  '1362': 1362,    // Street Fighter II: The Animated Movie
   '146066': 51180, // Classroom of the Elite 3rd Season
   '180745': 59708, // Classroom of the Elite 4th Season
   '176496': 58567, // Solo Leveling S2
@@ -156,7 +157,7 @@ function isApprovedMegavidTrack(value: unknown): value is string {
     const url = new URL(value);
     return url.protocol === 'https:'
       && (MEGAVID_SOURCE_HOSTS.has(url.hostname) || url.hostname.endsWith('.broforgotsave.online') || url.hostname.endsWith('.krussdomi.com') || url.hostname.endsWith('.megavid.se') || url.hostname.endsWith('.megavid.buzz'))
-      && (url.pathname.startsWith('/sub/') || url.pathname.includes('/subtitles/') || url.pathname.endsWith('.srt') || url.pathname.endsWith('.vtt'));
+      && (url.pathname.startsWith('/sub/') || url.pathname.includes('/subtitles/') || url.pathname.endsWith('.srt') || url.pathname.endsWith('.vtt') || url.pathname.endsWith('/asset.txt') || url.pathname.includes('/asset.txt'));
   } catch {
     return false;
   }

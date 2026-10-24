@@ -238,6 +238,10 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
     return directUrl ? [byId('supah-direct-vault')].filter(Boolean) as StreamServer[] : [];
   }
 
+  if (item.id === 'street-fighter-ii-movie') {
+    return [byId('vidnest-dub'), byId('vidnest-sub')].filter(Boolean) as StreamServer[];
+  }
+
   // SAKAMOTO DAYS is one 22-episode Season 1 split into two cours. Its
   // verified TMDB TV route contains both cours; the AniList Part 1 route only
   // contains episodes 1-11, so do not expose a dead Dub button for 12-22.
@@ -5042,6 +5046,20 @@ const ANIME_MOVIE_ADDITIONS: MediaItem[] = [
     synopsis: 'A witch curses young Sophie into old age, sending her into the world of the wizard Howl and his magical moving castle.',
     genres: ['Animation', 'Adventure', 'Fantasy', 'Romance', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
   },
+  {
+    id: 'street-fighter-ii-movie',
+    tmdbId: '12613',
+    imdbId: 'tt0114563',
+    title: 'Street Fighter II: The Animated Movie',
+    kind: 'Movie',
+    year: 1994,
+    rating: 7.6,
+    poster: 'https://image.tmdb.org/t/p/w500/dZ1rqmE4eIhPbUCr7sn2Pw2wwGW.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/ckjqoqCGbPyf8HknxXu4hXS9N4M.jpg',
+    synopsis: 'Bison, the ruthless leader of the international terrorist organization Shadowlaw, has been desperately searching for the greatest fighter on the planet for years. He finds it in Ryu, a young wanderer who never stays in one place long enough for Bison to find him.',
+    genres: ['Animation', 'Action', 'Adventure', 'Anime', 'Anime Movies', 'Movie', 'English Dub'],
+    anilistSeasonIds: { 1: '1362' },
+  },
 ];
 
 const ANIMATED_MOVIE_ADDITIONS: MediaItem[] = [
@@ -6878,6 +6896,7 @@ export function getFeaturedItems(category: string = 'All'): MediaItem[] {
 }
 
 const SEARCH_ALIASES: Record<string, string[]> = {
+  'street-fighter-ii-movie': ['Street Fighter', 'Streetfighter', 'Street Fighter 2', 'Street Fighter II', 'Street Fighter Movie'],
   'dune-part-two': ['Dune Part Two', 'Dune Part 2'],
   'weak-hero': ['Weak Hero Class 1', 'Weak Hero Class 2'],
   'bloodhounds': ['Bloodhound'],
