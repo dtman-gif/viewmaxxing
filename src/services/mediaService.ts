@@ -5685,6 +5685,20 @@ const COMEDY_MOVIE_ADDITIONS: MediaItem[] = [
 // English provider stream verified against the popup-free resolver.
 const RECENT_MOVIE_ADDITIONS: MediaItem[] = [
   {
+    id: 'street-fighter-2026',
+    tmdbId: '1153576',
+    imdbId: 'tt27419420',
+    title: 'Street Fighter (2026)',
+    kind: 'Movie',
+    year: 2026,
+    rating: 7.5,
+    poster: 'https://image.tmdb.org/t/p/w500/dJPT2Uf12X6aFg8i5N67NTpIZ9t.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/5H5YphHsQmkQhrw13Wv1whCZKtN.jpg',
+    synopsis: 'In 1993, estranged Street Fighters Ryu and Ken Masters are thrown back into combat when the mysterious Chun-Li recruits them for the next World Warrior Tournament: a brutal clash of fists, fate, and fury. But behind this battle royale lies a deadly conspiracy that forces them to face off against each other and the demons of their past.',
+    genres: ['Action', 'Fantasy', 'Adventure', 'Movie'],
+    featured: true,
+  },
+  {
     id: 'buddy-2026',
     tmdbId: '1514026',
     imdbId: 'tt37281055',
@@ -6696,6 +6710,7 @@ export const POPULAR_WEIGHTS: Record<string, number> = {
   'smile-2': 935,
   'nosferatu': 930,
   'joker-folie-a-deux': 925,
+  'street-fighter-2026': 950,
   'obsession-2026': 940,
   'backrooms-2026': 935,
   'sinners-2025': 930,
@@ -6816,6 +6831,7 @@ export function getFeaturedItems(category: string = 'All'): MediaItem[] {
 
   if (category === 'Movies') {
     featuredIds = [
+      'street-fighter-2026',
       'obsession-2026',
       'backrooms-2026',
       'sinners-2025',
@@ -6896,6 +6912,7 @@ export function getFeaturedItems(category: string = 'All'): MediaItem[] {
 }
 
 const SEARCH_ALIASES: Record<string, string[]> = {
+  'street-fighter-2026': ['Street Fighter', 'Streetfighter', 'Street Fighter 2026', 'Street Fighter Movie 2026'],
   'street-fighter-ii-movie': ['Street Fighter', 'Streetfighter', 'Street Fighter 2', 'Street Fighter II', 'Street Fighter Movie'],
   'dune-part-two': ['Dune Part Two', 'Dune Part 2'],
   'weak-hero': ['Weak Hero Class 1', 'Weak Hero Class 2'],
