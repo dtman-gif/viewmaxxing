@@ -587,6 +587,27 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     return providerPlaybackPausedResponse(policy);
   }
 
+  if (!isProviderEnabled(policy, policyProvider)) {
+    return json({
+      error: 'This provider is temporarily disabled while its route is reviewed.',
+      code: 'provider_disabled',
+    }, 503, {
+      'x-viewmaxxing-provider-state': 'disabled',
+    });
+  }
+
+  // The GogoAnime/MegaVid resolver is an independently verified source path;
+  // it does not use the shared VidNest resolver/egress edge below. Try it
+  // before the page-level shared-upstream gate so an anime title can still
+  // play during a VidNest incident without reopening the failed routes.
+  if (isAnimeRoute && provider === 'gogoanime') {
+    const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub');
+    if (fallback) {
+      return json(fallback, 200, { 'x-viewmaxxing-anime-fallback': 'gogoanime' });
+    }
+    return json({ error: 'No verified GogoAnime source is available for this episode.' }, 404);
+  }
+
   // The health worker writes a short-lived page-level gate when every
   // approved route is down. Apply that gate here as a second containment
   // boundary in case a browser has a stale pulse or calls the relay directly.
@@ -608,23 +629,6 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
       expiresAt: Date.now() + Math.max(GLOBAL_CIRCUIT_TTL_MS, gateSeconds * 1000),
     });
   }
-  if (!isProviderEnabled(policy, policyProvider)) {
-    return json({
-      error: 'This provider is temporarily disabled while its route is reviewed.',
-      code: 'provider_disabled',
-    }, 503, {
-      'x-viewmaxxing-provider-state': 'disabled',
-    });
-  }
-
-  if (isAnimeRoute && provider === 'gogoanime') {
-    const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub');
-    if (fallback) {
-      return json(fallback, 200, { 'x-viewmaxxing-anime-fallback': 'gogoanime' });
-    }
-    return json({ error: 'No verified GogoAnime source is available for this episode.' }, 404);
-  }
-
   const circuitUntil = await readScopedCircuit(circuitScope);
   if (circuitUntil && !(await allowCircuitFallbackProbe(policyProvider, circuitScope))) {
     if (isAnimeRoute) {

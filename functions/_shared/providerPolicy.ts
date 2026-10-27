@@ -1,6 +1,6 @@
 import { readEdgeJson, writeEdgeJson } from './edgeCache';
 
-export const APPROVED_PROVIDER_IDS = ['lamda', 'prime', 'moviebox', 'videasy', 'zeta', 'catflix', 'hianime'] as const;
+export const APPROVED_PROVIDER_IDS = ['catflix', 'zeta', 'lamda', 'delta', 'filxer', 'prime', 'moviebox', 'videasy', 'hianime'] as const;
 export type ApprovedProviderId = typeof APPROVED_PROVIDER_IDS[number];
 
 type KVNamespaceLike = {
@@ -12,9 +12,12 @@ export type ProviderRuntimeEnv = {
   VIEWMAXXING_RUNTIME?: KVNamespaceLike;
 };
 
+export type ProviderPlaybackMode = 'normal' | 'browse-only';
+
 export type ProviderPolicy = {
   version: number;
   disabledProviders: ApprovedProviderId[];
+  playbackMode: ProviderPlaybackMode;
   reason: string | null;
   updatedAt: string | null;
   expiresAt: number | null;
@@ -25,6 +28,7 @@ const POLICY_CACHE_TTL_MS = 15_000;
 const DEFAULT_POLICY: ProviderPolicy = {
   version: 1,
   disabledProviders: [],
+  playbackMode: 'normal',
   reason: null,
   updatedAt: null,
   expiresAt: null,
@@ -46,6 +50,9 @@ export function sanitizeProviderPolicy(value: unknown): ProviderPolicy {
   const expiresAt = Number.isFinite(record.expiresAt) && Number(record.expiresAt) > 0
     ? Number(record.expiresAt)
     : null;
+  const playbackMode: ProviderPlaybackMode = record.playbackMode === 'browse-only'
+    ? 'browse-only'
+    : 'normal';
 
   // An expired remote policy must not keep a route disabled forever. The
   // default remains fail-open to the last-known-good application behavior.
@@ -54,6 +61,7 @@ export function sanitizeProviderPolicy(value: unknown): ProviderPolicy {
   return {
     version,
     disabledProviders,
+    playbackMode,
     reason: typeof record.reason === 'string' ? record.reason.slice(0, 180) : null,
     updatedAt: typeof record.updatedAt === 'string' ? record.updatedAt : null,
     expiresAt,

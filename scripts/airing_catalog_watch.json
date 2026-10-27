@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "checks": [
+    {
+      "itemId": "black-clover-series",
+      "season": 5,
+      "anilistId": "195604"
+    }
+  ]
+}

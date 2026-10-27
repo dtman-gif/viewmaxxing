@@ -3,6 +3,39 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## VidNest v2 Key Rotation, Official Availability Removal, and Provider Recovery - 2026-10-27
+
+- Incident and root cause:
+  - The live VidNest resolver continued returning HTTP 200 encrypted `v: 2`
+    payloads, but the previous Viewmaxxing AES-GCM secret failed authentication.
+  - VidNest's current player bundle uses the rotated secret
+    `K3p8vQ2mX9rL5wZ0fN7bG1sH4tJ6dC9_y8S3wM1nQ5pL2`; the former key remains a
+    bounded compatibility fallback for staggered upstream rollout.
+  - The failure affected the shared `vidnest-resolver-egress` domain, including
+    the product label `Blue VOD`, which maps to `lamda` / `ophim` rather than an
+    independent provider network.
+- Implementation:
+  - Updated `functions/_shared/vidnestCrypto.ts` and the browser copy in
+    `src/services/directPlaybackService.ts` to try the current key first and
+    the previous key second.
+  - Kept the existing provider allowlists, nonce requirement, native identity /
+    duration / advancing-playhead gates, circuit breaker, and browse-only policy.
+  - Removed the title-details Official Availability box while leaving provider
+    playback admission and the contract audit intact.
+  - The Gogo/MegaVid anime fallback remains independently scoped and is attempted
+    before the shared incident gate only for the approved `gogoanime` route.
+- Verification before publish:
+  - Direct live probe of `new.vidnest.fun/hianime/anime/21355/1/dub/hd-2`
+    returned HTTP 200 with a matching nonce; the new key decrypted the payload
+    and the old key failed authentication.
+  - `npx tsc --noEmit`, `node --check scripts/playback_audit.mjs`, all eight
+    documented contract audits, and `npm run build` passed.
+- Remaining production gates:
+  - Refresh `/api/provider-health?refresh=...` after deployment and confirm the
+    page-level incident clears.
+  - Verify Re:Zero S1/S2/S3/S4 and one Blue VOD title in a native browser canary;
+    HTTP 200 or an HLS manifest alone is not playback proof.
+
 ## A Minecraft Movie (2025) Poster and Backdrop Alignment and Verification - 2026-10-22
 
 - Issue & Root Cause:

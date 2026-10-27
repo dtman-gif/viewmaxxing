@@ -284,17 +284,18 @@ function decodeVidNestEnvelope(data: string): string {
   return new TextDecoder().decode(new Uint8Array(bytes));
 }
 
-const VIDNEST_V2_SECRET = 'F9k2mR8vL4qP7wY1zN0fG3bS6tH5jC8d_x4R7vN2mP9qL1';
+// Match the provider's current player bundle and tolerate a staggered key
+// rollout so a rotated VidNest secret does not take the browser fallback down.
+const VIDNEST_V2_SECRETS = [
+  'K3p8vQ2mX9rL5wZ0fN7bG1sH4tJ6dC9_y8S3wM1nQ5pL2',
+  'F9k2mR8vL4qP7wY1zN0fG3bS6tH5jC8d_x4R7vN2mP9qL1',
+] as const;
 
 async function decryptVidNestPayload(payload: unknown): Promise<any> {
   if (!payload || typeof payload !== 'object') return null;
   const envelope = payload as { v?: number; d?: string; n?: string; encrypted?: boolean; data?: unknown };
 
   if (envelope.v === 2 && typeof envelope.d === 'string' && typeof envelope.n === 'string') {
-    const keyBytes = new TextEncoder().encode(`${envelope.n}|${VIDNEST_V2_SECRET}`);
-    const hash = await crypto.subtle.digest('SHA-256', keyBytes);
-    const key = await crypto.subtle.importKey('raw', hash, 'AES-GCM', false, ['decrypt']);
-
     const b64 = envelope.d.replace(/-/g, '+').replace(/_/g, '/');
     const padded = b64.padEnd(b64.length + (4 - (b64.length % 4)) % 4, '=');
     const binStr = atob(padded);
@@ -303,13 +304,24 @@ async function decryptVidNestPayload(payload: unknown): Promise<any> {
 
     const iv = raw.slice(0, 12);
     const data = raw.slice(12);
-    const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
-    const text = new TextDecoder().decode(decrypted);
-    try {
-      return JSON.parse(text);
-    } catch {
-      return text;
+    let lastError: unknown = null;
+    for (const secret of VIDNEST_V2_SECRETS) {
+      try {
+        const keyBytes = new TextEncoder().encode(`${envelope.n}|${secret}`);
+        const hash = await crypto.subtle.digest('SHA-256', keyBytes);
+        const key = await crypto.subtle.importKey('raw', hash, 'AES-GCM', false, ['decrypt']);
+        const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
+        const text = new TextDecoder().decode(decrypted);
+        try {
+          return JSON.parse(text);
+        } catch {
+          return text;
+        }
+      } catch (error) {
+        lastError = error;
+      }
     }
+    throw lastError instanceof Error ? lastError : new Error('VidNest response could not be decrypted.');
   }
 
   if (!envelope.encrypted) return payload;

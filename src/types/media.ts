@@ -1,4 +1,5 @@
 export type MediaKind = 'Movie' | 'Series' | 'Anime';
+export type EpisodeAudio = 'dub' | 'sub';
 
 export interface Episode {
   id: string;
@@ -12,6 +13,11 @@ export interface Episode {
   isFiller?: boolean;
   /** False when the catalog keeps the real episode count but no safe route is verified. */
   playbackAvailable?: boolean;
+  /**
+   * Optional episode-level certification. When present, only these anime
+   * audio tracks may be offered; an omitted value keeps the normal route set.
+   */
+  verifiedAudio?: EpisodeAudio[];
 }
 
 export type Int = number;
@@ -32,6 +38,11 @@ export interface MediaItem {
   poster: string;
   backdrop: string;
   year: number;
+  /**
+   * Explicit provider metadata aliases for legitimate festival or territory
+   * release years. The displayed/catalog year remains `year`.
+   */
+  providerYearAliases?: number[];
   synopsis: string;
   rating?: number;
   genres: string[];
@@ -55,8 +66,12 @@ export interface MediaItem {
   featured?: boolean;
   status?: 'offline' | 'cam';
   statusNote?: string;
-  /** A live TMDB discovery card is playable on demand, but not pre-certified. */
-  catalogOrigin?: 'curated' | 'live';
+  /**
+   * `pending` is a browse-only admission state. It is used for a newly added
+   * candidate until strict route checks and a native playback canary certify
+   * the title. `live` is retained for compatibility with older cached cards.
+   */
+  catalogOrigin?: 'curated' | 'live' | 'pending';
 }
 
 export interface StreamServer {

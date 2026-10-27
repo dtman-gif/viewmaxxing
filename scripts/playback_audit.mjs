@@ -1,15 +1,25 @@
 import { build } from 'esbuild';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
+const execFileAsync = promisify(execFile);
 const defaultOrigin = process.env.VIEWMAXXING_ORIGIN || 'https://view.maxxtopia.com';
 const alphabet = 'RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/=';
 const unsafeMediaMarkers = /\b(?:cam|hdcam|camrip|telesync|telecine|hdts|tsrip|watermark|trailer|teaser|promo)\b/i;
 const mediaProbeTimeoutMs = 9_000;
 const routeTimeoutMs = 20_000;
+const durationProbeTimeoutMs = 20_000;
+const hlsCanaryMaxPlaylistDepth = 2;
+const hlsCanaryReadBytes = 1024;
+const hlsCanaryVariantSamples = 3;
+const hlsCanarySegmentSamples = 2;
+const movieBoxApprovedHosts = new Set(['bcdn.hakunaymatata.com', 'macdn.aoneroom.com']);
+const ffprobeCommand = process.env.VIEWMAXXING_FFPROBE || (process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe');
 
 function parseArgs(argv) {
   const options = {
@@ -19,9 +29,13 @@ function parseArgs(argv) {
     delayMs: 350,
     out: '',
     resume: '',
+    filter: '',
     limit: 0,
     includeLive: true,
     allowBlocked: false,
+    strict: false,
+    failOnYearDrift: false,
+    requireDuration: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -32,9 +46,13 @@ function parseArgs(argv) {
     else if (arg === '--delay-ms' && next) options.delayMs = Math.max(0, Math.min(5000, Number(next) || 0));
     else if (arg === '--out' && next) options.out = next;
     else if (arg === '--resume' && next) options.resume = next;
+    else if (arg === '--filter' && next) options.filter = next.trim();
     else if (arg === '--limit' && next) options.limit = Math.max(0, Number(next) || 0);
     else if (arg === '--no-live') options.includeLive = false;
     else if (arg === '--allow-blocked') options.allowBlocked = true;
+    else if (arg === '--strict') options.strict = true;
+    else if (arg === '--fail-on-year-drift') options.failOnYearDrift = true;
+    else if (arg === '--require-duration') options.requireDuration = true;
   }
   if (!['full', 'edges'].includes(options.mode)) throw new Error(`Unsupported mode: ${options.mode}`);
   options.origin = options.origin.replace(/\/$/, '');
@@ -206,14 +224,36 @@ function identityText(value) {
 
 function identityMatches(text, title) {
   const normalized = normalizeIdentity(text);
-  const tokens = identityTokens(title);
-  return tokens.length > 0 && tokens.every(token => normalized.includes(token));
+  const titleVariants = [
+    title,
+    String(title).replace(/\([^)]*\)/g, ' '),
+    String(title).replace(/\b(?:animated|live action|series|show)\b/gi, ' '),
+  ];
+  return titleVariants.some(variant => {
+    const tokens = identityTokens(variant);
+    return tokens.length > 0 && tokens.every(token => normalized.includes(token));
+  });
 }
 
 function hasIdentitySignal(value) {
   const text = identityText(value);
   const normalized = normalizeIdentity(text);
   return normalized.length > 0 && !/^(?:video|file|source|stream|english|english original|japanese|main|original|sub|dub|moviebox|hianime|gogoanime|lamda|prime|videasy|zeta|catflix|megavid|megacloud)(?: \d+)?$/.test(normalized);
+}
+
+function yearDriftWarnings(text, row) {
+  const catalogYear = Number(row.year);
+  if (!Number.isInteger(catalogYear) || catalogYear < 1800 || catalogYear > 2200) return [];
+  const acceptedYears = new Set([
+    catalogYear,
+    ...(Array.isArray(row.providerYearAliases) ? row.providerYearAliases : [])
+      .map(Number)
+      .filter(year => Number.isInteger(year) && year >= 1800 && year <= 2200),
+  ]);
+  const providerYears = [...String(text || '').matchAll(/\b(?:18|19|20)\d{2}\b/g)]
+    .map(match => Number(match[0]))
+    .filter((year, index, values) => !acceptedYears.has(year) && values.indexOf(year) === index);
+  return providerYears.map(year => `provider-year-${year}-catalog-year-${catalogYear}`);
 }
 
 function animeMetadataMatchesRoute(payload, route) {
@@ -313,12 +353,126 @@ function candidateSources(payload, provider, audio) {
     }));
 }
 
+// MovieBox omits title text from its response, but this exact response shape
+// is route-bound to the requested TMDB path. Keep the exception limited to an
+// English MP4 on the same CDN hosts enforced by the app relay.
+function hasRouteBoundMovieBoxIdentity(payload, provider, candidate) {
+  if (provider !== 'moviebox' || String(payload?.provider || '').toLowerCase() !== 'moviebox') return false;
+  if (String(candidate?.lang || '').toLowerCase() !== 'english'
+    || String(candidate?.type || '').toLowerCase() !== 'mp4'
+    || typeof candidate?.link !== 'string'
+    || !Array.isArray(payload?.url)
+    || !payload.url.some(source => source?.link === candidate.link)) {
+    return false;
+  }
+  try {
+    const source = new URL(candidate.link);
+    return source.protocol === 'https:' && movieBoxApprovedHosts.has(source.hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Catflix currently omits title metadata. Keep this exception explicit for
+// the one source admitted by the native canary; generic Catflix responses
+// remain media-only and cannot enter the catalog as verified playback.
+const routeBoundCatflixMovieSources = new Map([
+  ['1339713', 's8-t25.97bf1.com'],
+]);
+
+function hasRouteBoundCatflixIdentity(payload, provider, route, row) {
+  if (provider !== 'catflix' || route.kind !== 'movie' || route.id !== '1339713') return false;
+  if (String(row.title || '').toLowerCase() !== 'obsession (2026)') return false;
+  const expectedHost = routeBoundCatflixMovieSources.get(route.id);
+  const sourceUrls = [
+    payload?.url,
+    ...(Array.isArray(payload?.all_urls) ? payload.all_urls : []),
+  ].filter(value => typeof value === 'string');
+  return sourceUrls.some(sourceUrl => {
+    try {
+      const source = new URL(sourceUrl);
+      return source.protocol === 'https:'
+        && source.hostname === expectedHost
+        && source.pathname.startsWith('/hls/')
+        && /\.m3u8$/i.test(source.pathname);
+    } catch {
+      return false;
+    }
+  });
+}
+
 function isSafeSource(candidate) {
   if (!candidate?.url || unsafeMediaMarkers.test(`${candidate.url} ${candidate.label || ''}`)) return false;
   try {
     return new URL(candidate.url).protocol === 'https:';
   } catch {
     return false;
+  }
+}
+
+function minimumAuditDurationSeconds(row) {
+  const expected = Number(row.expectedDurationSeconds);
+  const hasExpected = Number.isFinite(expected) && expected > 0;
+  const kindFloor = hasExpected && expected <= 900
+    ? 8 * 60
+    : row.kind === 'Movie'
+      ? 45 * 60
+      : row.kind === 'Anime'
+        ? 18 * 60
+        : 20 * 60;
+  const estimateFloor = hasExpected ? expected * 0.85 : 0;
+  return Math.ceil(Math.max(kindFloor, estimateFloor));
+}
+
+async function probeMp4Duration(requestUrl, candidate, row) {
+  const headers = Object.entries(candidate?.headers || {})
+    .filter(([name, value]) => name.toLowerCase() !== 'user-agent' && typeof value === 'string' && value.length > 0)
+    .map(([name, value]) => `${name}: ${value}`)
+    .join('\r\n');
+  const userAgent = typeof candidate?.headers?.['User-Agent'] === 'string'
+    ? candidate.headers['User-Agent']
+    : 'Lavf/60.3.100';
+  const args = [
+    '-v', 'error',
+    '-rw_timeout', String(durationProbeTimeoutMs * 1000),
+    '-user_agent', userAgent,
+  ];
+  if (headers) args.push('-headers', `${headers}\r\n`);
+  args.push('-show_entries', 'format=duration', '-of', 'json', requestUrl);
+
+  try {
+    const result = await execFileAsync(ffprobeCommand, args, {
+      windowsHide: true,
+      timeout: durationProbeTimeoutMs,
+      maxBuffer: 64 * 1024,
+    });
+    let parsed;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      parsed = null;
+    }
+    const durationSeconds = Number(parsed?.format?.duration);
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+      return { ok: false, transient: false, reason: 'media-duration-unverified' };
+    }
+    const minimumDurationSeconds = minimumAuditDurationSeconds(row);
+    if (durationSeconds < minimumDurationSeconds) {
+      return {
+        ok: false,
+        transient: false,
+        reason: 'media-duration-too-short',
+        durationSeconds,
+        minimumDurationSeconds,
+      };
+    }
+    return { ok: true, durationSeconds, minimumDurationSeconds, durationProbe: 'ffprobe' };
+  } catch (error) {
+    return {
+      ok: false,
+      transient: false,
+      reason: error?.code === 'ENOENT' ? 'duration-probe-unavailable' : 'media-duration-probe-failed',
+    };
   }
 }
 
@@ -329,7 +483,7 @@ function providerProxySource(source, headers) {
   return `https://megacloud.animanga.fun/proxy?${params.toString()}`;
 }
 
-async function probeMedia(origin, candidate, provider) {
+async function probeMedia(origin, candidate, provider, row) {
   if (!isSafeSource(candidate)) return { ok: false, reason: 'unsafe-or-invalid-source' };
   let source = candidate.url;
   const animeProviders = new Set(['gogoanime', 'aniwave', 'megaplay', 'anitaku', 'hianime']);
@@ -367,9 +521,18 @@ async function probeMedia(origin, candidate, provider) {
     }
     if (candidate.type === 'hls') {
       const manifest = await response.text();
-      return manifest.trimStart().startsWith('#EXTM3U') && !unsafeMediaMarkers.test(manifest)
-        ? { ok: true, kind: 'hls' }
-        : { ok: false, transient: false, reason: 'invalid-hls-manifest' };
+      if (!manifest.trimStart().startsWith('#EXTM3U') || unsafeMediaMarkers.test(manifest)) {
+        return { ok: false, transient: false, reason: 'invalid-hls-manifest' };
+      }
+      const canary = await probeHlsCanary(
+        manifest,
+        requestUrl.toString(),
+        timeout.controller.signal,
+        options.requireDuration ? minimumAuditDurationSeconds(row) : 0,
+      );
+      return canary
+        ? { ok: true, kind: 'hls', canary: canary === requestUrl.toString() ? 'segments' : 'pinned-variant', playbackUrl: canary }
+        : { ok: false, transient: true, reason: 'hls-admission-failed' };
     }
     const reader = response.body?.getReader();
     const firstChunk = reader ? await reader.read() : { value: new Uint8Array() };
@@ -377,8 +540,17 @@ async function probeMedia(origin, candidate, provider) {
     const contentType = response.headers.get('content-type') || '';
     const bytes = firstChunk.value || new Uint8Array();
     const hasMp4Signature = bytes.length >= 8 && new TextDecoder().decode(bytes.slice(4, 8)) === 'ftyp';
+    if (response.status !== 200 && response.status !== 206) {
+      return { ok: false, transient: false, reason: `media-http-${response.status}` };
+    }
+    const kind = hasMp4Signature || /video|octet-stream/i.test(contentType) ? 'mp4' : 'binary';
+    if (options.requireDuration && kind === 'mp4') {
+      const duration = await probeMp4Duration(requestUrl.toString(), candidate, row);
+      if (!duration.ok) return duration;
+      return { ok: true, kind, ...duration };
+    }
     return response.status === 200 || response.status === 206
-      ? { ok: true, kind: hasMp4Signature || /video|octet-stream/i.test(contentType) ? 'mp4' : 'binary' }
+      ? { ok: true, kind }
       : { ok: false, transient: false, reason: `media-http-${response.status}` };
   } catch (error) {
     const transient = true;
@@ -389,13 +561,140 @@ async function probeMedia(origin, candidate, provider) {
   }
 }
 
+function hlsMediaUris(manifest, limit) {
+  return manifest
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line.length > 0 && !line.startsWith('#'))
+    .filter((line, index, values) => values.indexOf(line) === index)
+    .slice(0, limit);
+}
+
+function isHlsPlaylistUrl(url) {
+  try {
+    return /\.m3u8(?:$|[?#])/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+function isHlsMasterPlaylist(manifest) {
+  return /#EXT-X-STREAM-INF\b/i.test(manifest);
+}
+
+function getHlsPlaylistDurationSeconds(manifest) {
+  return [...String(manifest).matchAll(/#EXTINF:([0-9]+(?:\.[0-9]+)?)/gi)]
+    .reduce((total, match) => total + Number(match[1] || 0), 0);
+}
+
+function isPlayableMediaChunk(bytes, contentType) {
+  if (!bytes.length) return false;
+  const normalizedType = String(contentType || '').toLowerCase();
+  if (/text\/|json|html|javascript|xml/.test(normalizedType)) return false;
+  const prefix = new TextDecoder().decode(bytes.slice(0, 96)).trimStart().toLowerCase();
+  if (
+    prefix.startsWith('<')
+    || prefix.startsWith('{')
+    || prefix.startsWith('[')
+    || /^(?:bad signature|forbidden|not found|error(?:\s|$))/.test(prefix)
+  ) return false;
+  const isTransportStream = bytes[0] === 0x47;
+  const isFragmentedMp4 = bytes.length >= 8
+    && new TextDecoder().decode(bytes.slice(4, 8)) === 'ftyp';
+  return isTransportStream
+    || isFragmentedMp4
+    || /video|audio|octet-stream|mpeg|mp2t|mp4|aac|webm|binary/.test(normalizedType);
+}
+
+async function readMediaCanaryChunk(response) {
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array(await response.arrayBuffer());
+  try {
+    const result = await reader.read();
+    return result.value ? result.value.slice(0, hlsCanaryReadBytes) : new Uint8Array();
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+async function probeHlsMediaPlaylist(manifest, baseUrl, signal, minimumDurationSeconds) {
+  const mediaUris = hlsMediaUris(manifest, hlsCanarySegmentSamples);
+  if (mediaUris.length === 0) return null;
+  if (minimumDurationSeconds > 0 && getHlsPlaylistDurationSeconds(manifest) < minimumDurationSeconds) return null;
+
+  for (const mediaUri of mediaUris) {
+    let mediaUrl;
+    try {
+      mediaUrl = new URL(mediaUri, baseUrl).toString();
+    } catch {
+      return null;
+    }
+
+    const response = await fetch(mediaUrl, {
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/vnd.apple.mpegurl,*/*',
+        Range: `bytes=0-${hlsCanaryReadBytes - 1}`,
+      },
+      signal,
+    });
+    if (!response.ok) return null;
+    const contentType = response.headers.get('content-type') || '';
+    if (/mpegurl/i.test(contentType) || isHlsPlaylistUrl(mediaUrl)) return null;
+    if (!isPlayableMediaChunk(await readMediaCanaryChunk(response), contentType)) return null;
+  }
+  return baseUrl;
+}
+
+async function probeHlsPlaylist(manifest, baseUrl, signal, depth, minimumDurationSeconds) {
+  if (!isHlsMasterPlaylist(manifest)) {
+    return probeHlsMediaPlaylist(manifest, baseUrl, signal, minimumDurationSeconds);
+  }
+  if (depth >= hlsCanaryMaxPlaylistDepth - 1) return null;
+
+  const variantUris = hlsMediaUris(manifest, hlsCanaryVariantSamples);
+  if (variantUris.length === 0) return null;
+  for (const variantUri of variantUris) {
+    let variantUrl;
+    try {
+      variantUrl = new URL(variantUri, baseUrl).toString();
+    } catch {
+      continue;
+    }
+
+    const response = await fetch(variantUrl, {
+      cache: 'no-store',
+      headers: { Accept: 'application/vnd.apple.mpegurl,*/*' },
+      signal,
+    });
+    if (!response.ok) continue;
+    const contentType = response.headers.get('content-type') || '';
+    if (!/mpegurl/i.test(contentType) && !isHlsPlaylistUrl(variantUrl)) continue;
+    const childManifest = await response.text();
+    if (!childManifest.trimStart().startsWith('#EXTM3U') || unsafeMediaMarkers.test(childManifest)) continue;
+    const playableUrl = await probeHlsPlaylist(
+      childManifest,
+      variantUrl,
+      signal,
+      depth + 1,
+      minimumDurationSeconds,
+    );
+    if (playableUrl) return playableUrl;
+  }
+  return null;
+}
+
+async function probeHlsCanary(initialManifest, initialUrl, signal, minimumDurationSeconds = 0) {
+  return probeHlsPlaylist(initialManifest, initialUrl, signal, 0, minimumDurationSeconds);
+}
+
 async function auditRow(row) {
   const startedAt = Date.now();
   if (row.status === 'excluded') return row;
   if (!row.route) return { ...row, status: 'failed', failure: 'missing-route', elapsedMs: Date.now() - startedAt };
   if (routeKind(row.route) === 'archive') {
     const candidate = { url: row.route, type: 'mp4', headers: {}, label: row.title };
-    const probe = await probeMedia(row.origin, candidate, 'archive');
+    const probe = await probeMedia(row.origin, candidate, 'archive', row);
     return {
       ...row,
       status: probe.ok ? 'passed' : 'failed',
@@ -414,6 +713,8 @@ async function auditRow(row) {
   let sawHardFailure = false;
   let sawCandidate = false;
   let lastFailure = 'no-approved-source';
+  let mediaOnlyResult = null;
+  let yearDriftWarningsFound = [];
 
   for (const provider of providers) {
     await waitForAuditBackoff();
@@ -432,8 +733,11 @@ async function auditRow(row) {
       lastFailure = blocked ? 'provider-blocked' : `provider-${response.status ?? 'network'}`;
       if (blocked && (response.status === 429 || response.status === 503 || code === 'provider_circuit_open')) {
         noteAuditBackoff(Math.max(response.retryAfterMs || 0, 20_000));
-        stopAudit(code || `provider-http-${response.status}`);
-        break;
+        // A circuit-open result blocks this provider, not every approved
+        // fallback. Exhaust the bounded provider order before declaring the
+        // title unavailable; otherwise a transient VidNest incident can hide
+        // an independent MP4 route such as MovieBox.
+        continue;
       }
       continue;
     }
@@ -445,6 +749,7 @@ async function auditRow(row) {
     }
     sawCandidate = true;
     const namedIdentity = candidates.find(candidate => hasIdentitySignal(candidate.raw));
+    const identityCandidate = namedIdentity?.raw || candidates[0]?.raw;
     const payloadIdentity = getProviderIdentityText(response.body, namedIdentity?.raw);
     const identityAvailable = hasIdentitySignal(response.body) || Boolean(namedIdentity);
     const routeIdentity = animeMetadataMatchesRoute(response.body, parsed);
@@ -454,21 +759,36 @@ async function auditRow(row) {
     // missing metadata is reported as media-only instead of a false mismatch.
     const identityVerified = parsed.kind === 'anime'
       ? routeIdentity === true
-      : routeIdentity === true || (routeIdentity === null && identityAvailable && identityMatches(payloadIdentity, row.title));
+      : routeIdentity === true
+        || (routeIdentity === null && identityAvailable && identityMatches(payloadIdentity, row.title))
+        || hasRouteBoundMovieBoxIdentity(response.body, provider, identityCandidate)
+        || hasRouteBoundCatflixIdentity(response.body, provider, parsed, row);
     if (routeIdentity === false || (parsed.kind !== 'anime' && routeIdentity === null && identityAvailable && !identityVerified)) {
       lastFailure = 'identity-mismatch';
       continue;
     }
 
     for (const candidate of candidates) {
-      const media = await probeMedia(row.origin, candidate, provider);
+      const identityWarnings = yearDriftWarnings(
+        `${payloadIdentity} ${identityText(candidate.raw)}`,
+        row,
+      );
+      if (identityWarnings.length > 0) {
+        yearDriftWarningsFound = [...new Set([...yearDriftWarningsFound, ...identityWarnings])];
+        if (options.failOnYearDrift) {
+          sawHardFailure = true;
+          lastFailure = 'identity-year-drift';
+          continue;
+        }
+      }
+      const media = await probeMedia(row.origin, candidate, provider, row);
       if (!media.ok) {
         if (media.transient) sawTransient = true;
         else sawHardFailure = true;
         lastFailure = media.reason;
         continue;
       }
-      return {
+      const result = {
         ...row,
         status: identityVerified ? 'passed' : 'media-only',
         provider,
@@ -477,10 +797,14 @@ async function auditRow(row) {
         identity: identityVerified ? 'verified' : 'unavailable',
         media,
         elapsedMs: Date.now() - startedAt,
+        ...(identityWarnings.length > 0 ? { identityWarnings } : {}),
       };
+      if (identityVerified) return result;
+      mediaOnlyResult = mediaOnlyResult || result;
     }
   }
 
+  if (mediaOnlyResult && !sawTransient && !sawHardFailure) return mediaOnlyResult;
   const blockedByTransient = sawTransient && !sawHardFailure;
   if (blockedByTransient) stopAudit(lastFailure === 'provider-blocked' ? 'provider-transient' : 'media-transient');
   return {
@@ -489,6 +813,7 @@ async function auditRow(row) {
     failure: blockedByTransient ? 'provider-blocked' : lastFailure,
     attempts,
     elapsedMs: Date.now() - startedAt,
+    ...(yearDriftWarningsFound.length > 0 ? { identityWarnings: yearDriftWarningsFound } : {}),
   };
 }
 
@@ -514,6 +839,11 @@ async function loadCatalog() {
 
 function makeRow({ source, item, season, episode, server, route, origin }) {
   const suffix = season && episode ? `-s${season}e${episode}` : '';
+  const year = Number(item.year);
+  const expectedDurationSeconds = season && episode
+    ? item.seasons?.find(candidate => candidate.seasonNumber === season)?.episodes
+      ?.find(candidate => candidate.episodeNumber === episode)?.runtimeSeconds
+    : undefined;
   return {
     key: `${source}:${item.id}${suffix}:${server?.id || 'live'}`,
     source,
@@ -521,6 +851,11 @@ function makeRow({ source, item, season, episode, server, route, origin }) {
     title: item.title,
     kind: item.kind,
     tmdbId: item.tmdbId || null,
+    year: Number.isInteger(year) && year > 0 ? year : null,
+    providerYearAliases: Array.isArray(item.providerYearAliases) ? item.providerYearAliases : [],
+    ...(Number.isFinite(Number(expectedDurationSeconds)) && Number(expectedDurationSeconds) > 0
+      ? { expectedDurationSeconds: Number(expectedDurationSeconds) }
+      : {}),
     season: season || null,
     episode: episode || null,
     server: server?.id || 'live-catalog',
@@ -612,6 +947,14 @@ function summarize(rows) {
   return counts;
 }
 
+function matchesFilter(row, filter) {
+  if (!filter) return true;
+  const needle = filter.toLowerCase();
+  return [row.itemId, row.title, row.tmdbId, row.kind, row.season, row.episode]
+    .filter(value => value !== null && value !== undefined)
+    .some(value => String(value).toLowerCase().includes(needle));
+}
+
 const { catalog, getServersForItem } = await loadCatalog();
 let rows = buildRows(catalog, getServersForItem, options.origin, options.mode);
 let liveFeed = null;
@@ -619,6 +962,7 @@ if (options.includeLive) {
   liveFeed = await loadLiveRows(options.origin);
   rows = [...rows, ...liveFeed.rows];
 }
+if (options.filter) rows = rows.filter(row => matchesFilter(row, options.filter));
 if (options.limit > 0) rows = rows.slice(0, options.limit);
 
 const existing = options.resume ? await readExisting(path.resolve(options.resume)) : null;
@@ -633,12 +977,16 @@ const pending = rows.filter(row => !['passed', 'media-only', 'excluded'].include
 
 const report = {
   tool: 'viewmaxxing playback audit',
-  version: 3,
+  version: 4,
   status: 'running',
   startedAt: new Date().toISOString(),
   completedAt: null,
   origin: options.origin,
   mode: options.mode,
+  filter: options.filter || null,
+  strict: options.strict,
+  failOnYearDrift: options.failOnYearDrift,
+  requireDuration: options.requireDuration,
   concurrency: options.concurrency,
   delayMs: options.delayMs,
   catalogTitles: catalog.length,
@@ -688,10 +1036,20 @@ await saveReport(report);
 
 const hardFailures = report.rows.filter(row => row.status === 'failed');
 const blocked = report.rows.filter(row => row.status === 'blocked');
+const mediaOnly = report.rows.filter(row => row.status === 'media-only');
+const yearDriftRows = report.rows.filter(row => Array.isArray(row.identityWarnings) && row.identityWarnings.length > 0);
 console.log(`Playback audit complete: ${JSON.stringify(report.summary)}`);
 console.log(`Playback audit report: ${outputPath}`);
-for (const row of [...hardFailures, ...blocked].slice(0, 30)) {
+if (yearDriftRows.length > 0) {
+  console.log(`Playback audit year-drift warnings: ${yearDriftRows.length}`);
+}
+for (const row of [...hardFailures, ...blocked, ...(options.strict ? mediaOnly : [])].slice(0, 30)) {
   console.log(`- ${row.status}: ${row.title}${row.season ? ` S${row.season}E${row.episode}` : ''} (${row.failure || 'unknown'})`);
 }
 if (auditControl.stop) process.exitCode = 2;
-else if (hardFailures.length > 0 || (blocked.length > 0 && !options.allowBlocked)) process.exitCode = 1;
+else if (
+  hardFailures.length > 0
+  || (blocked.length > 0 && !options.allowBlocked)
+  || (options.strict && mediaOnly.length > 0)
+  || (options.failOnYearDrift && yearDriftRows.length > 0)
+) process.exitCode = 1;

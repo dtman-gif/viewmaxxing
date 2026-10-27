@@ -4,6 +4,7 @@ import {
   formatEpisodeLabel,
   formatMediaKind,
   formatPlaybackEvidenceAge,
+  formatPlaybackProofState,
   getPlaybackReport,
   PlaybackState,
   PlaybackTitleReport,
@@ -11,9 +12,12 @@ import {
 import {
   formatProviderHealthAge,
   getProviderCanaryLabel,
+  getProviderCanaryScopeLabel,
   getProviderDisplayName,
+  getProviderIncidentLabel,
   getProviderHealthReason,
   getProviderHealthState,
+  getProviderNativeProofLabel,
   getProviderRouteCoverageLabel,
   getProviderRouteDetail,
   isProviderHealthStale,
@@ -45,8 +49,8 @@ const stateCopy: Record<PlaybackState, { label: string; description: string; cla
     classes: 'border-amber-200/25 bg-amber-200/[0.08] text-amber-100',
   },
   clear: {
-    label: 'No confirmed issue',
-    description: 'No catalog block or recent browser failure is recorded.',
+    label: 'Not recently tested',
+    description: 'No catalog block or recent browser failure is recorded; this is not a fresh native playback pass.',
     classes: 'border-cyan/25 bg-cyan/[0.07] text-cyan-100',
   },
 };
@@ -80,6 +84,19 @@ function StatePill({ state }: { state: PlaybackState }) {
     <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold tracking-wide ${stateCopy[state].classes}`}>
       <StatusGlyph state={state} />
       {stateCopy[state].label}
+    </span>
+  );
+}
+
+function ProofPill({ state }: { state: PlaybackTitleReport['proofState'] }) {
+  const classes = state === 'verified'
+    ? 'border-cyan/25 bg-cyan/[0.07] text-cyan-100'
+    : state === 'quarantined'
+      ? 'border-rose-300/25 bg-rose-300/[0.08] text-rose-100'
+      : 'border-white/[0.12] bg-white/[0.04] text-gray-400';
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2 py-1 text-[9px] font-bold tracking-wide ${classes}`}>
+      {formatPlaybackProofState(state)}
     </span>
   );
 }
@@ -120,6 +137,7 @@ function TitleReportRow({
           <span className="flex flex-wrap items-center gap-2">
             <span className="truncate text-sm font-bold text-white group-hover:text-cyan-50">{report.item.title}</span>
             <span className="text-[10px] font-medium text-gray-500">{formatMediaKind(report.item.kind)}</span>
+            <ProofPill state={report.proofState} />
           </span>
           <span className="mt-1 block max-w-xl text-xs leading-relaxed text-gray-300">{report.reason}</span>
           <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-gray-500">
@@ -140,6 +158,7 @@ function TitleReportRow({
                   <span className="text-[11px] font-bold text-gray-200">{formatEpisodeLabel(episode.seasonNumber, episode.episodeNumber)}</span>
                   <span className="min-w-0 text-xs text-gray-400">{episode.title}: {episode.reason}</span>
                   <span className="text-[10px] text-gray-600">
+                    <span className="mr-1.5 text-gray-500">{formatPlaybackProofState(episode.proofState)}</span>
                     {episode.source === 'browser'
                       ? `Browser check · ${formatPlaybackEvidenceAge(episode.checkedAt)}`
                       : 'Catalog rule'}
@@ -210,7 +229,7 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
             <p className="text-[10px] font-bold tracking-[0.18em] text-cyan/80">PLAYBACK PULSE</p>
             <h2 id="playback-status-title" className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">The short version</h2>
             <p id="playback-status-description" className="mt-2 max-w-xl text-xs leading-relaxed text-gray-400 sm:text-sm">
-              Confirmed issues only: what is down, what is limited, and why. “No confirmed issue” means no catalog block or recent browser failure is recorded; it does not mean every route was just played.
+              Confirmed issues only: what is down, what is limited, and why. Native playback proof expires after 24 hours, so “Proof needs refresh” is intentionally different from a fresh pass.
             </p>
           </div>
           <button
@@ -231,7 +250,7 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
             {([
               ['down', report.downCount, 'Down now'],
               ['limited', report.limitedCount, 'Limited'],
-              ['clear', report.clearCount, 'No confirmed issue'],
+              ['clear', report.clearCount, 'Not recently tested'],
             ] as const).map(([state, count, label]) => (
               <div key={state} className={`border-r border-white/[0.08] px-3 first:pl-0 last:border-r-0 sm:px-5 ${state === 'clear' ? 'last:pr-0' : ''}`}>
                 <p className={`font-display text-2xl font-bold ${state === 'down' ? 'text-rose-200' : state === 'limited' ? 'text-amber-100' : 'text-cyan-100'}`}>{count}</p>
@@ -334,7 +353,7 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
               <div>
                 <p className="text-[10px] font-bold tracking-[0.14em] text-gray-500">UPSTREAM SIGNAL</p>
                 <h3 id="provider-pulse-title" className="mt-1 font-display text-lg font-bold text-white">Provider pulse</h3>
-                <p className="mt-1 max-w-md text-[11px] leading-relaxed text-gray-500">A canary and route-health check, not a title-by-title scan.</p>
+              <p className="mt-1 max-w-md text-[11px] leading-relaxed text-gray-500">A {getProviderCanaryScopeLabel(providerHealth).toLowerCase()} route-health check, not a title-by-title native playback scan.</p>
               </div>
               <div className="flex items-center gap-2">
                 {providerHealth ? <StatePill state={providerState} /> : <span className="rounded-full border border-amber-200/20 bg-amber-200/[0.06] px-2.5 py-1 text-[10px] font-bold text-amber-100">No recent pulse</span>}
@@ -355,7 +374,7 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
               </p>
             )}
 
-            <div className="mt-4 grid gap-2 sm:grid-cols-3">
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
               <div className="rounded-xl border border-white/[0.07] bg-black/15 px-3 py-2.5">
                 <p className="text-[10px] text-gray-600">Last pulse</p>
                 <p className="mt-1 text-xs font-bold text-gray-300">{formatProviderHealthAge(providerHealth)}</p>
@@ -367,6 +386,14 @@ export const PlaybackStatusPanel: React.FC<PlaybackStatusPanelProps> = ({
               <div className="rounded-xl border border-white/[0.07] bg-black/15 px-3 py-2.5">
                 <p className="text-[10px] text-gray-600">Route coverage</p>
                 <p className="mt-1 text-xs font-bold text-gray-300">{getProviderRouteCoverageLabel(providerHealth)}</p>
+              </div>
+              <div className="rounded-xl border border-white/[0.07] bg-black/15 px-3 py-2.5">
+                <p className="text-[10px] text-gray-600">Native proof</p>
+                <p className="mt-1 text-xs font-bold text-gray-300">{getProviderNativeProofLabel(providerHealth)}</p>
+              </div>
+              <div className="rounded-xl border border-white/[0.07] bg-black/15 px-3 py-2.5 lg:col-span-1">
+                <p className="text-[10px] text-gray-600">Incident identity</p>
+                <p className="mt-1 truncate text-xs font-bold text-gray-300" title={providerHealth?.incident.fingerprint || undefined}>{getProviderIncidentLabel(providerHealth)}</p>
               </div>
             </div>
 

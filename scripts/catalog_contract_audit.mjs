@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,8 +10,29 @@ const bundlePath = path.join(tempRoot, 'mediaService.mjs');
 
 const issues = [];
 const warnings = [];
+const VALID_EPISODE_AUDIO = new Set(['dub', 'sub']);
 const addIssue = (message) => issues.push(message);
 const addWarning = (message) => warnings.push(message);
+
+let admissionBaseline;
+try {
+  admissionBaseline = JSON.parse(await readFile(
+    path.join(repoRoot, 'scripts', 'catalog_admission_baseline.json'),
+    'utf8',
+  ));
+} catch (error) {
+  addIssue(`catalog admission baseline could not be read: ${error instanceof Error ? error.message : String(error)}`);
+  admissionBaseline = { version: 0, titles: [], seasonEpisodeMax: {} };
+}
+
+const baselineTitles = new Set(
+  Array.isArray(admissionBaseline.titles)
+    ? admissionBaseline.titles.filter(title => typeof title === 'string')
+    : [],
+);
+const baselineSeasonEpisodeMax = admissionBaseline.seasonEpisodeMax && typeof admissionBaseline.seasonEpisodeMax === 'object'
+  ? admissionBaseline.seasonEpisodeMax
+  : {};
 
 function isValidUrl(value) {
   try {
@@ -38,6 +59,14 @@ function getServerUrl(server, item, season = 1, episode = 1) {
     return server.getEmbedUrl(item, season, episode) || '';
   } catch {
     return '';
+  }
+}
+
+function checkAnimeAudioOrder(label, servers) {
+  const dubIndex = servers.findIndex(server => server?.audio === 'dub');
+  const subIndex = servers.findIndex(server => server?.audio === 'sub');
+  if (dubIndex >= 0 && subIndex >= 0 && dubIndex > subIndex) {
+    addIssue(`${label}: English dub route must be listed before Japanese/subtitle route`);
   }
 }
 
@@ -100,6 +129,14 @@ try {
 
   for (const item of catalog ?? []) {
     const label = item?.title || item?.id || '<unknown item>';
+    const isNewTitle = !baselineTitles.has(item?.id);
+    const isPending = item?.catalogOrigin === 'pending';
+    if (isNewTitle && !isPending) {
+      addIssue(`${label}: new catalog title must remain catalogOrigin=pending until strict native playback proof is recorded and the admission baseline is updated`);
+    }
+    if (!isNewTitle && isPending) {
+      addIssue(`${label}: existing admitted title cannot be marked pending; use the explicit unavailable/status path for a known title`);
+    }
     if (!item?.id) addIssue(`${label}: missing catalog id`);
     if (itemIds.has(item.id)) addIssue(`${label}: duplicate catalog id ${item.id}`);
     itemIds.add(item.id);
@@ -108,20 +145,34 @@ try {
     if (!item?.kind) addIssue(`${label}: missing kind`);
     if (!item?.poster) addIssue(`${label}: missing poster URL`);
     if (!item?.backdrop) addIssue(`${label}: missing backdrop URL`);
+    if (item?.providerYearAliases !== undefined) {
+      const aliases = item.providerYearAliases;
+      if (!Array.isArray(aliases) || aliases.length === 0) {
+        addIssue(`${label}: providerYearAliases must be a non-empty array when present`);
+      } else if (aliases.some(year => !Number.isInteger(year) || year < 1800 || year > 2200)) {
+        addIssue(`${label}: providerYearAliases contains an invalid year`);
+      } else if (aliases.includes(item.year)) {
+        addIssue(`${label}: providerYearAliases repeats the canonical catalog year`);
+      }
+    }
     const isMovieLike = item?.kind === 'Movie' || (item?.kind === 'Anime' && !item?.seasons?.length);
     if (isMovieLike && !item?.tmdbId) addIssue(`${label}: movie is missing TMDB id`);
 
     if (item?.tmdbId) {
       const previous = tmdbIds.get(item.tmdbId);
       if (previous && previous !== item.id) {
-        addWarning(`${label}: TMDB id ${item.tmdbId} is also used by ${previous} (intentional alias or duplicate card)`);
+        addIssue(`${label}: duplicate visible TMDB id ${item.tmdbId} is also used by ${previous}; add an alias target or keep one canonical card`);
       }
       tmdbIds.set(item.tmdbId, item.id);
     }
 
     if (isMovieLike) {
       const servers = getServersForItem(item);
-      if (item.status !== 'offline' && servers.length === 0) {
+      if (item.kind === 'Anime' && servers.length > 0) checkAnimeAudioOrder(label, servers);
+      if (isPending && servers.length > 0) {
+        addIssue(`${label}: pending catalog title must not expose a playback server`);
+      }
+      if (item.status !== 'offline' && !isPending && servers.length === 0) {
         addIssue(`${label}: playable movie has no server`);
       }
       for (const server of servers) {
@@ -139,6 +190,7 @@ try {
     }
 
     const seasonNumbers = new Set();
+    let animeAudioOrderChecked = false;
     for (const season of item.seasons) {
       const seasonLabel = `${label} S${season?.seasonNumber ?? '?'}`;
       if (seasonNumbers.has(season?.seasonNumber)) {
@@ -154,6 +206,19 @@ try {
       const episodeNumbers = new Set();
       season.episodes.forEach((episode, index) => {
         const episodeLabel = `${seasonLabel} E${episode?.episodeNumber ?? index + 1}`;
+        const baselineSeasons = baselineSeasonEpisodeMax[item.id] && typeof baselineSeasonEpisodeMax[item.id] === 'object'
+          ? baselineSeasonEpisodeMax[item.id]
+          : {};
+        const baselineMaxEpisode = Number(baselineSeasons[String(season?.seasonNumber)] || 0);
+        const isNewEpisode = isNewTitle
+          || !Object.prototype.hasOwnProperty.call(baselineSeasons, String(season?.seasonNumber))
+          || Number(episode?.episodeNumber) > baselineMaxEpisode;
+        if (isNewEpisode && episode?.playbackAvailable !== false) {
+          addIssue(`${episodeLabel}: newly added episode must set playbackAvailable=false until strict route and native canary proof update the admission baseline`);
+        }
+        if (isPending && episode?.playbackAvailable !== false) {
+          addIssue(`${episodeLabel}: pending catalog title episodes must remain playbackAvailable=false`);
+        }
         if (episodeNumbers.has(episode?.episodeNumber)) {
           addIssue(`${label}: duplicate episode ${episode?.episodeNumber} in season ${season.seasonNumber}`);
         }
@@ -164,8 +229,28 @@ try {
         }
         if (!episode?.title) addIssue(`${episodeLabel}: missing episode title`);
 
+        if (episode?.verifiedAudio !== undefined) {
+          if (item.kind !== 'Anime') {
+            addIssue(`${episodeLabel}: verifiedAudio is only valid for Anime episodes`);
+          } else if (!Array.isArray(episode.verifiedAudio) || episode.verifiedAudio.length === 0) {
+            addIssue(`${episodeLabel}: verifiedAudio must be a non-empty dub/sub array when present`);
+          } else if (
+            episode.verifiedAudio.some(audio => !VALID_EPISODE_AUDIO.has(audio))
+            || new Set(episode.verifiedAudio).size !== episode.verifiedAudio.length
+          ) {
+            addIssue(`${episodeLabel}: verifiedAudio contains an invalid or duplicate audio track`);
+          }
+          if (episode.playbackAvailable === false) {
+            addIssue(`${episodeLabel}: verifiedAudio cannot be set while playbackAvailable is false`);
+          }
+        }
+
         const servers = getServersForItem(item, season.seasonNumber, episode.episodeNumber);
-        const exempt = item.status === 'offline' || episode.playbackAvailable === false;
+        if (item.kind === 'Anime' && !animeAudioOrderChecked && servers.length > 0) {
+          checkAnimeAudioOrder(label, servers);
+          animeAudioOrderChecked = true;
+        }
+        const exempt = item.status === 'offline' || isPending || episode.playbackAvailable === false;
         if (!exempt && servers.length === 0) {
           addIssue(`${episodeLabel}: playable episode has no server`);
         }
@@ -189,7 +274,7 @@ try {
       (total, item) => total + (item.seasons ?? []).reduce((seasonTotal, season) => seasonTotal + (season.episodes?.length ?? 0), 0),
       0,
     );
-    console.log(`Catalog contract audit passed: ${catalog.length} titles, ${episodeCount} episodes, ${tmdbIds.size} unique TMDB ids.`);
+    console.log(`Catalog contract audit passed: ${catalog.length} titles, ${episodeCount} episodes, ${tmdbIds.size} unique TMDB ids; admission baseline covers ${baselineTitles.size} titles.`);
     if (warnings.length > 0) {
       console.warn(`Catalog audit notes (${warnings.length}):`);
       for (const warning of warnings.slice(0, 20)) console.warn(`- ${warning}`);

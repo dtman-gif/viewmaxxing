@@ -11,6 +11,8 @@ interface MediaDetailsModalProps {
   onToggleWatched: (seasonNumber: number, episodeNumber: number) => void;
   isHidden: boolean;
   onToggleHidden: () => void;
+  playbackBlocked: boolean;
+  playbackBlockMessage: string;
 }
 
 export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
@@ -21,10 +23,17 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   onToggleWatched,
   isHidden,
   onToggleHidden,
+  playbackBlocked,
+  playbackBlockMessage,
 }) => {
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [selectedEpisode, setSelectedEpisode] = useState<number>(1);
   const [displaySeasons, setDisplaySeasons] = useState(item.seasons || []);
+  const pendingAdmission = item.catalogOrigin === 'pending';
+  const effectivePlaybackBlocked = playbackBlocked || pendingAdmission;
+  const effectivePlaybackBlockMessage = pendingAdmission
+    ? 'This title is waiting for strict route and native playback verification.'
+    : playbackBlockMessage;
 
   useEffect(() => {
     let cancelled = false;
@@ -151,13 +160,19 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
 
               {item.status && (
                 <p className="max-w-2xl rounded-xl border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs leading-relaxed text-yellow-200">
-                  {item.statusNote || 'Playback is paused because no verified route is available right now. The title stays searchable, but the app will not redirect you to an unreviewed source.'}
+                  {item.statusNote || 'New playback is unavailable because no verified route is available right now. The title stays searchable, and the app will not redirect you to an unreviewed source.'}
                 </p>
               )}
 
               {item.catalogOrigin === 'live' && (
                 <p className="max-w-2xl rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-xs leading-relaxed text-cyan-100">
                   Live catalog discovery. Playback is checked when you start it; this card is not labelled verified until the native player proves the returned title is advancing.
+                </p>
+              )}
+
+              {pendingAdmission && (
+                <p className="max-w-2xl rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-xs leading-relaxed text-violet-100">
+                  Pending catalog admission. This title stays browsable, but playback remains disabled until identity, language, duration, native media, and an advancing playhead are verified.
                 </p>
               )}
 
@@ -174,13 +189,16 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               {item.status !== 'offline' && (item.kind === 'Movie' || displaySeasons.length === 0) && (
                 <div className="pt-2">
                   <button
+                    type="button"
                     onClick={() => onPlay(1, 1)}
-                    className={`flex items-center space-x-2 px-8 py-3 rounded-xl text-white font-bold shadow-lg hover:scale-105 transition-transform ${item.status === 'cam' ? 'bg-gradient-to-r from-amber-500 to-orange-600 shadow-amber-500/25' : 'bg-gradient-to-r from-magenta to-purple-600 shadow-magenta/30'}`}
+                    disabled={effectivePlaybackBlocked}
+                    title={effectivePlaybackBlocked ? effectivePlaybackBlockMessage : undefined}
+                    className={`flex items-center space-x-2 px-8 py-3 rounded-xl text-white font-bold shadow-lg transition-transform disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:scale-100 ${effectivePlaybackBlocked ? 'bg-gray-700 shadow-none' : item.status === 'cam' ? 'bg-gradient-to-r from-amber-500 to-orange-600 shadow-amber-500/25 hover:scale-105' : 'bg-gradient-to-r from-magenta to-purple-600 shadow-magenta/30 hover:scale-105'}`}
                   >
                     <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
                       <path d="M8 5v14l11-7z" />
                     </svg>
-                    <span>{item.status === 'cam' ? 'Play CAM copy' : item.kind === 'Movie' ? 'Play Movie' : 'Play Stream'}</span>
+                    <span>{effectivePlaybackBlocked ? (pendingAdmission ? 'Awaiting verification' : 'New playback unavailable') : item.status === 'cam' ? 'Play CAM copy' : item.kind === 'Movie' ? 'Play Movie' : 'Play Stream'}</span>
                   </button>
                 </div>
               )}
@@ -214,6 +232,8 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   setSelectedEpisode(eNum);
                   onPlay(sNum, eNum, ep);
                 }}
+                playbackBlocked={effectivePlaybackBlocked}
+                playbackBlockMessage={effectivePlaybackBlockMessage}
               />
             </div>
           )}

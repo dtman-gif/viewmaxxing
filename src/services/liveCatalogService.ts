@@ -29,10 +29,10 @@ const IN_FLIGHT = new Map<LiveCatalogSource, Promise<MediaItem[]>>();
 
 /**
  * APKBox-style cache-first browse refresh for the web catalog. The remote
- * feed supplies ranking hints for known identities and bounded movie discovery
- * cards for popular and newly released titles. Discovery cards are visibly labelled and are sent
- * through the same title-identity and advancing-frame playback checks; no
- * provider is advertised as healthy merely because TMDB listed the title.
+ * feed supplies ranking hints for known identities. Unknown discovery cards are
+ * intentionally withheld until they pass the same catalog admission and native
+ * canary used for curated titles; a TMDB listing alone must never put a new
+ * playback button in front of a user.
  */
 export function fetchLiveCatalogPulse(source: LiveCatalogSource): Promise<MediaItem[]> {
   const cached = readCached(source);
@@ -82,27 +82,10 @@ function mapItems(sourceItems: LiveCatalogItem[], source: LiveCatalogSource): Me
       const curated = getMediaByTmdbId(tmdbId);
       if (curated) return curated;
 
-      // New TV records need season metadata before they can be safe to play.
-      // Let the live feed rank known TV identities, while allowing a new movie
-      // to appear as a clearly-labelled discovery card and pass through the
-      // same identity-gated native resolver when the user starts it.
-      if (source === 'tv' || entry.kind !== 'Movie' || !entry.title || !entry.poster || !entry.backdrop) {
-        return undefined;
-      }
-
-      return {
-        id: `live-movie-${tmdbId}`,
-        tmdbId,
-        title: entry.title,
-        kind: 'Movie',
-        year: typeof entry.year === 'number' && entry.year > 0 ? entry.year : new Date().getFullYear(),
-        rating: typeof entry.rating === 'number' ? entry.rating : undefined,
-        poster: entry.poster,
-        backdrop: entry.backdrop,
-        synopsis: 'Newly discovered from the live catalog feed. Playback is verified at start and stays fail-closed if the returned media does not match this title.',
-        genres: ['Movie', 'Live Catalog'],
-        catalogOrigin: 'live',
-      } satisfies MediaItem;
+      // New records need an explicit metadata contract plus a native playback
+      // canary before admission. This browse pulse has no such certificate, so
+      // keep unknown titles out rather than showing a likely-broken card.
+      return undefined;
     })
     .filter((item): item is MediaItem => {
       if (!item || seen.has(item.id)) return false;

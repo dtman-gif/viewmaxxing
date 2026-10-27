@@ -2,6 +2,7 @@ import { Episode, MediaItem, MediaKind } from '../types/media';
 
 export type PlaybackState = 'clear' | 'limited' | 'down';
 export type PlaybackEvidenceStatus = 'working' | 'failed';
+export type PlaybackProofState = 'verified' | 'not-recently-tested' | 'quarantined';
 
 export interface PlaybackEvidence {
   key: string;
@@ -12,6 +13,7 @@ export interface PlaybackEvidence {
   episodeNumber?: number;
   status: PlaybackEvidenceStatus;
   checkedAt: string;
+  expiresAt: string;
   message: string;
   provider?: string;
   durationSeconds?: number;
@@ -39,6 +41,7 @@ export interface PlaybackEpisodeReport {
   episodeNumber: number;
   title: string;
   state: PlaybackState;
+  proofState: PlaybackProofState;
   reason: string;
   source: 'catalog' | 'browser';
   checkedAt?: string;
@@ -48,6 +51,7 @@ export interface PlaybackEpisodeReport {
 export interface PlaybackTitleReport {
   item: MediaItem;
   state: PlaybackState;
+  proofState: PlaybackProofState;
   reason: string;
   episodes: PlaybackEpisodeReport[];
   incidentCount: number;
@@ -68,6 +72,7 @@ const STORAGE_KEY = 'vm_playback_evidence_v2';
 const LEGACY_STORAGE_KEY = 'vm_playback_evidence_v1';
 const STORAGE_CAP = 1000;
 const RECENT_FAILURE_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const PLAYBACK_EVIDENCE_TTL_MS = 24 * 60 * 60 * 1000;
 const STATUS_EVENT = 'viewmaxxing:playback-status-updated';
 
 function finitePositive(value: unknown): number | undefined {
@@ -117,6 +122,9 @@ function normalizeEvidence(value: unknown, fallbackKey?: string): PlaybackEviden
   const key = typeof record.key === 'string' && record.key
     ? record.key
     : fallbackKey || getPlaybackEvidenceKey(mediaId, kind, seasonNumber, episodeNumber);
+  // The expiry is derived from the check time instead of trusting a client
+  // supplied extension. Old records are therefore honest after this change.
+  const expiresAt = new Date(Date.parse(checkedAt) + PLAYBACK_EVIDENCE_TTL_MS).toISOString();
 
   return {
     key,
@@ -127,6 +135,7 @@ function normalizeEvidence(value: unknown, fallbackKey?: string): PlaybackEviden
     ...(kind !== 'Movie' && episodeNumber !== undefined ? { episodeNumber } : {}),
     status,
     checkedAt,
+    expiresAt,
     message: typeof record.message === 'string' && record.message
       ? record.message
       : status === 'working'
@@ -206,10 +215,30 @@ export function getPlaybackEvidence(
   return readEvidenceMap()[getPlaybackEvidenceKey(mediaId, kind, seasonNumber, episodeNumber)];
 }
 
+export function isPlaybackEvidenceFresh(evidence: PlaybackEvidence | undefined, now = Date.now()): boolean {
+  if (!evidence || evidence.status !== 'working') return false;
+  const checkedAt = Date.parse(evidence.checkedAt);
+  const expiresAt = Date.parse(evidence.expiresAt);
+  return Number.isFinite(checkedAt)
+    && Number.isFinite(expiresAt)
+    && checkedAt <= now + 5 * 60 * 1000
+    && expiresAt > now;
+}
+
+export function getPlaybackEvidenceProofState(
+  evidence: PlaybackEvidence | undefined,
+  now = Date.now(),
+): PlaybackProofState {
+  if (isPlaybackEvidenceFresh(evidence, now)) return 'verified';
+  if (isRecentFailure(evidence, now)) return 'quarantined';
+  return 'not-recently-tested';
+}
+
 export function recordPlaybackEvidence(input: PlaybackEvidenceInput): PlaybackEvidence {
   const actualDurationSeconds = finitePositive(input.actualDurationSeconds);
   const expectedDurationSeconds = finitePositive(input.expectedDurationSeconds);
   const outcome: PlaybackEvidenceStatus = input.outcome === 'ready' ? 'working' : input.outcome;
+  const checkedAt = new Date();
   const evidence: PlaybackEvidence = {
     key: getPlaybackEvidenceKey(input.mediaId, input.kind, input.seasonNumber, input.episodeNumber),
     mediaId: input.mediaId,
@@ -222,7 +251,8 @@ export function recordPlaybackEvidence(input: PlaybackEvidenceInput): PlaybackEv
       ? { episodeNumber: Number(input.episodeNumber) }
       : {}),
     status: outcome,
-    checkedAt: new Date().toISOString(),
+    checkedAt: checkedAt.toISOString(),
+    expiresAt: new Date(checkedAt.getTime() + PLAYBACK_EVIDENCE_TTL_MS).toISOString(),
     message: outcome === 'working'
       ? 'Playback passed native identity, duration, rendered-frame, and forward-progress checks.'
       : plainEnglishReason(input.error),
@@ -282,7 +312,7 @@ export function plainEnglishReason(error?: string): string {
 
 function catalogReason(item: MediaItem, episode?: Episode): string | null {
   if (item.status === 'offline') {
-    return 'All known approved routes failed for this title, so playback is paused until one passes title, duration, and native-progress checks.';
+    return 'All known approved routes failed for this title, so it remains unavailable until one passes title, duration, and native-progress checks.';
   }
   if (item.status === 'cam') {
     return 'Only a camera-quality copy was found, so playback stays off until a clean source is verified.';
@@ -311,6 +341,7 @@ function episodeReport(item: MediaItem, seasonNumber: number, episode: Episode, 
       episodeNumber: episode.episodeNumber,
       title: episode.title,
       state: item.status === 'cam' ? 'limited' : 'down',
+      proofState: 'quarantined',
       reason: catalogBlock,
       source: 'catalog',
       ...(evidence ? { checkedAt: evidence.checkedAt } : {}),
@@ -324,6 +355,7 @@ function episodeReport(item: MediaItem, seasonNumber: number, episode: Episode, 
       episodeNumber: episode.episodeNumber,
       title: episode.title,
       state: 'down',
+      proofState: 'quarantined',
       reason: plainEnglishReason(evidence?.message),
       source: 'browser',
       checkedAt: evidence?.checkedAt,
@@ -331,15 +363,22 @@ function episodeReport(item: MediaItem, seasonNumber: number, episode: Episode, 
     };
   }
 
+  const proofState = getPlaybackEvidenceProofState(evidence, now);
+  const isFresh = proofState === 'verified';
   return {
     seasonNumber,
     episodeNumber: episode.episodeNumber,
     title: episode.title,
     state: item.status === 'cam' ? 'limited' : 'clear',
+    proofState: item.status === 'cam' ? 'quarantined' : proofState,
     reason: item.status === 'cam'
       ? 'Playback is limited to the currently available camera-quality copy.'
-      : 'No catalog block or recent browser failure is recorded.',
-    source: evidence?.status === 'working' ? 'browser' : 'catalog',
+      : isFresh
+        ? 'Fresh native playback proof is recorded for this episode.'
+        : evidence?.status === 'working'
+          ? 'The previous native playback proof expired; play it again to refresh the check.'
+          : 'No catalog block or recent browser failure is recorded.',
+    source: isFresh ? 'browser' : 'catalog',
     ...(evidence ? { checkedAt: evidence.checkedAt } : {}),
     ...(evidence?.provider ? { provider: evidence.provider } : {}),
   };
@@ -354,14 +393,27 @@ export function getTitlePlaybackReport(item: MediaItem, now = Date.now()): Playb
   if (item.kind === 'Movie' || episodes.length === 0) {
     const evidence = getPlaybackEvidence(item.id, item.kind);
     const catalogBlock = catalogReason(item);
+    const evidenceProofState = getPlaybackEvidenceProofState(evidence, now);
     const state: PlaybackState = catalogBlock
       ? item.status === 'cam' ? 'limited' : 'down'
       : isRecentFailure(evidence, now) ? 'down' : item.status === 'cam' ? 'limited' : 'clear';
+    const proofState: PlaybackProofState = catalogBlock || isRecentFailure(evidence, now)
+      ? 'quarantined'
+      : item.status === 'cam'
+        ? 'quarantined'
+        : evidenceProofState;
     const reason = catalogBlock
-      || (isRecentFailure(evidence, now) ? plainEnglishReason(evidence?.message) : 'No catalog block or recent browser failure is recorded.');
+      || (isRecentFailure(evidence, now)
+        ? plainEnglishReason(evidence?.message)
+        : proofState === 'verified'
+          ? 'Fresh native playback proof is recorded for this title.'
+          : evidence?.status === 'working'
+            ? 'The previous native playback proof expired; play it again to refresh the check.'
+            : 'No catalog block or recent browser failure is recorded.');
     return {
       item,
       state,
+      proofState,
       reason,
       episodes,
       incidentCount: state === 'clear' ? 0 : 1,
@@ -378,8 +430,15 @@ export function getTitlePlaybackReport(item: MediaItem, now = Date.now()): Playb
       ? 'limited'
       : 'clear';
   const firstIncident = downEpisodes[0] || limitedEpisodes[0];
+  const proofState: PlaybackProofState = episodes.some(episode => episode.proofState === 'quarantined')
+    ? 'quarantined'
+    : episodes.length > 0 && episodes.every(episode => episode.proofState === 'verified')
+      ? 'verified'
+      : 'not-recently-tested';
   const reason = state === 'clear'
-    ? 'No catalog block or recent browser failure is recorded.'
+    ? proofState === 'verified'
+      ? 'Fresh native playback proof is recorded for every tracked episode.'
+      : 'No catalog block or recent browser failure is recorded; older native proof may need refreshing.'
     : downEpisodes.length === episodes.length
       ? `All ${episodes.length} episodes are unavailable. ${firstIncident?.reason || 'No approved playback route is available right now.'}`
       : downEpisodes.length > 0
@@ -393,6 +452,7 @@ export function getTitlePlaybackReport(item: MediaItem, now = Date.now()): Playb
   return {
     item,
     state,
+    proofState,
     reason,
     episodes,
     incidentCount: downEpisodes.length + limitedEpisodes.length,
@@ -436,6 +496,12 @@ export function formatPlaybackEvidenceAge(checkedAt?: string, now = Date.now()):
   if (hours < 24) return `Checked ${hours}h ago`;
   const days = Math.floor(hours / 24);
   return `Checked ${days}d ago`;
+}
+
+export function formatPlaybackProofState(state: PlaybackProofState): string {
+  if (state === 'verified') return 'Fresh native proof';
+  if (state === 'quarantined') return 'Playback quarantined';
+  return 'Proof needs refresh';
 }
 
 export function getPlaybackFailureWindowMs(): number {

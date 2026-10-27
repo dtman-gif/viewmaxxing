@@ -102,6 +102,12 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick, isHidden, o
           </div>
         )}
 
+        {item.catalogOrigin === 'pending' && (
+          <div className="absolute bottom-2.5 right-2.5 rounded-lg border border-violet-300/40 bg-violet-950/85 px-2 py-0.5 text-[10px] font-bold text-violet-200 shadow-md">
+            PENDING VERIFICATION
+          </div>
+        )}
+
         {/* Per-device visibility control. It never opens the title details. */}
         <button
           type="button"

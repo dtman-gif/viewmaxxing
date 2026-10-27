@@ -1,0 +1,201 @@
+import { build } from 'esbuild';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const repoRoot = path.resolve(import.meta.dirname, '..');
+const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'viewmaxxing-safeguard-'));
+const bundlePath = path.join(tempRoot, 'providerHealthService.mjs');
+const mediaBundlePath = path.join(tempRoot, 'mediaService.mjs');
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+try {
+  await build({
+    absWorkingDir: repoRoot,
+    entryPoints: ['src/services/providerHealthService.ts'],
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    outfile: bundlePath,
+    logLevel: 'silent',
+  });
+  await build({
+    absWorkingDir: repoRoot,
+    entryPoints: ['src/services/mediaService.ts'],
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    outfile: mediaBundlePath,
+    logLevel: 'silent',
+  });
+
+  const healthModule = await import(pathToFileURL(bundlePath).href);
+  const mediaModule = await import(pathToFileURL(mediaBundlePath).href);
+  const {
+    getProviderHealthReason,
+    getProviderHealthState,
+    getProviderPlaybackGate,
+    getProviderRouteDetail,
+    parseProviderHealth,
+  } = healthModule;
+  const providerRows = ['lamda', 'prime', 'moviebox', 'videasy', 'zeta', 'catflix']
+    .map((id, index) => index < 2
+      ? { id, ok: false, status: 403, detail: 'rate limited' }
+      : {
+        id,
+        ok: false,
+        status: 0,
+        detail: 'Probe suppressed after two shared-upstream rate-limit responses.',
+        probeSuppressed: true,
+      });
+  const incidentPayload = {
+    service: 'viewmaxxing',
+    status: 'down',
+    alertLevel: 'page',
+    checkedAt: new Date().toISOString(),
+    canary: { key: 'contract', title: 'Contract canary', season: 1, episode: 1 },
+    legacyStatus: 'down',
+    approvedFallback: null,
+    routeCoverage: {
+      approved: 0,
+      total: 6,
+      providers: [],
+      failureDomains: { approved: [], total: ['vidnest-resolver-egress'] },
+    },
+    probe: {
+      strategy: 'shared-upstream-bounded',
+      attempted: 2,
+      suppressed: 4,
+      sharedRateLimitObserved: true,
+    },
+    incident: {
+      scope: 'provider-network',
+      reason: 'rate_limited',
+      retryAfterSeconds: 20,
+      fingerprint: 'provider-network:rate_limited:vidnest-resolver-egress',
+      failureDomain: 'vidnest-resolver-egress',
+      observedProviderCount: 6,
+    },
+    policy: {
+      version: 1,
+      disabledProviders: [],
+      playbackMode: 'normal',
+      reason: null,
+      updatedAt: null,
+      expiresAt: null,
+    },
+    userTelemetry: { status: 'quiet', observedAttempts: 0, observedFailures: 0, failureRate: null },
+    providers: providerRows,
+  };
+
+  const incidentGate = getProviderPlaybackGate(parseProviderHealth(incidentPayload));
+  assert(incidentGate.mode === 'browse-only', '0/6 provider-network incident must close new playback');
+  const incidentSnapshot = parseProviderHealth(incidentPayload);
+  assert(incidentSnapshot.probe?.suppressed === 4, 'health must preserve suppressed shared-edge probes');
+  assert(getProviderRouteDetail(incidentSnapshot.providers[2]).includes('suppressed'), 'UI route detail must explain suppressed probes');
+
+  const pausedPayload = {
+    ...incidentPayload,
+    status: 'healthy',
+    alertLevel: 'none',
+    routeCoverage: {
+      approved: 6,
+      total: 6,
+      providers: providerRows.map(provider => provider.id),
+      failureDomains: { approved: ['vidnest-resolver-egress'], total: ['vidnest-resolver-egress'] },
+    },
+    providers: providerRows.map(provider => ({ ...provider, ok: true, status: 200 })),
+    incident: {
+      scope: 'none',
+      reason: null,
+      retryAfterSeconds: null,
+      fingerprint: null,
+      failureDomain: null,
+      observedProviderCount: 0,
+    },
+    policy: { ...incidentPayload.policy, playbackMode: 'browse-only', reason: 'Maintenance pause.' },
+  };
+  const policyGate = getProviderPlaybackGate(parseProviderHealth(pausedPayload));
+  assert(policyGate.mode === 'browse-only', 'remote browse-only policy must close new playback');
+
+  const healthyPayload = {
+    ...pausedPayload,
+    policy: { ...pausedPayload.policy, playbackMode: 'normal', reason: null },
+  };
+  const healthyGate = getProviderPlaybackGate(parseProviderHealth(healthyPayload));
+  assert(healthyGate.mode === 'open', 'healthy approved routes must reopen playback');
+  const partialSnapshot = parseProviderHealth({
+    ...healthyPayload,
+    alertLevel: 'observe',
+    approvedFallback: 'moviebox',
+    routeCoverage: {
+      approved: 2,
+      total: 6,
+      providers: ['moviebox', 'videasy'],
+      failureDomains: { approved: ['vidnest-resolver-egress'], total: ['vidnest-resolver-egress'] },
+    },
+    providers: providerRows.map((provider, index) => ({
+      ...provider,
+      ok: index < 2,
+      status: index < 2 ? 200 : 403,
+    })),
+  });
+  assert(getProviderHealthState(partialSnapshot) === 'limited', 'partial route coverage must remain visibly limited');
+  assert(getProviderPlaybackGate(partialSnapshot).mode === 'limited', 'partial route coverage must not look like a full recovery');
+  const healthySnapshot = parseProviderHealth({
+    ...healthyPayload,
+    canary: { key: 'movie-contract', title: 'Dune: Part Two', kind: 'movie' },
+    playbackProof: { status: 'unverified', scope: 'route-health' },
+  });
+  assert(healthySnapshot.canary.kind === 'movie', 'health must preserve the canary media kind');
+  assert(healthySnapshot.playbackProof.status === 'unverified', 'route health must not claim native playback proof');
+  assert(getProviderHealthReason(healthySnapshot).includes('native title identity'), 'healthy route copy must keep native proof distinct');
+  assert(getProviderPlaybackGate(null).mode === 'open', 'missing health must remain advisory, not a permanent denial');
+
+  const contractAnime = {
+    id: 'contract-anime',
+    title: 'Contract Anime',
+    kind: 'Anime',
+    poster: 'https://example.com/poster.jpg',
+    backdrop: 'https://example.com/backdrop.jpg',
+    year: 2026,
+    synopsis: 'Contract fixture.',
+    genres: ['Animation', 'Anime'],
+    anilistSeasonIds: { 1: '195604' },
+    seasons: [{
+      seasonNumber: 1,
+      title: 'Season 1',
+      episodeCount: 1,
+      episodes: [{
+        id: 's1e1',
+        seasonNumber: 1,
+        episodeNumber: 1,
+        title: 'Episode 1',
+        verifiedAudio: ['sub'],
+      }],
+    }],
+  };
+  const { CATALOG, getServersForItem } = mediaModule;
+  const subOnlyServers = getServersForItem(contractAnime, 1, 1);
+  assert(subOnlyServers.length === 1 && subOnlyServers[0].audio === 'sub', 'episode-level audio certification must hide an unverified dub route');
+  contractAnime.seasons[0].episodes[0].verifiedAudio = ['dub', 'sub'];
+  const bothAudioServers = getServersForItem(contractAnime, 1, 1);
+  assert(bothAudioServers.map(server => server.audio).join(',') === 'dub,sub', 'verified anime audio routes must retain English-dub-first ordering');
+
+  const blackClover = CATALOG.find(item => item.id === 'black-clover-series');
+  const blackCloverEpisode = blackClover?.seasons?.find(season => season.seasonNumber === 5)?.episodes[0];
+  assert(blackClover && blackCloverEpisode, 'Black Clover Season 5 episode 1 must be present in the catalog fixture');
+  blackCloverEpisode.playbackAvailable = true;
+  const blackCloverServers = getServersForItem(blackClover, 5, 1);
+  assert(blackCloverServers.map(server => server.audio).join(',') === 'dub,sub', 'Black Clover Season 5 must keep dub-first route ordering when admitted');
+  assert(blackCloverServers[0].getEmbedUrl(blackClover, 5, 1).includes('/anime/195604/1/dub'), 'Black Clover Season 5 must use the new AniList identity');
+  blackCloverEpisode.playbackAvailable = false;
+
+  console.log('Playback safeguard contract passed: provider outage, remote pause, recovery, missing-health, per-audio certification, and Black Clover identity states are distinct.');
+} finally {
+  await rm(tempRoot, { recursive: true, force: true });
+}
