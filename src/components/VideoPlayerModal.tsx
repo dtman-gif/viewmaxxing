@@ -525,6 +525,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [hasTimeout, setHasTimeout] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [failedServerIds, setFailedServerIds] = useState<string[]>([]);
+  const [directPlayback, setDirectPlayback] = useState<DirectPlayback | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTheater, setIsTheater] = useState(false);
   const [playerLayout, setPlayerLayout] = useState<PlayerLayout>(() => readPlayerLayout());
@@ -582,18 +583,23 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
   useEffect(() => {
     if (!isLoading) return;
+    // Direct routes have already passed identity/provider resolution, but the
+    // native element may still need extra time to expose metadata and render
+    // its first frame. Do not quarantine a working English dub just because
+    // that second phase takes longer than the route-resolution budget.
+    const timeoutMs = directPlayback ? 15000 : 8500;
     const timer = setTimeout(() => {
       if (isLoading) {
         // Automatically attempt the next available verified server instead of leaving the user stalled
-        const movedToNextServer = markActiveServerFailed(false);
+        const movedToNextServer = markActiveServerFailed(true);
         if (!movedToNextServer) {
           setHasTimeout(true);
         }
       }
-    }, 8500);
+    }, timeoutMs);
 
     return () => clearTimeout(timer);
-  }, [activeServer?.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading, failedServerIds]);
+  }, [activeServer?.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading, failedServerIds, directPlayback]);
 
   useEffect(() => subscribePlaybackPreferences(setPlaybackPreferences), []);
   useEffect(() => subscribeSubtitlePreferences(setSubtitlePreferences), []);
@@ -717,9 +723,14 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     || normalizedEmbedUrl.includes('.archive.org/')
     || normalizedEmbedUrl.includes('/download/');
   const isUnsupportedEmbedRoute = Boolean(embedUrl) && !directRoute && !isNativeFileRoute;
-  const [directPlayback, setDirectPlayback] = useState<DirectPlayback | null>(null);
   const [directPlaybackError, setDirectPlaybackError] = useState<string | null>(null);
-  const visibleServers = availableServers.filter(server => !failedServerIds.includes(server.id));
+  // Keep the selected route visible even after a failed attempt so the user
+  // can see which audio mode is active and explicitly retry or switch modes.
+  // Automatic fallback decisions still use failedServerIds and the
+  // audio-preserving selector above.
+  const visibleServers = availableServers.filter(server =>
+    server.id === activeServer?.id || !failedServerIds.includes(server.id),
+  );
   const showWorkspace = playerLayout === 'workspace' && !isFullscreen;
   const relatedSuggestions = relatedItems
     .filter(candidate => candidate.id !== item.id)
