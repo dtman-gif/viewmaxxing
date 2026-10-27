@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type Hls from 'hls.js';
 import { MediaItem, StreamServer, Episode } from '../types/media';
-import { getServersForItem } from '../services/mediaService';
+import { getAutomaticFallbackServer, getServersForItem } from '../services/mediaService';
 import {
   DirectPlayback,
   DirectPlaybackIdentity,
@@ -682,9 +682,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
   const markActiveServerFailed = (showTimeout = true): boolean => {
     if (!activeServer) return false;
-    const nextServer = availableServers.find(server =>
-      server.id !== activeServer.id && !failedServerIds.includes(server.id)
-    );
+    const nextServer = getAutomaticFallbackServer(availableServers, activeServer, failedServerIds);
     setFailedServerIds(previous => previous.includes(activeServer.id)
       ? previous
       : [...previous, activeServer.id]

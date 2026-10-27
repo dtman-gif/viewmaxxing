@@ -1408,20 +1408,9 @@ async function resolveDirectVidNestPlaybackWithIdentity(
     }
     if (animePlayback) return animePlayback;
 
-    // Secondary fallback: when anime-specific routes (GogoAnime/MegaVid/Aniwave) fail
-    // or return no verified stream, attempt approved direct TV routes (Catflix, Filxer, Delta, Videasy, Lamda)
-    // using TMDB show ID if available.
-    if (identity?.tmdbId && identity?.season && identity?.episode) {
-      try {
-        const tvEmbedUrl = `https://vidnest.fun/tv/${identity.tmdbId}/${identity.season}/${identity.episode}`;
-        const tvIdentity: DirectPlaybackIdentity = { ...identity, kind: 'tv' };
-        const tvPlayback = await resolveDirectVidNestPlaybackWithIdentity(tvEmbedUrl, tvIdentity);
-        if (tvPlayback) return tvPlayback;
-      } catch {
-        // TV fallback attempt failed, continue to throw/return anime error
-      }
-    }
-
+    // Do not cross-fallback an anime audio route into a TV/TMDB route. The
+    // latter can resolve a valid episode with the wrong language, which would
+    // violate the active dub/sub certification. Keep this route fail-closed.
     if (animeError) throw animeError;
     return null;
   }
@@ -1661,20 +1650,9 @@ async function resolveDirectVidNestPlaybackUncached(
     }
     if (animePlayback) return animePlayback;
 
-    // Secondary fallback: when anime-specific routes (GogoAnime/MegaVid/Aniwave) fail
-    // or return no verified stream, attempt approved direct TV routes (Catflix, Filxer, Delta, Videasy, Lamda)
-    // using TMDB show ID if available.
-    if (identity?.tmdbId && identity?.season && identity?.episode) {
-      try {
-        const tvEmbedUrl = `https://vidnest.fun/tv/${identity.tmdbId}/${identity.season}/${identity.episode}`;
-        const tvIdentity: DirectPlaybackIdentity = { ...identity, kind: 'tv' };
-        const tvPlayback = await resolveDirectVidNestPlaybackUncached(tvEmbedUrl, tvIdentity);
-        if (tvPlayback) return tvPlayback;
-      } catch {
-        // TV fallback attempt failed, continue to throw/return anime error
-      }
-    }
-
+    // Keep anime audio routes isolated from TV/TMDB fallbacks. A successful
+    // TV route can still be the wrong language for an explicitly requested
+    // English dub or subtitle track, so this branch remains fail-closed.
     if (animeError) throw animeError;
     return null;
   }

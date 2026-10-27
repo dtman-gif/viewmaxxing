@@ -177,6 +177,29 @@ export const STREAM_SERVERS: StreamServer[] = [
   },
 ];
 
+/**
+ * Select a recovery route without silently changing the user's audio mode.
+ *
+ * Anime routes are certified per audio track. If English dub fails, recovery
+ * must stay fail-closed for dub instead of quietly starting Japanese
+ * subtitles. The player still exposes other certified audio modes for an
+ * explicit user choice.
+ */
+export function getAutomaticFallbackServer(
+  servers: readonly StreamServer[],
+  activeServer: StreamServer,
+  failedServerIds: readonly string[],
+): StreamServer | undefined {
+  const activeAudio = activeServer.audio && activeServer.audio !== 'auto'
+    ? activeServer.audio
+    : undefined;
+  return servers.find(server => (
+    server.id !== activeServer.id
+    && !failedServerIds.includes(server.id)
+    && (!activeAudio || server.audio === activeAudio)
+  ));
+}
+
 function getAnimePaheEmbedUrl(
   item: MediaItem,
   season = 1,

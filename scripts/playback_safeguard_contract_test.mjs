@@ -179,12 +179,13 @@ try {
       }],
     }],
   };
-  const { CATALOG, getServersForItem } = mediaModule;
+  const { CATALOG, getAutomaticFallbackServer, getServersForItem } = mediaModule;
   const subOnlyServers = getServersForItem(contractAnime, 1, 1);
   assert(subOnlyServers.length === 1 && subOnlyServers[0].audio === 'sub', 'episode-level audio certification must hide an unverified dub route');
   contractAnime.seasons[0].episodes[0].verifiedAudio = ['dub', 'sub'];
   const bothAudioServers = getServersForItem(contractAnime, 1, 1);
   assert(bothAudioServers.map(server => server.audio).join(',') === 'dub,sub', 'verified anime audio routes must retain English-dub-first ordering');
+  assert(!getAutomaticFallbackServer(bothAudioServers, bothAudioServers[0], []), 'automatic recovery must not silently switch English dub to subtitles');
 
   const blackClover = CATALOG.find(item => item.id === 'black-clover-series');
   const blackCloverEpisode = blackClover?.seasons?.find(season => season.seasonNumber === 5)?.episodes[0];
