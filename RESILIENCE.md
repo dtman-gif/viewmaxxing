@@ -32,10 +32,18 @@ checklist, not a promise that third-party providers will remain available.
     Blue VOD -> preferred English recovery, and anime dub -> subtitle denial.
   - `npm run build`, `node --check scripts/playback_audit.mjs`, catalog audit,
     relay audit, and `git diff --check` passed locally.
+  - Commit `a3aa2b0` is pushed to `origin/main` and the focused build is
+    deployed at `https://c2dae549.viewmaxxing.pages.dev`.
+  - A cache-busted request to `https://view.maxxtopia.com` served the new
+    `index-CCXQrlOM.js` and `VideoPlayerModal-DH5PCGH0.js` bundles. The live
+    Blue VOD route answered HTTP 200, but this is still route evidence rather
+    than native playback proof.
 - Remaining production gate:
-  - Publish the focused source change, then run a native browser canary for
-    one English-priority movie/TV title and one Blue VOD title. Provider health
-    and HLS/HTTP success remain advisory until the native player advances.
+  - Run a native browser canary for one English-priority movie/TV title and
+    one Blue VOD title. The repository canary attempt could not produce a
+    report before its browser session was stopped, so the result is
+    inconclusive rather than a pass or a provider failure. Provider health and
+    HLS/HTTP success remain advisory until the native player advances.
 
 ## VidNest v2 Key Rotation, Official Availability Removal, and Provider Recovery - 2026-10-27
 
