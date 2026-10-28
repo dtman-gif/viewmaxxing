@@ -101,6 +101,34 @@ const GOGO_SOURCE_HEADERS = {
   Referer: 'https://megavid.buzz/',
   'User-Agent': 'Mozilla/5.0',
 };
+const ANIME_SOURCE_HEADERS = {
+  Accept: '*/*',
+  Origin: 'https://megaplay.buzz',
+  Referer: 'https://megaplay.buzz/',
+  'User-Agent': 'Mozilla/5.0',
+};
+
+function normalizeAnimePayload(payload: any): any {
+  if (!payload || typeof payload !== 'object') return payload;
+  const sourceKeys = ['sources', 'multiSrc'].filter(key => Array.isArray(payload[key]));
+  if (!sourceKeys.length) return payload;
+
+  return sourceKeys.reduce((next, key) => ({
+    ...next,
+    [key]: payload[key].map((source: any) => {
+      if (!source || typeof source !== 'object' || (!source.file && !source.url)) return source;
+      const existingHeaders = source.headers && typeof source.headers === 'object'
+        ? source.headers
+        : null;
+      const headers = existingHeaders && Object.keys(existingHeaders).length > 0
+        ? existingHeaders
+        : source.referer
+          ? { ...ANIME_SOURCE_HEADERS, Referer: source.referer }
+          : ANIME_SOURCE_HEADERS;
+      return { ...source, headers };
+    }),
+  }), payload);
+}
 
 function json(body: Record<string, unknown>, status: number, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -694,7 +722,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
       try {
         const rawBody = await upstream.json();
         const payload = await decryptVidNestPayload(rawBody);
-        return json(payload, upstream.status);
+        return json(isAnimeRoute ? normalizeAnimePayload(payload) : payload, upstream.status);
       } catch {
         // Fall through to raw stream if not JSON
       }

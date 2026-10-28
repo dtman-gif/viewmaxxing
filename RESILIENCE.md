@@ -3,6 +3,30 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Anime Relay Header Parity - 2026-10-28
+
+- Incident and root cause:
+  - The current Re:Zero resolver returned valid episode payloads, but the
+    selected anime HLS CDN requires `Origin` and `Referer` on the media request.
+  - The browser resolver supplied those defaults, while the worker response and
+    playback audit could omit them. The same-origin relay then returned HTTP
+    403, making valid anime sources look unavailable and causing false-negative
+    edge audits.
+  - This was a shared upstream contract drift, not evidence that Re:Zero or
+    every sampled title had been removed.
+- Implementation:
+  - Normalize decrypted anime `sources` and `multiSrc` payloads at the worker
+    boundary, preserving provider-specific headers and adding safe defaults when
+    upstream omits them.
+  - Make the playback audit use the same defaults as the browser resolver.
+  - Keep anime recovery isolated to the selected `dub` or `sub` mode; it never
+    silently crosses into subtitles, Blue VOD, or an unrelated TV route.
+- Verification target:
+  - Contract/build checks must pass, then the Re:Zero S1/S2/S3/S4 edge matrix
+    must be rerun with native duration and advancing-playhead requirements.
+  - HTTP 200 and HLS manifest success remain route evidence only; a native
+    browser canary is still required for a verified-live claim.
+
 ## Blue VOD Automatic Recovery Boundary - 2026-10-28
 
 - Why Blue VOD was not a blanket fallback:

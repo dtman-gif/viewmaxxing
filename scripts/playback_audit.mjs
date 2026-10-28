@@ -20,6 +20,22 @@ const hlsCanaryVariantSamples = 3;
 const hlsCanarySegmentSamples = 2;
 const movieBoxApprovedHosts = new Set(['bcdn.hakunaymatata.com', 'macdn.aoneroom.com']);
 const ffprobeCommand = process.env.VIEWMAXXING_FFPROBE || (process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe');
+const ANIME_PROVIDER_HEADERS = {
+  'User-Agent': 'Mozilla/5.0',
+  Accept: '*/*',
+  Origin: 'https://megaplay.buzz',
+  Referer: 'https://megaplay.buzz/',
+};
+
+function animeSourceHeaders(source) {
+  const existingHeaders = source?.headers && typeof source.headers === 'object'
+    ? source.headers
+    : null;
+  if (existingHeaders && Object.keys(existingHeaders).length > 0) return existingHeaders;
+  return source?.referer
+    ? { ...ANIME_PROVIDER_HEADERS, Referer: source.referer }
+    : ANIME_PROVIDER_HEADERS;
+}
 
 function parseArgs(argv) {
   const options = {
@@ -328,7 +344,7 @@ function candidateSources(payload, provider, audio) {
         url: source.file || source.url,
         type: source.type === 'mp4' ? 'mp4' : 'hls',
         language: source.language || (audio === 'dub' ? 'English' : 'Japanese'),
-        headers: source.headers && typeof source.headers === 'object' ? source.headers : {},
+        headers: animeSourceHeaders(source),
         label: source.label || '',
         raw: source,
       }));
