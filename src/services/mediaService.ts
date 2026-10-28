@@ -115,6 +115,7 @@ function getMovieEnglishServer(item: MediaItem): StreamServer {
     id: provider === 'lamda' ? 'vidnest-bluevod' : `vidnest-movie-${provider}`,
     name: label,
     audio: 'original',
+    ...(provider === 'lamda' ? { automaticFallbackFrom: ['dub'] as const } : {}),
     getEmbedUrl: media => getTmdbMovieEmbedUrl(media, provider),
   };
 }
@@ -123,6 +124,7 @@ export const STREAM_SERVERS: StreamServer[] = [
   {
     id: 'vidnest-standard',
     name: 'VidNest · Original Audio',
+    audio: 'original',
     getEmbedUrl: (item, season = 1, episode = 1) => {
       return getTmdbEmbedUrl(item, season, episode);
     },
@@ -131,6 +133,9 @@ export const STREAM_SERVERS: StreamServer[] = [
     id: 'vidnest-english',
     name: 'VidNest · English Audio',
     audio: 'dub',
+    // If an English-compatible original fallback was attempted first, return
+    // to this preferred English route before showing the terminal error.
+    automaticFallbackFrom: ['original'],
     getEmbedUrl: (item, season = 1, episode = 1) => {
       return getTmdbEmbedUrl(item, season, episode);
     },
@@ -139,6 +144,11 @@ export const STREAM_SERVERS: StreamServer[] = [
     id: 'vidnest-bluevod',
     name: 'Blue VOD · Clean 1080p',
     audio: 'original',
+    // Blue VOD is not a second independent network; it is the lamda/Ophim
+    // route. It is nevertheless a useful last resort for a non-anime title
+    // when the resolver proves that the returned original is English. The
+    // native resolver still owns identity, duration, and playhead validation.
+    automaticFallbackFrom: ['dub'],
     getEmbedUrl: (item, season = 1, episode = 1) => {
       const tmdb = item.tmdbId || '';
       if (!tmdb) return '';
@@ -196,7 +206,11 @@ export function getAutomaticFallbackServer(
   return servers.find(server => (
     server.id !== activeServer.id
     && !failedServerIds.includes(server.id)
-    && (!activeAudio || server.audio === activeAudio)
+    && (
+      !activeAudio
+      || server.audio === activeAudio
+      || server.automaticFallbackFrom?.includes(activeAudio)
+    )
   ));
 }
 

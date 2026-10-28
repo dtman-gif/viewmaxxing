@@ -187,6 +187,22 @@ try {
   assert(bothAudioServers.map(server => server.audio).join(',') === 'dub,sub', 'verified anime audio routes must retain English-dub-first ordering');
   assert(!getAutomaticFallbackServer(bothAudioServers, bothAudioServers[0], []), 'automatic recovery must not silently switch English dub to subtitles');
 
+  const englishMovie = {
+    id: 'contract-english-movie',
+    title: 'Contract English Movie',
+    kind: 'Movie',
+    poster: 'https://example.com/poster.jpg',
+    backdrop: 'https://example.com/backdrop.jpg',
+    year: 2026,
+    synopsis: 'Contract fixture.',
+    genres: ['Action', 'English Dub'],
+    tmdbId: '1000001',
+  };
+  const englishMovieServers = getServersForItem(englishMovie);
+  assert(englishMovieServers.map(server => server.audio).join(',') === 'dub,original', 'English-priority movie routes must keep the dub route first and expose Blue VOD as the verified original fallback');
+  assert(getAutomaticFallbackServer(englishMovieServers, englishMovieServers[0], [])?.id === 'vidnest-bluevod', 'English-priority movie recovery must be able to use Blue VOD after the dub route fails');
+  assert(getAutomaticFallbackServer(englishMovieServers, englishMovieServers[1], [])?.id === 'vidnest-english', 'Blue VOD recovery must return to the same English-compatible movie route when it fails');
+
   const blackClover = CATALOG.find(item => item.id === 'black-clover-series');
   const blackCloverEpisode = blackClover?.seasons?.find(season => season.seasonNumber === 5)?.episodes[0];
   assert(blackClover && blackCloverEpisode, 'Black Clover Season 5 episode 1 must be present in the catalog fixture');

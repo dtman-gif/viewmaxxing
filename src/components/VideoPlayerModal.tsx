@@ -1277,7 +1277,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                   <button
                     key={server.id}
                     aria-pressed={activeServer.id === server.id}
-                    title={isBlueVod ? 'Blue VOD APK equivalent — clean 1080p Web-DL stream' : server.name}
+                    title={isBlueVod
+                      ? 'Blue VOD APK equivalent — clean 1080p Web-DL stream; automatic last resort for verified English-compatible movie and TV media'
+                      : server.name}
                     onClick={() => {
                       if (activeServer.id !== server.id) {
                         setActiveServer(server);
@@ -1304,9 +1306,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 {activeServer.audio === 'sub'
                   ? 'Japanese audio · CC available'
                   : activeServer.audio === 'original'
-                  ? 'English original audio · captions off'
-                  : activeServer.id === 'vidnest-standard'
-                  ? 'Original audio · captions off'
+                  ? activeServer.automaticFallbackFrom?.includes('dub')
+                    ? 'English-compatible original audio · captions off'
+                    : 'Original audio · captions off'
                   : 'English audio · CC off by default'}
               </span>
             </div>

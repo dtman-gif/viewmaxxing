@@ -3,6 +3,40 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Blue VOD Automatic Recovery Boundary - 2026-10-28
+
+- Why Blue VOD was not a blanket fallback:
+  - Blue VOD is the product label for VidNest `lamda` / Ophim. It shares the
+    `vidnest-resolver-egress` failure domain with the other approved aliases,
+    so blindly retrying it after every provider error can repeat the same
+    outage instead of providing real failover.
+  - A valid Blue VOD response is not automatically an English dub. It is an
+    original-language route and can be wrong for an explicitly selected anime
+    audio mode. Anime recovery therefore remains isolated to the requested
+    `dub` or `sub` route and never crosses into Blue VOD or a TMDB TV route.
+  - Movie and TV routes already try the approved provider ladder inside the
+    native resolver. The separate Blue VOD button is a route-ordering and
+    user-choice control, not a second unverified provider page.
+- Implementation:
+  - `StreamServer.automaticFallbackFrom` now records a narrow, explicit audio
+    compatibility exception instead of weakening same-audio recovery globally.
+  - Blue VOD may be selected automatically after a failed English movie/TV
+    route, and the preferred English route is tried again if Blue VOD fails.
+    The standard original route is now explicitly typed as `original`, so a
+    failed Blue VOD route can also recover to it where that route is present.
+  - The downstream resolver still has to prove title/episode identity,
+    duration, an allow-listed media source, and native advancing playback;
+    the UI selector alone never certifies a stream.
+- Verification:
+  - Playback safeguard contracts cover English movie -> Blue VOD recovery,
+    Blue VOD -> preferred English recovery, and anime dub -> subtitle denial.
+  - `npm run build`, `node --check scripts/playback_audit.mjs`, catalog audit,
+    relay audit, and `git diff --check` passed locally.
+- Remaining production gate:
+  - Publish the focused source change, then run a native browser canary for
+    one English-priority movie/TV title and one Blue VOD title. Provider health
+    and HLS/HTTP success remain advisory until the native player advances.
+
 ## VidNest v2 Key Rotation, Official Availability Removal, and Provider Recovery - 2026-10-27
 
 - Incident and root cause:

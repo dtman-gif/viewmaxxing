@@ -74,6 +74,8 @@ export interface MediaItem {
   catalogOrigin?: 'curated' | 'live' | 'pending';
 }
 
+export type StreamAudioMode = 'dub' | 'sub' | 'auto' | 'original';
+
 export interface StreamServer {
   id: string;
   name: string;
@@ -84,7 +86,14 @@ export interface StreamServer {
   */
   sandbox?: string;
   /** Provider audio mode, when the source has an explicit language route. */
-  audio?: 'dub' | 'sub' | 'auto' | 'original';
+  audio?: StreamAudioMode;
+  /**
+   * Audio modes this route may be tried after a failed route. This is a
+   * narrow, explicit exception to same-mode recovery and must only be used
+   * when the downstream resolver verifies the returned language and media.
+   * Anime routes intentionally leave this unset.
+   */
+  automaticFallbackFrom?: readonly StreamAudioMode[];
   getEmbedUrl: (item: MediaItem, season?: number, episode?: number) => string;
 }
 
