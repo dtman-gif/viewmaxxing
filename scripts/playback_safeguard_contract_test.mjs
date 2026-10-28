@@ -212,7 +212,19 @@ try {
   assert(blackCloverServers[0].getEmbedUrl(blackClover, 5, 1).includes('/anime/195604/1/dub'), 'Black Clover Season 5 must use the new AniList identity');
   blackCloverEpisode.playbackAvailable = false;
 
-  console.log('Playback safeguard contract passed: provider outage, remote pause, recovery, missing-health, per-audio certification, and Black Clover identity states are distinct.');
+  const fallTwo = CATALOG.find(item => item.id === 'fall-2-deadpoint-2026');
+  assert(fallTwo?.tmdbId === '1101412', 'Fall 2: Deadpoint must be admitted with its canonical TMDB identity');
+  const fallTwoServers = getServersForItem(fallTwo);
+  assert(fallTwoServers.map(server => server.id).join(',') === 'vidnest-movie-delta,vidnest-bluevod', 'Fall 2 must prefer its verified Delta route and retain Blue VOD as the automatic fallback');
+  assert(getAutomaticFallbackServer(fallTwoServers, fallTwoServers[0], [])?.id === 'vidnest-bluevod', 'Fall 2 must recover to Blue VOD when Delta fails');
+
+  const buddy = CATALOG.find(item => item.id === 'buddy-2026');
+  assert(buddy?.tmdbId === '1514026', 'Buddy must retain its canonical TMDB identity');
+  const buddyServers = getServersForItem(buddy);
+  assert(buddyServers[0]?.id === 'vidnest-bluevod', 'Buddy must retain the clean Blue VOD route as its quality-first route');
+  assert(getAutomaticFallbackServer(buddyServers, buddyServers[0], [])?.id === 'vidnest-standard', 'Buddy must retain a standard original route after Blue VOD fails');
+
+  console.log('Playback safeguard contract passed: provider outage, remote pause, recovery, missing-health, per-audio certification, title-specific movie failover, and Black Clover identity states are distinct.');
 } finally {
   await rm(tempRoot, { recursive: true, force: true });
 }

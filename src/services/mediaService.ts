@@ -77,7 +77,7 @@ export function getRelatedMediaPart(item: MediaItem): number {
   return Number(label) || TITLE_PART_NUMBERS[label] || 0;
 }
 
-type MovieProviderSource = 'lamda' | 'prime' | 'moviebox' | 'videasy' | 'zeta' | 'catflix';
+type MovieProviderSource = 'lamda' | 'prime' | 'moviebox' | 'videasy' | 'zeta' | 'catflix' | 'delta';
 
 // These are provider source selections, not language guesses. The entries
 // below are English-original Marvel movies after a real play test.
@@ -91,6 +91,7 @@ const MOVIE_PROVIDER_SOURCE_OVERRIDES: Record<string, MovieProviderSource> = {
   '299534': 'zeta', // Avengers: Endgame — verified full-length English HLS route
   '1339713': 'catflix', // Obsession — Catflix is the verified full-length HLS route; keep short MovieBox and flaky Zeta behind fallback
   '1514026': 'lamda', // Buddy (2026) — verified 1080p clean Web-DL stream (Blue VOD / MovieBox backend; pristine quality without CAM artifacts)
+  '1101412': 'delta', // Fall 2: Deadpoint — verified full-length English HLS route; keep Blue VOD as the automatic fallback
   '1148365': 'catflix', // Matchbox the Movie (2026) — verified full-length 720p/1080p AVC/AAC HLS route
 };
 
@@ -5747,6 +5748,20 @@ const RECENT_MOVIE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/kghxBvN7f3vUt377yjO4ygbefYN.jpg',
     synopsis: 'A magical, singing orange unicorn holds his cast hostage in a surreal TV-show dimension, as he becomes more and more demented.',
     genres: ['Horror', 'Comedy', 'Fantasy', 'Movie', 'English Dub'],
+    featured: true,
+  },
+  {
+    id: 'fall-2-deadpoint-2026',
+    tmdbId: '1101412',
+    imdbId: 'tt31192372',
+    title: 'Fall 2: Deadpoint (2026)',
+    kind: 'Movie',
+    year: 2026,
+    rating: 7.3,
+    poster: 'https://image.tmdb.org/t/p/w500/fgSm5ylwiXbIHn8UbUXDjk9RRu4.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/nGau0KBOaRILSK5MqFcuTfv7GMl.jpg',
+    synopsis: 'On a perilous climb across Thailand\'s Mount Kwan, two climbers become trapped thousands of feet above the ground, where vertigo-inducing heights, sheer exposure, and impossible odds turn every moment into a fight for survival.',
+    genres: ['Thriller', 'Movie', 'English Dub'],
     featured: true,
   },
   {

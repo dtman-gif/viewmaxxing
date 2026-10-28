@@ -3,6 +3,36 @@
 This file records the failure boundaries for the PC web player. It is a release
 checklist, not a promise that third-party providers will remain available.
 
+## Buddy and Fall 2 Movie Recovery - 2026-10-28
+
+- Incident and root cause:
+  - `Buddy (2026)` and `Fall 2: Deadpoint` were reported as unavailable while
+    the shared VidNest provider pulse was intermittently opening circuits.
+    The title media was not removed: Buddy recovered through Catflix/Filxer,
+    and Fall 2 returned a verified Delta HLS stream.
+  - Fall 2 was also present in the live “new” feed but was withheld from the
+    app because it had no locally admitted catalog identity. That made it look
+    like a playback failure even when a verified route existed.
+- Implementation:
+  - Admit Fall 2 with canonical TMDB/IMDb identity, current TMDB artwork and
+    synopsis, and an English-priority movie route.
+  - Prefer the natively verified Delta route for Fall 2 and keep Blue VOD as
+    the automatic original-audio fallback. Buddy retains its quality-first
+    Blue VOD route and the resolver's verified provider ladder.
+  - Keep the native identity, English-language, duration, allow-list, and
+    advancing-playhead gates in charge of accepting either provider.
+- Verification:
+  - Fall 2 native HLS canary: `readyState=4`, duration about 5,948 seconds,
+    playhead advanced about 7.7 seconds, no media error.
+  - Buddy native production canary: `readyState=4`, duration about 5,432
+    seconds, playhead advanced about 5.6 seconds through the fallback route.
+  - The playback safeguard contract now protects both title-specific route
+    choices and their Blue VOD recovery behavior.
+- Remaining production gate:
+  - Re-run the deployed app search and open both cards after publication. A
+    provider pulse can still change independently because all VidNest aliases
+    share one resolver-egress failure domain.
+
 ## Anime Relay Header Parity - 2026-10-28
 
 - Incident and root cause:
