@@ -76,6 +76,8 @@ const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
   '169755': 56784, // Bleach TYBW Part 3
   '170083': 56931, // Dragon Ball Daima
   '153288': 52588, // Kaiju No. 8
+  '178754': 59177, // Kaiju No. 8 Season 2
+  '173780': 57907, // The Rising of the Shield Hero Season 4
   '177709': 58567, // Sakamoto Days
   '178025': 58569, // Gachiakuta
   '97940': 34572,  // Black Clover S1-S4

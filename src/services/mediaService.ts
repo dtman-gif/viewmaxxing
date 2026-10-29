@@ -314,7 +314,7 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {
   'Soul Eater': [ { season: 1, epCount: 51 } ],
   '91 Days': [ { season: 1, epCount: 12 } ],
-  'The Rising of the Shield Hero': [ { season: 1, epCount: 25 }, { season: 2, epCount: 13 }, { season: 3, epCount: 12 } ],
+  'The Rising of the Shield Hero': [ { season: 1, epCount: 25 }, { season: 2, epCount: 13 }, { season: 3, epCount: 12 }, { season: 4, epCount: 12 } ],
   // Intentional catalog cap: keep The Seven Deadly Sins at Seasons 1-4.
   'The Seven Deadly Sins': [ { season: 1, epCount: 24 }, { season: 2, epCount: 24 }, { season: 3, epCount: 24 }, { season: 4, epCount: 24 } ],
   'The Originals': [ { season: 1, epCount: 22 }, { season: 2, epCount: 22 }, { season: 3, epCount: 22 }, { season: 4, epCount: 13 }, { season: 5, epCount: 13 } ],
@@ -475,9 +475,9 @@ const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]>
   // The 2026 continuation is represented as Season 5 in the existing
   // catalog. Only released episodes are admitted; the airing admission audit
   // prevents future weekly slots from being fabricated.
-  'Black Clover': [ { season: 1, epCount: 51 }, { season: 2, epCount: 51 }, { season: 3, epCount: 52 }, { season: 4, epCount: 16 }, { season: 5, epCount: 3 } ],
+  'Black Clover': [ { season: 1, epCount: 51 }, { season: 2, epCount: 51 }, { season: 3, epCount: 52 }, { season: 4, epCount: 16 }, { season: 5, epCount: 4 } ],
   'Bleach: Thousand-Year Blood War': [ { season: 1, epCount: 13 }, { season: 2, epCount: 13 }, { season: 3, epCount: 13 } ],
-  'Kaiju No. 8': [ { season: 1, epCount: 12 } ],
+  'Kaiju No. 8': [ { season: 1, epCount: 12 }, { season: 2, epCount: 11 } ],
   'Dandadan': [ { season: 1, epCount: 12 }, { season: 2, epCount: 12 } ],
   'Re:ZERO - Starting Life in Another World': [ { season: 1, epCount: 25 }, { season: 2, epCount: 25 }, { season: 3, epCount: 16 }, { season: 4, epCount: 19 } ]
 };
@@ -1419,8 +1419,8 @@ const CATALOG_DATA: MediaItem[] = [
     // deep links remain stable.
     anilistSeasonIds: {'1':'97940', '5':'195604'},
     seasonsCount: 5,
-    episodesCount: 173,
-    seasons: generateSeasons('Black Clover', [], {}, {
+    episodesCount: 174,
+    seasons: generateSeasons('Black Clover', [], { 5: [4] }, {
       5: {
         1: ['dub', 'sub'],
         2: ['sub'],
@@ -2695,14 +2695,11 @@ const CATALOG_DATA: MediaItem[] = [
     poster: 'https://image.tmdb.org/t/p/w500/bJxGs0w5RAhaX4fIUQu511rvm0S.jpg',
     backdrop: 'https://image.tmdb.org/t/p/w1280/htGeuCcNhlBe8GTx3izKOsd8frw.jpg',
     synopsis: "In a world plagued by creatures known as Kaiju, Kafka Hibino aspired to enlist in The Defense Force. He makes a promise to enlist with his childhood friend, Mina Ashiro. Soon, life takes them in separate ways. While employed cleaning up after Kaiju battles, Kafka meets Reno Ichikawa. Reno's determination to join The Defense Force reawakens Kafka's promise to join Mina and protect humanity.",
-    genres: ['Animation', 'Action', 'Anime', 'Diggy\'s Favorites'],
-    anilistSeasonIds: {'1':'153288'},
+    genres: ['Animation', 'Action', 'Anime', 'English Dub', 'Diggy\'s Favorites'],
+    anilistSeasonIds: {'1':'153288', '2':'178754'},
     seasonsCount: 2,
-    episodesCount: 24,
-    seasons: generateSeasons('Kaiju No. 8', [
-      { season: 1, epCount: 12 },
-      { season: 2, epCount: 12 }
-    ]),
+    episodesCount: 23,
+    seasons: generateSeasons('Kaiju No. 8', [], { 2: Array.from({ length: 11 }, (_, index) => index + 1) }),
   },
 
   {
@@ -3012,14 +3009,10 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/ygJ9BOiLwExwFdxQeZiiUA6TqME.jpg',
     synopsis: "Naofumi Iwatani is summoned to a parallel world to become the Shield Hero. Betrayed and falsely accused, he rises from the bottom to save the kingdom.",
     genres: ['Action', 'Adventure', 'Fantasy', 'Anime', 'English Dub', "Diggy's Favorites"],
-    anilistSeasonIds: {'1':'99263','2':'111321','3':'111322'},
-    seasonsCount: 3,
-    episodesCount: 50,
-    seasons: generateSeasons('The Rising of the Shield Hero', [
-      { season: 1, epCount: 25 },
-      { season: 2, epCount: 13 },
-      { season: 3, epCount: 12 }
-    ]),
+    anilistSeasonIds: {'1':'99263','2':'111321','3':'111322','4':'173780'},
+    seasonsCount: 4,
+    episodesCount: 62,
+    seasons: generateSeasons('The Rising of the Shield Hero', [], { 4: Array.from({ length: 12 }, (_, index) => index + 1) }),
   },
   {
     id: 'akame-ga-kill',
@@ -6894,33 +6887,58 @@ export function getPopularityScore(item: MediaItem): number {
   return ratingScore + recencyBonus + mcuBonus + favBonus;
 }
 
-export function getFeaturedItems(category: string = 'All'): MediaItem[] {
+const FEATURED_MOVIE_ROTATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+const FEATURED_MOVIE_ROTATIONS: readonly string[][] = [
+  [
+    'deadpool-and-wolverine-2024',
+    'dune-part-two',
+    'oppenheimer',
+    'interstellar',
+    'avengers-endgame-2019',
+    'the-dark-knight',
+  ],
+  [
+    'sinners-2025',
+    'one-battle-after-another-2025',
+    'venom-the-last-dance-2024',
+    'a-minecraft-movie-2025',
+    'spider-man-across-the-spider-verse',
+    'avengers-infinity-war-2018',
+  ],
+  [
+    'street-fighter-2026',
+    'obsession-2026',
+    'backrooms-2026',
+    'teenage-mutant-ninja-turtles-mutant-mayhem-2023',
+    'superbad-2007',
+    'inception',
+  ],
+];
+
+function getFeaturedMovieRotation(now = Date.now()): string[] {
+  const rotation = Math.floor(now / FEATURED_MOVIE_ROTATION_INTERVAL_MS) % FEATURED_MOVIE_ROTATIONS.length;
+  return [...FEATURED_MOVIE_ROTATIONS[rotation]];
+}
+
+function hasApprovedFeaturedRoute(item: MediaItem): boolean {
+  if (item.status === 'offline' || item.catalogOrigin === 'pending') return false;
+  if (item.kind === 'Movie') return getServersForItem(item).length > 0;
+  return (item.seasons || []).some(season => season.episodes.some(episode => (
+    episode.playbackAvailable !== false
+    && getServersForItem(item, season.seasonNumber, episode.episodeNumber).length > 0
+  )));
+}
+
+export function getFeaturedItems(category: string = 'All', now = Date.now()): MediaItem[] {
   let featuredIds: string[];
+  const movieRotation = getFeaturedMovieRotation(now);
 
   if (category === 'Movies') {
-    featuredIds = [
-      'street-fighter-2026',
-      'obsession-2026',
-      'backrooms-2026',
-      'sinners-2025',
-      'one-battle-after-another-2025',
-      'a-minecraft-movie-2025',
-      'venom-the-last-dance-2024',
-      'teenage-mutant-ninja-turtles-mutant-mayhem-2023',
-      'deadpool-and-wolverine-2024',
-      'dune-part-two',
-      'oppenheimer',
-      'spider-man-across-the-spider-verse',
-      'interstellar',
-      'avengers-endgame-2019',
-      'avengers-infinity-war-2018',
-      'the-dark-knight',
-      'superbad-2007',
-      'inception',
-    ];
+    featuredIds = movieRotation;
   } else if (category === 'TV Shows') {
     featuredIds = [
       'snowfall',
+      'rick-and-morty',
       'breaking-bad',
       'the-boys',
       'stranger-things',
@@ -6957,26 +6975,25 @@ export function getFeaturedItems(category: string = 'All'): MediaItem[] {
     // All / Home
     featuredIds = [
       'snowfall',
-      'deadpool-and-wolverine-2024',
+      movieRotation[0],
       'solo-leveling',
       'breaking-bad',
-      'dune-part-two',
+      movieRotation[1],
       'eminence-in-shadow-anime',
       'the-boys',
-      'oppenheimer',
+      movieRotation[2],
       'attack-on-titan',
       'stranger-things',
-      'spider-man-across-the-spider-verse',
-      'interstellar',
+      movieRotation[3],
       'demon-slayer',
       're-zero',
-      'avengers-endgame-2019',
+      'rick-and-morty',
     ];
   }
 
   return featuredIds
     .map(id => CATALOG.find(item => item.id === id))
-    .filter(Boolean) as MediaItem[];
+    .filter((item): item is MediaItem => item !== undefined && hasApprovedFeaturedRoute(item));
 }
 
 const SEARCH_ALIASES: Record<string, string[]> = {

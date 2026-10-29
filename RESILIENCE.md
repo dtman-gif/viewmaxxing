@@ -2338,3 +2338,37 @@ time-sensitive and must be rechecked after the local build passes.
   so future catalog edits cannot silently remove the title from that tab.
 - This is a catalog/UI ordering change only; the already-admitted dub-first
   anime playback route and its provider-health limitation are unchanged.
+
+## Featured rotation and season metadata quarantine - 2026-10-29
+
+- Featured now keeps the curated anime and TV order stable, restores Rick and
+  Morty to the TV and mixed feeds, and rotates the movie slots on a weekly
+  deterministic schedule. The Featured contract only admits non-pending titles
+  with at least one approved route. The app also removes a title from Featured
+  when its recent playback report says every tracked route is down; this is a
+  fail-closed freshness safeguard, not proof that a route is permanently dead.
+- AniList admission is green for the requested metadata: Kaiju No. 8 Season 2
+  (AniList `178754`, episodes 1-11), The Rising of the Shield Hero Season 4
+  (AniList `173780`, episodes 1-12), and Black Clover's released episode 4
+  (AniList `195604`). Black Clover episode 5 remains intentionally absent until
+  its scheduled release is observed by the airing admission check.
+- The relay now maps `178754` to MAL `59177` and `173780` to MAL `57907`.
+  The relay returned the expected dub identity and source envelope for all 23
+  new Kaiju/Shield episodes, but every returned HLS source resolved to the
+  shared host `megap.shiora.top`, which was DNS-unreachable from the audit
+  environment. These episodes therefore remain visible as browse-only with
+  `playbackAvailable: false`; no route identity check is being promoted to
+  playable/native proof. Black Clover episode 4 is likewise quarantined until
+  its exact route passes the strict media and native canary.
+- Local proof is complete for this change: `npm run build`, the catalog,
+  Featured, relay, provider-health, safeguard, native-canary, API-boundary,
+  airing-admission, and `node --check` contracts passed. The upstream HLS/DNS
+  failure is the remaining external gate. `dist` is locally built, but no
+  commit, push, catalog-baseline promotion, or deployment was performed; the
+  public site still serves release `f511eec`.
+- Safe next action: after the shared HLS host recovers, rerun the targeted
+  relay manifest checks and the deployed native canary in English-dub mode.
+  Only then remove the quarantine, update the admission baseline, rebuild, and
+  deploy with explicit release approval. Do not claim these new episodes or
+  the Featured rotation are live until that release and cache-busted public
+  verification are complete.

@@ -325,7 +325,12 @@ export default function App() {
     ? 'limited'
     : 'clear';
   const hiddenIdSet = new Set(hiddenMediaIds);
+  const playbackById = new Map(playbackReport.titles.map(report => [report.item.id, report]));
   const featuredItems = getFeaturedItems(activeCategory)
+    // A route-shaped server is not enough for a Featured promise. If this
+    // browser has recently confirmed every episode down, fail closed until a
+    // later playback check clears the quarantine.
+    .filter(item => playbackById.get(item.id)?.state !== 'down')
     .filter(item => showHidden || !hiddenIdSet.has(item.id));
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
 
