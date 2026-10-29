@@ -15,6 +15,7 @@ interface FilterBarProps {
 const TV_GENRES = [
   'All',
   "⭐ Diggy's Favorites",
+  'New Releases',
   'Marvel & MCU',
   'Action',
   'Adventure',
@@ -28,6 +29,7 @@ const TV_GENRES = [
 const MOVIE_GENRES = [
   'All',
   "⭐ Diggy's Favorites",
+  'New Releases',
   'Marvel & MCU',
   'Anime Movies',
   'Fate Series',
@@ -42,6 +44,7 @@ const MOVIE_GENRES = [
 const ANIME_GENRES = [
   'All',
   "⭐ Diggy's Favorites",
+  'New Releases',
   'Fate Series',
   'English Dub',
   'Action',

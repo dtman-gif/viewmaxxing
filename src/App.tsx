@@ -426,18 +426,22 @@ export default function App() {
       );
     } else {
       const g = selectedGenre.toLowerCase();
-      mediaItems = mediaItems.filter(item =>
-        item.genres.some(genre => {
-          const gen = genre.toLowerCase();
-          if (g.includes('marvel') || g.includes('mcu')) {
-            return gen.includes('marvel') || gen.includes('mcu');
-          }
-          if (g === 'anime movies') {
-            return isAnimeMovie(item);
-          }
-          return gen.includes(g);
-        })
-      );
+      if (g === 'new releases') {
+        mediaItems = mediaItems.filter(item => item.year >= new Date().getFullYear() - 1);
+      } else {
+        mediaItems = mediaItems.filter(item =>
+          item.genres.some(genre => {
+            const gen = genre.toLowerCase();
+            if (g.includes('marvel') || g.includes('mcu')) {
+              return gen.includes('marvel') || gen.includes('mcu');
+            }
+            if (g === 'anime movies') {
+              return isAnimeMovie(item);
+            }
+            return gen.includes(g);
+          })
+        );
+      }
     }
   } else if (sortBy === 'diggys-favorites') {
     mediaItems = mediaItems.filter(item =>
