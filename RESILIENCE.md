@@ -2362,10 +2362,17 @@ time-sensitive and must be rechecked after the local build passes.
   its exact route passes the strict media and native canary.
 - Local proof is complete for this change: `npm run build`, the catalog,
   Featured, relay, provider-health, safeguard, native-canary, API-boundary,
-  airing-admission, and `node --check` contracts passed. The upstream HLS/DNS
-  failure is the remaining external gate. `dist` is locally built, but no
-  commit, push, catalog-baseline promotion, or deployment was performed; the
-  public site still serves release `f511eec`.
+  airing-admission, and `node --check` contracts passed. Commit `b4402f7` was
+  pushed to `origin/main`; Wrangler published `dist` to
+  `https://e4df4cef.viewmaxxing.pages.dev`, and the custom domain served the
+  expected bundle markers at `https://view.maxxtopia.com/?release=b4402f7`.
+- Live provider health remains `healthy`/`observe` with only 2 of 6 approved
+  routes and the shared `vidnest-resolver-egress` rate-limit incident active.
+  The deployed native English-dub canary for Re:ZERO S1E1 selected
+  `VidNest · English Dub` but timed out during provider resolution before a
+  native `<video>` element appeared. This is live upstream playback evidence,
+  not proof of a catalog identity error; the newly added Kaiju/Shield/Black
+  Clover episodes remain quarantined as designed.
 - Safe next action: after the shared HLS host recovers, rerun the targeted
   relay manifest checks and the deployed native canary in English-dub mode.
   Only then remove the quarantine, update the admission baseline, rebuild, and
