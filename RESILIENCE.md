@@ -2327,3 +2327,14 @@ time-sensitive and must be rechecked after the local build passes.
   permanent upstream availability. The route remains in the shared
   VidNest/EchoVideo failure domain and must be rechecked by the normal health
   and playback monitors after deployment.
+
+## Suicide Squad ISEKAI Anime favorites - 2026-10-29
+
+- Added `suicide-squad-isekai` to `DIGGYS_ANIME_FAVORITES_ORDER`, which is the
+  explicit ordered allowlist used by the Anime tab's `Diggy's Favorites`
+  filter. The title was already tagged with the Favorites genre, but that tag
+  alone is not sufficient for the category-specific filter.
+- The playback safeguard contract now asserts the Anime favorites membership
+  so future catalog edits cannot silently remove the title from that tab.
+- This is a catalog/UI ordering change only; the already-admitted dub-first
+  anime playback route and its provider-health limitation are unchanged.

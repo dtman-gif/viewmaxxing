@@ -7071,6 +7071,7 @@ export const DIGGYS_ANIME_FAVORITES_ORDER: string[] = [
   'mashle-magic-and-muscles',
   'soul-eater',
   'sakamoto-days',
+  'suicide-squad-isekai',
 ];
 
 export const DIGGYS_TV_FAVORITES_ORDER: string[] = [
