@@ -235,3 +235,25 @@ upstream host, HTTP/media error, and audio mode before adding another fallback.
   After authorization, deploy `dist`, verify the live bundle and catalog, and
   run bounded native English-dub canaries before promoting any candidate from
   pending to playable.
+
+## 2026-10-29 Current-release release gate
+
+- Artwork gate: passed for all 28 current-release candidates. Every TMDB or
+  AniList identity returned the matching poster and backdrop asset path, and
+  every referenced image returned a valid image response (HTTP 200/206).
+- Playback gate: failed by design, not by a hidden promotion. All 28 titles
+  remain `catalogOrigin: 'pending'`; the 14 movies expose zero playback routes,
+  and all 195 TV/anime episode records remain `playbackAvailable: false`. The
+  compiled `getServersForItem` result is zero for every candidate, so there is
+  no native English-dub proof to claim or publish.
+- Live probe boundary: the strict 2025/2026 audit also encountered the shared
+  provider rate-limit circuit before it could finish. That is provider-
+  transient evidence, not proof that a title is permanently down, and it does
+  not override the local admission gate.
+- Release decision: no push and no Cloudflare Pages deployment. Commit
+  `b77be9f` remains local ahead of `origin/main` while the previously published
+  release remains live. No unrelated dirty or untracked work was staged.
+- Best next move: admit these candidates in bounded batches only after each
+  batch has an identity-matched English route, duration, native media, and an
+  advancing playhead; then update the admission baseline, rebuild, and request
+  a new publish gate.
