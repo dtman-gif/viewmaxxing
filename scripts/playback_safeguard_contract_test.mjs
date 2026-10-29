@@ -224,7 +224,14 @@ try {
   assert(buddyServers[0]?.id === 'vidnest-bluevod', 'Buddy must retain the clean Blue VOD route as its quality-first route');
   assert(getAutomaticFallbackServer(buddyServers, buddyServers[0], [])?.id === 'vidnest-standard', 'Buddy must retain a standard original route after Blue VOD fails');
 
-  console.log('Playback safeguard contract passed: provider outage, remote pause, recovery, missing-health, per-audio certification, title-specific movie failover, and Black Clover identity states are distinct.');
+  const suicideSquad = CATALOG.find(item => item.id === 'suicide-squad-isekai');
+  assert(suicideSquad?.tmdbId === '229926', 'Suicide Squad ISEKAI must retain its canonical TMDB identity');
+  assert(suicideSquad?.anilistSeasonIds?.[1] === '166710', 'Suicide Squad ISEKAI must retain its canonical AniList identity');
+  const suicideSquadServers = getServersForItem(suicideSquad, 1, 1);
+  assert(suicideSquadServers.map(server => server.audio).join(',') === 'dub,sub', 'Suicide Squad ISEKAI must keep English dub ahead of subtitles');
+  assert(suicideSquadServers[0].getEmbedUrl(suicideSquad, 1, 1).includes('/anime/166710/1/dub'), 'Suicide Squad ISEKAI must use its verified English-dub AniList route');
+
+  console.log('Playback safeguard contract passed: provider outage, remote pause, recovery, missing-health, per-audio certification, title-specific movie failover, and admitted anime identities remain distinct.');
 } finally {
   await rm(tempRoot, { recursive: true, force: true });
 }

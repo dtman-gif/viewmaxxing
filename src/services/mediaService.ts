@@ -6436,6 +6436,21 @@ const POPULAR_ANIME_ADDITIONS: MediaItem[] = ([
     anilistSeasonIds: { 1: '9253' },
     seasons: generateSeasons('Steins;Gate', []),
   },
+  {
+    id: 'suicide-squad-isekai',
+    tmdbId: '229926',
+    imdbId: 'tt28279848',
+    title: 'Suicide Squad ISEKAI',
+    kind: 'Anime',
+    year: 2024,
+    rating: 7.2,
+    poster: 'https://image.tmdb.org/t/p/w500/AbVwsBJnLoqJzPJn8dlGFSGfygy.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/gMk4uyWJnsgauRIjJyE63ECDTNa.jpg',
+    synopsis: 'Amanda Waller sends Harley Quinn, Deadshot, Peacemaker, Clayface, and King Shark into a dangerous world of swords and magic.',
+    genres: ['Animation', 'Action', 'Adventure', 'Fantasy', 'Sci-Fi', 'Anime', 'English Dub', "Diggy's Favorites"],
+    anilistSeasonIds: { 1: '166710' },
+    seasons: generateSeasons('Suicide Squad ISEKAI', [{ season: 1, epCount: 10 }]),
+  },
 ] as MediaItem[]).filter(item => [
   // Verified with approved English Dub and Japanese Sub playback.
   'one-piece',
@@ -6448,6 +6463,7 @@ const POPULAR_ANIME_ADDITIONS: MediaItem[] = ([
   'vinland-saga',
   'cyberpunk-edgerunners',
   'steins-gate',
+  'suicide-squad-isekai',
 ].includes(item.id));
 
 // Replace the old catalog filler copy with reviewed plot summaries for the

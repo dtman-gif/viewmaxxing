@@ -2309,3 +2309,21 @@ allowed-origin delivery, and the same native canary proof.
 No deployment, push, catalog promotion, or provider-route invention was
 performed for this change. The current production provider state remains
 time-sensitive and must be rechecked after the local build passes.
+
+## Suicide Squad ISEKAI admission - 2026-10-29
+
+- Catalog identity is TMDB `229926`, IMDb `tt28279848`, and AniList `166710`.
+  The title is a finished 10-episode 2024 anime and is represented as one
+  season with ten episodes.
+- English dub is the intentional default. The catalog keeps the approved
+  anime routes in `dub,sub` order and routes both modes through AniList
+  `166710`; it does not use Blue VOD or a TV/TMDB fallback for anime.
+- Admission evidence: the production `aniwave` resolver returned 200 for all
+  20 episode/audio combinations (10 dub, 10 sub); the site relay returned
+  valid HLS master and variant manifests for all 20, with approximately
+  982-1481 seconds of media; episode 1 passed native browser playback in both
+  modes with `readyState=4`, no media error, and an advancing playhead.
+- This proves the title's current route and identity at admission time, not
+  permanent upstream availability. The route remains in the shared
+  VidNest/EchoVideo failure domain and must be rechecked by the normal health
+  and playback monitors after deployment.
