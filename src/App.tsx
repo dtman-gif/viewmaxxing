@@ -36,6 +36,7 @@ import {
   getRelatedMediaKey,
   getRelatedMediaPart,
   isAnimeMovie,
+  deduplicateMediaItems,
   getMediaById,
   DIGGYS_FAVORITES_ORDER,
   DIGGYS_ANIME_FAVORITES_ORDER,
@@ -401,7 +402,9 @@ export default function App() {
       && (activeCategory === 'All' || activeCategory === 'Movies')
       && item.kind === 'Movie'
   );
-  mediaItems = [...mediaItems, ...liveDiscoveryItems];
+  // Live discovery resolves known identities back to the curated catalog.
+  // Keep those results as ranking input without rendering a second card.
+  mediaItems = deduplicateMediaItems([...mediaItems, ...liveDiscoveryItems]);
   mediaItems = mediaItems.filter(item => showHidden || !hiddenIdSet.has(item.id));
 
   // Enforce strict category boundary

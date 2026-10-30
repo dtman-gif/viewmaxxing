@@ -30,6 +30,26 @@ export function isAnimeMovie(item: MediaItem): boolean {
     || (item.kind === 'Movie' && genres.includes('anime'));
 }
 
+/**
+ * Keep the first catalog identity when curated cards are merged with live
+ * ranking results. The live feed resolves back to curated items, so appending
+ * it directly would render the same title twice. TMDB is the canonical media
+ * identity when present; the local id covers legacy records without TMDB.
+ */
+export function deduplicateMediaItems(items: MediaItem[]): MediaItem[] {
+  const seenIds = new Set<string>();
+  const seenTmdbIds = new Set<string>();
+
+  return items.filter(item => {
+    if (seenIds.has(item.id) || (item.tmdbId && seenTmdbIds.has(item.tmdbId))) {
+      return false;
+    }
+    seenIds.add(item.id);
+    if (item.tmdbId) seenTmdbIds.add(item.tmdbId);
+    return true;
+  });
+}
+
 const TITLE_PART_NUMBERS: Record<string, number> = {
   one: 1,
   two: 2,

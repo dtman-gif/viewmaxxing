@@ -119,9 +119,20 @@ try {
   const catalogModule = await import(pathToFileURL(bundlePath).href);
   const catalog = catalogModule.CATALOG;
   const getServersForItem = catalogModule.getServersForItem;
+  const deduplicateMediaItems = catalogModule.deduplicateMediaItems;
 
   if (!Array.isArray(catalog) || catalog.length === 0) {
     addIssue('CATALOG is empty or was not exported as an array');
+  }
+
+  if (typeof deduplicateMediaItems !== 'function') {
+    addIssue('catalog identity deduplication helper is not exported');
+  } else {
+    const liveRankingItems = (catalog ?? []).filter(item => item?.catalogOrigin === 'live');
+    const mergedCatalog = deduplicateMediaItems([...(catalog ?? []), ...liveRankingItems]);
+    if (mergedCatalog.length !== (catalog ?? []).length) {
+      addIssue('catalog identity deduplication does not collapse live ranking copies to one visible card');
+    }
   }
 
   const itemIds = new Set();
