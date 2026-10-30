@@ -6057,10 +6057,10 @@ const LEGACY_MOVIE_ADDITIONS: MediaItem[] = [
   },
 ];
 
-// Current 2025-2026 discovery slate. These cards are deliberately browse-only
-// until an English route passes identity, language, duration, native media,
-// and advancing-playhead checks. Keeping them here still makes the catalog
-// useful and gives the admission process stable identities to promote later.
+// Current 2025-2026 discovery slate. Entries remain browse-only until an
+// approved English route passes identity, language, duration, native media,
+// and advancing-playhead checks. Promoted entries below are the titles whose
+// fresh native evidence has been recorded in the admission baseline.
 const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
   {
     id: 'f1-2025',
@@ -6074,7 +6074,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/lkDYN0whyE82mcM20rwtwjbniKF.jpg',
     synopsis: 'Racing legend Sonny Hayes is coaxed out of retirement to lead a struggling Formula 1 team and mentor a young hotshot driver while chasing one more chance at glory.',
     genres: ['Action', 'Drama', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'weapons-2025',
@@ -6088,7 +6088,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/8VyTWJrNEyV2MTWvniDVp0MpOAe.jpg',
     synopsis: 'When all but one child from the same class mysteriously vanish on the same night at exactly the same time, a community is left questioning who or what is behind their disappearance.',
     genres: ['Horror', 'Mystery', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'how-to-train-your-dragon-2025',
@@ -6102,7 +6102,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/8J6UlIFcU7eZfq9iCLbgc8Auklg.jpg',
     synopsis: 'On the rugged isle of Berk, Hiccup defies generations of tradition when he befriends Toothless, a feared Night Fury dragon, and challenges what Vikings believe about dragons.',
     genres: ['Fantasy', 'Family', 'Action', 'Adventure', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'kpop-demon-hunters-2025',
@@ -6130,7 +6130,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/7Zx3wDG5bBtcfk8lcnCWDOLM4Y4.jpg',
     synopsis: 'A lonely Hawaiian girl and a fugitive alien help mend their family while learning that the bonds we choose can be stronger than the ones we inherit.',
     genres: ['Family', 'Science Fiction', 'Comedy', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'final-destination-bloodlines-2025',
@@ -6144,7 +6144,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/uIpJPDNFoeX0TVml9smPrs9KUVx.jpg',
     synopsis: 'Plagued by a violent recurring nightmare, college student Stefanie heads home to find the person who might break the cycle and save her family from the death that awaits them.',
     genres: ['Horror', 'Mystery', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'bugonia-2025',
@@ -6158,7 +6158,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/tN3pTxkQoP96wtaEahYuRVdUWb2.jpg',
     synopsis: 'Two conspiracy-obsessed young men kidnap a high-powered CEO, convinced that she is an alien intent on destroying Earth.',
     genres: ['Science Fiction', 'Thriller', 'Comedy', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'demon-slayer-infinity-castle-2025',
@@ -6172,7 +6172,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/1RgPyOhN4DRs225BGTlHJqCudII.jpg',
     synopsis: 'The Demon Slayer Corps are drawn into the Infinity Castle, where Tanjiro, Nezuko, and the Hashira face Upper Rank demons as the final battle against Muzan begins.',
     genres: ['Animation', 'Action', 'Fantasy', 'Anime', 'Anime Movies', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'clayface-2026',
@@ -6200,7 +6200,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/cKetrF2dAnQ0AMV5i4BMOs41I5P.jpg',
     synopsis: 'Hired to ghostwrite for best-selling author Verity Crawford, Lowen Ashleigh uncovers autobiographical notes that point to a lethal conspiracy.',
     genres: ['Mystery', 'Thriller', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'insidious-out-of-the-further-2026',
@@ -6214,7 +6214,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/p40lmrdI4blcAPZQMTPaiy5v5Ym.jpg',
     synopsis: 'A young mother discovers she can travel into the Further, where an ability to bring what lives there back into the real world puts her family at risk.',
     genres: ['Horror', 'Thriller', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'wildwood-2026',
@@ -6241,7 +6241,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/3icyRAqgakNcQn6aDVz9libFmBA.jpg',
     synopsis: 'A medical courier is pulled into a horrifying night of chaos and must fight to survive when a routine delivery turns into something much worse.',
     genres: ['Horror', 'Science Fiction', 'Adventure', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'the-dog-stars-2026',
@@ -6318,10 +6318,10 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/2fOKVDoc2O3eZmBZesWPuE5kgPN.jpg',
     synopsis: 'In 1962, a group of misfit friends investigates disappearances and a buried evil while a military operation seeks to exploit Derry.',
     genres: ['Drama', 'Mystery', 'Series', 'English Dub', 'New Releases'],
-    seasons: createPendingSeasons('IT: Welcome to Derry', [
+    seasons: generateSeasons('IT: Welcome to Derry', [
       { season: 1, epCount: 8 },
     ]),
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'dexter-resurrection-2025',
@@ -6398,10 +6398,10 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/6gqezQJ2mkm4jreWwLyOZy2Vf6i.jpg',
     synopsis: 'John Stewart and Hal Jordan investigate a dark, Earth-based murder mystery that tests the limits of their partnership.',
     genres: ['Drama', 'Mystery', 'Sci-Fi', 'Series', 'English Dub', 'New Releases'],
-    seasons: createPendingSeasons('Lanterns', [
+    seasons: generateSeasons('Lanterns', [
       { season: 1, epCount: 8 },
     ]),
-    catalogOrigin: 'pending',
+    catalogOrigin: 'live',
   },
   {
     id: 'my-hero-academia-vigilantes-2025',
@@ -6415,11 +6415,14 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     synopsis: 'Kouichi Haimawari gives up on becoming a hero until a chance rescue recruits him and Pop☆Step to become vigilantes themselves.',
     genres: ['Animation', 'Action', 'Anime', 'English Dub', 'New Releases'],
     anilistSeasonIds: { 1: '185736', 2: '195322' },
-    seasons: createPendingSeasons('My Hero Academia: Vigilantes', [
+    seasons: generateSeasons('My Hero Academia: Vigilantes', [
       { season: 1, epCount: 13 },
       { season: 2, epCount: 13 },
-    ]),
-    catalogOrigin: 'pending',
+    ], {}, {
+      1: verifiedDubSubAudio(13),
+      2: verifiedDubSubAudio(13),
+    }),
+    catalogOrigin: 'live',
   },
   {
     id: 'beginning-after-the-end-2025',
@@ -6433,11 +6436,14 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     synopsis: 'After a mysterious death, King Grey is reborn as Arthur Leywin and begins a second life mastering magic while correcting the mistakes of his first.',
     genres: ['Animation', 'Action', 'Fantasy', 'Anime', 'English Dub', 'New Releases'],
     anilistSeasonIds: { 1: '183161', 2: '194317' },
-    seasons: createPendingSeasons('The Beginning After the End', [
+    seasons: generateSeasons('The Beginning After the End', [
       { season: 1, epCount: 12 },
       { season: 2, epCount: 12 },
-    ]),
-    catalogOrigin: 'pending',
+    ], {}, {
+      1: verifiedDubSubAudio(12),
+      2: verifiedDubSubAudio(12),
+    }),
+    catalogOrigin: 'live',
   },
   {
     id: 'lazarus-2025',
@@ -6451,10 +6457,12 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     synopsis: 'In 2052, a miracle drug becomes essential before its creator returns with a warning that everyone who took it will die, forcing a five-agent task force to find a cure.',
     genres: ['Animation', 'Action', 'Sci-Fi', 'Anime', 'English Dub', 'New Releases'],
     anilistSeasonIds: { 1: '167336' },
-    seasons: createPendingSeasons('LAZARUS', [
+    seasons: generateSeasons('LAZARUS', [
       { season: 1, epCount: 13 },
-    ]),
-    catalogOrigin: 'pending',
+    ], {}, {
+      1: verifiedDubSubAudio(13),
+    }),
+    catalogOrigin: 'live',
   },
   {
     id: 'fragrant-flower-blooms-with-dignity-2025',
@@ -6468,10 +6476,12 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     synopsis: 'A gentle student from a rough school meets a girl from the neighboring elite academy, and their friendship must survive the assumptions surrounding them.',
     genres: ['Animation', 'Drama', 'Romance', 'Anime', 'English Dub', 'New Releases'],
     anilistSeasonIds: { 1: '181444' },
-    seasons: createPendingSeasons('The Fragrant Flower Blooms With Dignity', [
+    seasons: generateSeasons('The Fragrant Flower Blooms With Dignity', [
       { season: 1, epCount: 13 },
-    ]),
-    catalogOrigin: 'pending',
+    ], {}, {
+      1: verifiedDubSubAudio(13),
+    }),
+    catalogOrigin: 'live',
   },
   {
     id: 'dragon-ball-super-beerus-2026',
@@ -6485,10 +6495,12 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     synopsis: 'Years after the battle with Majin Buu, the God of Destruction Beerus awakens and seeks the Saiyan who defeated Frieza in an enhanced retelling of Dragon Ball Super.',
     genres: ['Animation', 'Action', 'Adventure', 'Anime', 'English Dub', 'New Releases'],
     anilistSeasonIds: { 1: '206814' },
-    seasons: createPendingSeasons('Dragon Ball Super: Beerus', [
+    seasons: generateSeasons('Dragon Ball Super: Beerus', [
       { season: 1, epCount: 3 },
-    ]),
-    catalogOrigin: 'pending',
+    ], {}, {
+      1: verifiedDubSubAudio(3),
+    }),
+    catalogOrigin: 'live',
   },
 ];
 
