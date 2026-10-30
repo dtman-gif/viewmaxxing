@@ -8,6 +8,7 @@ import {
   isHlsMediaHost,
   LEGACY_ANIME_MEDIA_HOST,
   MEDIA_PROXY_HOST,
+  normalizeVodHlsPlaylist,
 } from '../../_shared/mediaRelayPolicy';
 import {
   APPROVED_PROVIDER_IDS,
@@ -499,10 +500,9 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
       const value = upstream.headers.get(header);
       if (value) headers.set(header, value);
     }
-    headers.set('content-length', String(payloadBytes.byteLength));
 
     if (normalizedContentType.includes('mpegurl') || new TextDecoder().decode(bytes.slice(0, 7)) === '#EXTM3U') {
-      const playlist = new TextDecoder().decode(bytes);
+      const playlist = normalizeVodHlsPlaylist(new TextDecoder().decode(bytes));
       const rewritten = playlist.split(/\r?\n/).map(line => {
         const trimmed = line.trim();
         const rewrite = (value: string) => {
@@ -533,9 +533,11 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
         return line.replace(/URI="([^"]+)"/g, (_match, value) => `URI="${rewrite(value)}"`);
       }).join('\n');
       headers.set('content-type', 'application/vnd.apple.mpegurl');
+      headers.set('content-length', String(new TextEncoder().encode(rewritten).byteLength));
       return new Response(rewritten, { status: upstream.status, headers });
     }
 
+    headers.set('content-length', String(payloadBytes.byteLength));
     if (bodyPrefix === 'WEBVTT') headers.set('content-type', 'text/vtt');
     return new Response(payloadBytes, { status: upstream.status, headers });
   } catch {

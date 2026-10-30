@@ -9,6 +9,7 @@ import {
   isHlsMediaHost,
   LEGACY_ANIME_MEDIA_HOST,
   MEDIA_PROXY_HOST,
+  normalizeVodHlsPlaylist,
 } from './functions/_shared/mediaRelayPolicy';
 import { decryptVidNestPayload, withStreamNonce } from './functions/_shared/vidnestCrypto';
 
@@ -143,9 +144,9 @@ function providerApiDevProxy() {
             response.setHeader('cache-control', 'no-store');
             response.setHeader('access-control-allow-origin', '*');
             response.setHeader('access-control-expose-headers', 'Content-Length, Content-Range, Accept-Ranges');
-            response.setHeader('content-length', String(payloadBytes.byteLength));
             if (normalizedContentType.includes('mpegurl') || new TextDecoder().decode(body.slice(0, 7)) === '#EXTM3U') {
-              const playlist = new TextDecoder().decode(body);
+              const rawPlaylist = new TextDecoder().decode(body);
+              const playlist = normalizeVodHlsPlaylist(rawPlaylist);
               const rewritten = playlist.split(/\r?\n/).map(line => {
                 const trimmed = line.trim();
                 const rewrite = (value: string) => {
@@ -176,9 +177,11 @@ function providerApiDevProxy() {
                 return line.replace(/URI="([^"]+)"/g, (_match, value) => `URI="${rewrite(value)}"`);
               }).join('\n');
               response.setHeader('content-type', 'application/vnd.apple.mpegurl');
+              response.setHeader('content-length', String(Buffer.byteLength(rewritten, 'utf8')));
               response.end(rewritten);
               return;
             }
+            response.setHeader('content-length', String(payloadBytes.byteLength));
             if (bodyPrefix === 'WEBVTT') response.setHeader('content-type', 'text/vtt');
             response.end(Buffer.from(payloadBytes));
           } catch {

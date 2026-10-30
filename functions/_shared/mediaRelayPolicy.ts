@@ -17,7 +17,16 @@ export const ANIME_MEDIA_HOSTS = [
   'megap.norami.top',
 ] as const;
 
-export const APPROVED_MEDIA_HOSTS = ['i-arch-400.rasta428jem.com'] as const;
+export const APPROVED_MEDIA_HOSTS = [
+  // The i-arch provider rotates this exact host while keeping the same
+  // signed HLS contract. Keep the host scoped; do not open a wildcard proxy.
+  'i-arch-400.rasta428jem.com',
+  'i-arch-400.husvu445bey.com',
+  // Delta's English TV edge uses the same signed HLS contract on this exact
+  // CDN host. Keep it explicit so the resolver can use Delta when the other
+  // approved aliases are unavailable.
+  'i-cdn-0.husvu445bey.com',
+] as const;
 export const DIRECT_MEDIA_HOSTS = [
   // MovieBox has rotated this exact CDN between the two approved hosts. Keep
   // the set host-scoped; never turn the MP4 relay into a provider wildcard.
@@ -71,4 +80,19 @@ export function isHlsMediaHost(hostname: string): boolean {
     || hostname.endsWith('.site')
     || hostname.endsWith('.individualbranding.cyou')
     || hostname.endsWith('.tiktokcdn.com');
+}
+
+/**
+ * Some approved VOD edges omit ENDLIST even though they explicitly declare a
+ * complete VOD playlist. Chromium then reports an infinite duration and the
+ * native player cannot distinguish a finished movie from a live stream. Add
+ * the missing terminator only for that explicit VOD contract; never mutate
+ * live or unclassified playlists.
+ */
+export function normalizeVodHlsPlaylist(playlist: string): string {
+  if (!/#EXT-X-PLAYLIST-TYPE\s*:\s*VOD\b/i.test(playlist)
+    || /#EXT-X-ENDLIST\b/i.test(playlist)) {
+    return playlist;
+  }
+  return `${playlist.replace(/\s+$/, '')}\n#EXT-X-ENDLIST\n`;
 }

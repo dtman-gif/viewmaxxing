@@ -347,9 +347,13 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     video.addEventListener('timeupdate', handleTimeUpdate);
 
     const attachPlayback = async () => {
-      // Keep the HLS vendor chunk out of direct MP4 playback and browsers
-      // with native HLS support. It is loaded only for a real HLS fallback.
-      if (playback.type === 'hls' && !video.canPlayType('application/vnd.apple.mpegurl')) {
+      // Prefer hls.js whenever MediaSource is available. Chromium can report
+      // a non-empty native HLS capability for playlists that its decoder
+      // cannot actually parse (notably provider child playlists), which turns
+      // a valid HLS route into a misleading media-element demuxer error.
+      // Safari/iOS and other browsers without hls.js support still use their
+      // native HLS path below.
+      if (playback.type === 'hls') {
         const hlsModule = await import('hls.js');
         if (disposed) return;
         const HlsRuntime = hlsModule.default;

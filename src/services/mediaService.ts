@@ -113,6 +113,13 @@ const MOVIE_PROVIDER_SOURCE_OVERRIDES: Record<string, MovieProviderSource> = {
   '1514026': 'lamda', // Buddy (2026) — verified 1080p clean Web-DL stream (Blue VOD / MovieBox backend; pristine quality without CAM artifacts)
   '1101412': 'delta', // Fall 2: Deadpoint — verified full-length English HLS route; keep Blue VOD as the automatic fallback
   '1148365': 'catflix', // Matchbox the Movie (2026) — verified full-length 720p/1080p AVC/AAC HLS route
+  '245891': 'catflix', // John Wick — full-length English-original HLS preflight
+  '458156': 'catflix', // John Wick: Chapter 3 — full-length English-original HLS preflight
+  '736769': 'lamda', // They Cloned Tyrone — full-length English-original HLS preflight
+  '345': 'catflix', // Eyes Wide Shut — full-length English-original HLS preflight
+  '803796': 'prime', // KPop Demon Hunters — full-length English-original HLS preflight
+  '1400940': 'prime', // Clayface — full-length English-original HLS preflight
+  '1384216': 'prime', // The Dog Stars — full-length English-original HLS preflight
 };
 
 function getTmdbMovieEmbedUrl(item: MediaItem, provider: MovieProviderSource): string {
@@ -4885,7 +4892,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/5BwqwxMEjeFtdknRV792Svo0K1v.jpg',
     synopsis: 'An ex-hitman comes out of retirement to track down the gangsters who took everything from him.',
     genres: ['Action', 'Thriller', 'Movie'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'curated',
   },
   {
     id: 'john-wick-chapter-3',
@@ -4899,7 +4906,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/vVpEOvdxVBP2aV166j5Xlvb5Cdc.jpg',
     synopsis: 'Super-assassin John Wick returns with a fourteen million dollar price tag on his head and an army of bounty-hunting killers on his trail.',
     genres: ['Action', 'Thriller', 'Movie'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'curated',
   },
   {
     id: 'they-cloned-tyrone',
@@ -4913,7 +4920,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/av2wp3R978lp1ZyCOHDHOh4FINM.jpg',
     synopsis: 'A series of eerie events thrusts an unlikely trio onto the trail of a nefarious government conspiracy lurking directly beneath their neighborhood.',
     genres: ['Comedy', 'Science Fiction', 'Mystery', 'Movie'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'curated',
   },
   {
     id: 'eyes-wide-shut',
@@ -4927,7 +4934,7 @@ const CATALOG_DATA: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/vYA4qUPWY0EbjpcIXAL4h4pVmTC.jpg',
     synopsis: "After Dr. Bill Harford's wife reveals a troubling fantasy, he becomes drawn into a secretive world of desire, masks, and danger.",
     genres: ['Drama', 'Mystery', 'Thriller', 'Movie'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'curated',
   },
 ];
 
@@ -6192,7 +6199,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/w3Bi0wygeFQctn6AqFTwhGNXRwL.jpg',
     synopsis: 'When K-pop superstars Rumi, Mira, and Zoey are not selling out stadiums, they use their secret powers to protect their fans from supernatural threats.',
     genres: ['Fantasy', 'Music', 'Comedy', 'Animation', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'curated',
   },
   {
     id: 'lilo-and-stitch-2025',
@@ -6262,7 +6269,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/xSDoxv4pHvs4xZjvTb0Iqg1A6ro.jpg',
     synopsis: 'A disfigured Hollywood hopeful turns to an experimental treatment that restores his appearance but sends his grip on reality into a destructive spiral of revenge.',
     genres: ['Horror', 'Thriller', 'Science Fiction', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'curated',
   },
   {
     id: 'verity-2026',
@@ -6330,7 +6337,7 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/3k7GzxOdLZkN3eZsuhLi2eRzkXO.jpg',
     synopsis: 'After a pandemic ravages the population, a man living with his dog and a guarded gunman follows a mysterious radio transmission into the unknown.',
     genres: ['Action', 'Thriller', 'Science Fiction', 'Family', 'Movie', 'English Dub', 'New Releases'],
-    catalogOrigin: 'pending',
+    catalogOrigin: 'curated',
   },
   {
     id: 'the-pitt-2025',
@@ -6410,10 +6417,10 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/vcpj6rRDS93ImHCLPY8bwBuFGjR.jpg',
     synopsis: 'Ten weeks after New Blood, Dexter Morgan chases a missing Harrison to New York while Captain Angel Batista follows the trail from Miami.',
     genres: ['Crime', 'Drama', 'Mystery', 'Series', 'English Dub', 'New Releases'],
-    seasons: createPendingSeasons('Dexter: Resurrection', [
+    seasons: generateSeasons('Dexter: Resurrection', [
       { season: 1, epCount: 10 },
     ]),
-    catalogOrigin: 'pending',
+    catalogOrigin: 'curated',
   },
   {
     id: 'terminal-list-dark-wolf-2025',
@@ -6426,10 +6433,10 @@ const CURRENT_RELEASE_ADDITIONS: MediaItem[] = [
     backdrop: 'https://image.tmdb.org/t/p/w1280/m3m2wPu9Irw397jagBKFJrcobpx.jpg',
     synopsis: 'Before The Terminal List, Navy SEAL Ben Edwards becomes entangled in CIA black operations and must decide which inner wolf to feed.',
     genres: ['Action', 'Drama', 'Series', 'English Dub', 'New Releases'],
-    seasons: createPendingSeasons('The Terminal List: Dark Wolf', [
+    seasons: generateSeasons('The Terminal List: Dark Wolf', [
       { season: 1, epCount: 7 },
     ]),
-    catalogOrigin: 'pending',
+    catalogOrigin: 'curated',
   },
   {
     id: 'visionquest-2026',
