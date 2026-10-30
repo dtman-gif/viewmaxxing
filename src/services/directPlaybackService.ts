@@ -1271,23 +1271,27 @@ async function resolveAnimePlayback(
     id: 'gogoanime' | 'aniwave' | 'megaplay' | 'anitaku' | 'hianime';
     directPath?: string;
   }> = [
-    { id: 'gogoanime' },
+    // Prefer the route that is currently returning verified English media.
+    // GogoAnime is retained as a last-resort independent fallback, but its
+    // fast 404 must not consume the shared 15s budget before the healthy
+    // Hianime/Anitaku paths get a chance to resolve.
     {
-      id: 'aniwave',
-      directPath: `aniwave_hls/${route.id}/${route.episode}/${route.audio}`,
+      id: 'anitaku',
+      directPath: `hianime/anime/${route.id}/${route.episode}/${route.audio}/hd-1`,
     },
     {
       id: 'hianime',
       directPath: `hianime/anime/${route.id}/${route.episode}/${route.audio}/hd-2`,
     },
     {
-      id: 'anitaku',
-      directPath: `hianime/anime/${route.id}/${route.episode}/${route.audio}/hd-1`,
-    },
-    {
       id: 'megaplay',
       directPath: `animehub/${route.id}/${route.episode}/${route.audio}`,
     },
+    {
+      id: 'aniwave',
+      directPath: `aniwave_hls/${route.id}/${route.episode}/${route.audio}`,
+    },
+    { id: 'gogoanime' },
   ];
   const scope = `anime:${route.id}:${route.episode}:${route.audio}`;
   const healthyRoutes = providerRoutes.filter(({ id }) => !isProviderCoolingDown(id, scope));

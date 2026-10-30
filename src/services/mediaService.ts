@@ -7192,7 +7192,7 @@ export const CATALOG: MediaItem[] = CATALOG_SOURCE
   const normalizedItem = {
     ...item,
     ...override,
-    ...(override.anilistSeasonIds || !inferredAniListSeasonIds
+    ...(item.anilistSeasonIds || override.anilistSeasonIds || !inferredAniListSeasonIds
       ? {}
       : { anilistSeasonIds: inferredAniListSeasonIds }),
   };

@@ -291,7 +291,7 @@ function animeMetadataMatchesRoute(payload, route) {
 }
 
 function providerOrder(route) {
-  if (route.kind === 'anime') return ['gogoanime', 'aniwave', 'megaplay', 'anitaku', 'hianime'];
+  if (route.kind === 'anime') return ['anitaku', 'hianime', 'megaplay', 'aniwave', 'gogoanime'];
   if (route.provider === 'prime') return ['prime', 'videasy', 'zeta', 'catflix', 'lamda', 'moviebox'];
   if (route.provider === 'moviebox') return ['moviebox', 'videasy', 'zeta', 'catflix', 'prime', 'lamda'];
   if (route.provider === 'videasy') return ['videasy', 'zeta', 'catflix', 'prime', 'moviebox', 'lamda'];
