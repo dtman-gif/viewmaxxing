@@ -639,15 +639,20 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
   }
 
   // The health worker writes a short-lived page-level gate when every
-  // approved route is down. Apply that gate here as a second containment
-  // boundary in case a browser has a stale pulse or calls the relay directly.
-  // The already-started /stream relay remains above this check so a working
-  // title is not interrupted merely because the next probe is unhealthy.
+  // approved movie/TV route is down. Apply that gate here as a second
+  // containment boundary for those media lanes in case a browser has a
+  // stale pulse or calls the relay directly. Anime has its own provider
+  // ladder and scoped circuit; applying a movie/TV canary failure to it
+  // would disable an unprobed lane and prevent its independent fallback
+  // from being tried. The explicit remote browse-only policy above remains
+  // global, and the already-started /stream relay remains above this check
+  // so a working title is not interrupted merely because the next probe is
+  // unhealthy.
   const incidentGate = await readEdgeJson<Record<string, any>>('provider-health-gate', 'provider-network');
   const incidentGateActive = incidentGate?.status === 'down'
     && incidentGate?.alertLevel === 'page'
     && Number(incidentGate.routeCoverage?.approved) === 0;
-  if (incidentGateActive) {
+  if (incidentGateActive && !isAnimeRoute) {
     const gateRetrySeconds = Number(incidentGate.incident?.retryAfterSeconds);
     const gateSeconds = Number.isFinite(gateRetrySeconds) && gateRetrySeconds > 0
       ? gateRetrySeconds

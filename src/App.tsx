@@ -353,6 +353,9 @@ export default function App() {
 
   const currentFeatured = featuredItems[featuredIndex] || featuredItems[0];
   const providerPlaybackGate = getProviderPlaybackGate(providerHealth);
+  const isPlaybackBlockedFor = (item?: MediaItem | null) =>
+    providerPlaybackGate.mode === 'browse-only'
+    && !(item?.kind === 'Anime' && providerHealth?.policy.playbackMode !== 'browse-only');
 
   // Handle Tab / Category Sync
   const handleCategoryChange = (cat: string) => {
@@ -545,7 +548,7 @@ export default function App() {
     episodeNumber: number = 1,
     episode?: Episode
   ) => {
-    if (providerPlaybackGate.mode === 'browse-only') {
+    if (isPlaybackBlockedFor(item)) {
       setIsStatusOpen(true);
       return;
     }
@@ -891,8 +894,8 @@ export default function App() {
                 <div className="flex items-center space-x-3 pt-2">
                   <button
                     onClick={() => handlePlayMedia(currentFeatured)}
-                    disabled={providerPlaybackGate.mode === 'browse-only'}
-                    title={providerPlaybackGate.mode === 'browse-only' ? providerPlaybackGate.message : 'Watch now'}
+                    disabled={isPlaybackBlockedFor(currentFeatured)}
+                    title={isPlaybackBlockedFor(currentFeatured) ? providerPlaybackGate.message : 'Watch now'}
                     className="flex items-center space-x-2 px-6 sm:px-7 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-magenta via-fuchsia-600 to-purple-600 text-white font-extrabold text-sm shadow-xl shadow-magenta/40 hover:scale-105 hover:shadow-magenta/60 transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:scale-100"
                   >
                     <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
@@ -1005,7 +1008,7 @@ export default function App() {
             onToggleWatched={(sNum, eNum) => toggleWatched(selectedMedia, sNum, eNum)}
             isHidden={hiddenIdSet.has(selectedMedia.id)}
             onToggleHidden={() => handleToggleHidden(selectedMedia)}
-            playbackBlocked={providerPlaybackGate.mode === 'browse-only'}
+            playbackBlocked={isPlaybackBlockedFor(selectedMedia)}
             playbackBlockMessage={providerPlaybackGate.message}
           />
         </Suspense>
@@ -1030,7 +1033,7 @@ export default function App() {
               handlePlayMedia(playingState.item, nextSeasonNumber, nextEpisodeNumber, nextEpisode);
             }}
             onPlayRelated={relatedItem => handlePlayMedia(relatedItem)}
-            playbackBlocked={providerPlaybackGate.mode === 'browse-only'}
+            playbackBlocked={isPlaybackBlockedFor(playingState.item)}
             playbackBlockMessage={providerPlaybackGate.message}
           />
         </Suspense>

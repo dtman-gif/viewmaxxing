@@ -60,6 +60,15 @@ async function startPlayback(page, testCase, timeout) {
   }
 }
 
+async function selectSeason(page, testCase, timeout) {
+  if (testCase.kind === 'movie' || !testCase.season) return;
+  const season = page.getByRole('button', {
+    name: new RegExp(`Season ${testCase.season} \\(\\d+ Eps\\)`),
+  }).first();
+  await season.waitFor({ state: 'visible', timeout });
+  await season.click();
+}
+
 async function waitForPlayerIdentity(page, testCase, timeout) {
   const heading = page.locator('h2').filter({ hasText: testCase.title }).last();
   await heading.waitFor({ state: 'visible', timeout });
@@ -132,14 +141,15 @@ async function proveNativePlayback(page, timeout) {
 async function runCase(page, testCase, timeout) {
   const checkedAt = new Date().toISOString();
   await openTitle(page, testCase, timeout);
+  await selectSeason(page, testCase, timeout);
   await startPlayback(page, testCase, timeout);
   if (testCase.expectedAudio === 'sub') {
-    const subButton = page.getByRole('button', { name: /sub/i }).last();
+    const subButton = page.getByRole('button', { name: /Japanese \/ Subtitles/i }).last();
     if (await subButton.isVisible().catch(() => false)) {
       await subButton.click();
     }
   } else if (testCase.expectedAudio === 'dub') {
-    const dubButton = page.getByRole('button', { name: /dub/i }).last();
+    const dubButton = page.getByRole('button', { name: /English Dub/i }).last();
     if (await dubButton.isVisible().catch(() => false)) {
       await dubButton.click();
     }
