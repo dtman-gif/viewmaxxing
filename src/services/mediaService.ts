@@ -597,6 +597,17 @@ export function generateSeasons(
   });
 }
 
+// Keep promoted anime episodes dub-first while recording the two audio modes
+// that passed the strict resolver and native-playback admission checks.
+function verifiedDubSubAudio(episodeCount: number): Record<number, EpisodeAudio[]> {
+  return Object.fromEntries(
+    Array.from({ length: episodeCount }, (_, index) => [
+      index + 1,
+      ['dub', 'sub'] as EpisodeAudio[],
+    ]),
+  ) as Record<number, EpisodeAudio[]>;
+}
+
 /**
  * Add a browseable current-release candidate without implying that any
  * provider route is safe yet. The episode shape stays complete so the card
@@ -1436,11 +1447,12 @@ const CATALOG_DATA: MediaItem[] = [
     anilistSeasonIds: {'1':'97940', '5':'195604'},
     seasonsCount: 5,
     episodesCount: 174,
-    seasons: generateSeasons('Black Clover', [], { 5: [4] }, {
+    seasons: generateSeasons('Black Clover', [], {}, {
       5: {
         1: ['dub', 'sub'],
         2: ['sub'],
         3: ['sub'],
+        4: ['dub', 'sub'],
       },
     }),
   },
@@ -2715,7 +2727,9 @@ const CATALOG_DATA: MediaItem[] = [
     anilistSeasonIds: {'1':'153288', '2':'178754'},
     seasonsCount: 2,
     episodesCount: 23,
-    seasons: generateSeasons('Kaiju No. 8', [], { 2: Array.from({ length: 11 }, (_, index) => index + 1) }),
+    seasons: generateSeasons('Kaiju No. 8', [], {}, {
+      2: verifiedDubSubAudio(11),
+    }),
   },
 
   {
@@ -3028,7 +3042,9 @@ const CATALOG_DATA: MediaItem[] = [
     anilistSeasonIds: {'1':'99263','2':'111321','3':'111322','4':'173780'},
     seasonsCount: 4,
     episodesCount: 62,
-    seasons: generateSeasons('The Rising of the Shield Hero', [], { 4: Array.from({ length: 12 }, (_, index) => index + 1) }),
+    seasons: generateSeasons('The Rising of the Shield Hero', [], {}, {
+      4: verifiedDubSubAudio(12),
+    }),
   },
   {
     id: 'akame-ga-kill',

@@ -145,14 +145,15 @@ async function runCase(page, testCase, timeout) {
   await startPlayback(page, testCase, timeout);
   if (testCase.expectedAudio === 'sub') {
     const subButton = page.getByRole('button', { name: /Japanese \/ Subtitles/i }).last();
-    if (await subButton.isVisible().catch(() => false)) {
-      await subButton.click();
-    }
+    // Server tabs render after the player opens. Do not silently leave the
+    // default English route selected when the subtitle route is still loading;
+    // wait for the control so this canary proves the requested audio mode.
+    await subButton.waitFor({ state: 'visible', timeout });
+    await subButton.click();
   } else if (testCase.expectedAudio === 'dub') {
     const dubButton = page.getByRole('button', { name: /English Dub/i }).last();
-    if (await dubButton.isVisible().catch(() => false)) {
-      await dubButton.click();
-    }
+    await dubButton.waitFor({ state: 'visible', timeout });
+    await dubButton.click();
   }
   const identity = await waitForPlayerIdentity(page, testCase, timeout);
   const audio = await waitForAudioLabel(page, testCase, timeout);
