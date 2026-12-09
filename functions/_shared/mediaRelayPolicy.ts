@@ -63,6 +63,11 @@ export function isAnimeMediaHost(hostname: string): boolean {
     || hostname.endsWith('.aniwatchtv.site')
     || hostname.endsWith('.broforgotsave.online')
     || hostname.endsWith('.krussdomi.com')
+    // MegaVid serves signed media segments from the apex hosts as well as
+    // their rotating subdomains. Keep the roots explicit; a suffix check with
+    // a leading dot intentionally does not match the apex hostname.
+    || hostname === 'megavid.buzz'
+    || hostname === 'megavid.se'
     || hostname.endsWith('.megavid.se')
     || hostname.endsWith('.megavid.buzz');
 }

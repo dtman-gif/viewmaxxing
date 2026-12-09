@@ -17,7 +17,10 @@ import {
   type ProviderPolicy,
   type ProviderRuntimeEnv,
 } from '../../_shared/providerPolicy';
-import { VIDNEST_PROVIDER_ROUTES } from '../../_shared/vidnestProviderRoutes';
+import {
+  VIDNEST_MOVIE_TV_PROVIDER_IDS,
+  VIDNEST_PROVIDER_ROUTES,
+} from '../../_shared/vidnestProviderRoutes';
 import { decryptVidNestPayload, withStreamNonce } from '../../_shared/vidnestCrypto';
 
 type PagesRequestContext = {
@@ -26,11 +29,15 @@ type PagesRequestContext = {
   params: Record<string, string | string[]>;
 };
 
-const UPSTREAM_BASE = 'https://new.vidnest.fun';
+// VidNest moved the live resolver edge from new.vidnest.fun to promox.vidnest.fun.
+// Keep this shared base aligned with the first-party player bundle so every
+// movie/TV provider lane and the independent anime fallback can recover from
+// the same upstream migration without changing the safety gates below.
+const UPSTREAM_BASE = 'https://promox.vidnest.fun';
 const PROVIDER_IDS = APPROVED_PROVIDER_IDS;
 const PROVIDER_MARKER_TTL_MS = 45_000;
 const GLOBAL_CIRCUIT_TTL_MS = 20_000;
-const CIRCUIT_FALLBACK_PROVIDERS = new Set(['catflix', 'zeta', 'delta', 'lamda', 'filxer', 'moviebox', 'videasy', 'prime', 'hianime']);
+const CIRCUIT_FALLBACK_PROVIDERS = new Set([...VIDNEST_MOVIE_TV_PROVIDER_IDS, 'hianime']);
 const ANILIST_GRAPHQL_URL = 'https://graphql.anilist.co';
 const MEGAVID_SOURCE_BASE = 'https://megavid.buzz/mal';
 const MEGAVID_SOURCE_HOSTS = new Set(['megavid.buzz', 'cp.megavid.buzz', 'megavid.se']);
@@ -71,6 +78,7 @@ const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
   '101922': 38000, // Demon Slayer S1
   '19603': 22297,  // Fate/stay night UBW S1
   '20792': 28701,  // Fate/stay night UBW S2
+  '10087': 10087,  // Fate/Zero
   '127230': 44511, // Chainsaw Man
   '154587': 52991, // Frieren
   '151807': 52299, // Solo Leveling S1
@@ -97,6 +105,8 @@ const GOGO_MAL_ID_OVERRIDES: Record<string, number> = {
   '21175': 30694,  // Dragon Ball Super
   '21087': 30276,  // One Punch Man S1
   '21459': 31964,  // My Hero Academia S1
+  '177474': 58811, // Tougen Anki S1
+  '204650': 63181, // Tougen Anki S2 (future airing episodes)
 };
 const GOGO_SOURCE_HEADERS = {
   Accept: '*/*',
@@ -144,6 +154,8 @@ function json(body: Record<string, unknown>, status: number, extraHeaders: Recor
   });
 }
 
+type PlaybackChapter = { title: string; start: number; end: number };
+
 type GogoAnimePayload = {
   provider: 'gogoanime';
   sources: Array<{
@@ -154,7 +166,25 @@ type GogoAnimePayload = {
     headers: Record<string, string>;
   }>;
   tracks: Array<{ file: string; label: string; kind: string }>;
+  chapters: PlaybackChapter[];
 };
+
+function normalizePlaybackChapters(value: unknown): PlaybackChapter[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((chapter: any) => {
+      const title = typeof chapter?.title === 'string' ? chapter.title.trim().slice(0, 80) : '';
+      const start = Number(chapter?.start);
+      const end = Number(chapter?.end);
+      return { title, start, end };
+    })
+    .filter(chapter => chapter.title
+      && Number.isFinite(chapter.start)
+      && Number.isFinite(chapter.end)
+      && chapter.start >= 0
+      && chapter.end > chapter.start)
+    .slice(0, 20);
+}
 
 async function fetchJsonValue(url: string, init: RequestInit, timeoutMs: number): Promise<any | null> {
   const controller = new AbortController();
@@ -194,6 +224,13 @@ function isApprovedMegavidTrack(value: unknown): value is string {
   }
 }
 
+function isMegavidMediaSourceHostname(hostname: string): boolean {
+  return MEGAVID_SOURCE_HOSTS.has(hostname)
+    || hostname.endsWith('.aniwatchtv.site')
+    || hostname.endsWith('.megavid.se')
+    || hostname.endsWith('.megavid.buzz');
+}
+
 function makeMegacloudProxyUrl(source: string, headers: Record<string, string>): string {
   const params = new URLSearchParams({
     url: source,
@@ -222,10 +259,17 @@ async function isMegavidSourcePlayable(source: string): Promise<boolean> {
   }
 }
 
-async function resolveGogoAnime(anilistId: string, episode: string, audio: 'dub' | 'sub'): Promise<GogoAnimePayload | null> {
-  const sourceKey = `v3:${anilistId}:${episode}:${audio}`;
+async function resolveGogoAnime(
+  anilistId: string,
+  episode: string,
+  audio: 'dub' | 'sub',
+  forceRefresh = false,
+): Promise<GogoAnimePayload | null> {
+  const sourceKey = `v6:${anilistId}:${episode}:${audio}`;
   const cachedSource = await readEdgeJson<GogoAnimePayload>('gogo-anime', sourceKey);
   if (
+    !forceRefresh
+    &&
     cachedSource?.provider === 'gogoanime'
     && cachedSource.sources?.[0]?.file
     && cachedSource.sources[0]?.headers?.Origin === 'https://megavid.buzz'
@@ -255,21 +299,32 @@ async function resolveGogoAnime(anilistId: string, episode: string, audio: 'dub'
   if (typeof malId !== 'number' || !Number.isInteger(malId) || malId <= 0) return null;
 
   const megavidUrl = `${MEGAVID_SOURCE_BASE}/${malId}/${episode}/${audio}/source`;
+  const sourceCandidates = [
+    megavidUrl,
+    // MegaVid's default Zuna edge can return a dead megavid.se hostname even
+    // while its provider-backed source is healthy. Keep this as a bounded,
+    // documented fallback rather than guessing at alternate hostnames.
+    `${megavidUrl}?provider=1`,
+  ];
   let sourcePayload: any = null;
-  try {
-    sourcePayload = await fetchJsonValue(
-      megavidUrl,
+  let chapterMetadata: PlaybackChapter[] = [];
+  for (const sourceUrl of sourceCandidates) {
+    const candidate = await fetchJsonValue(
+      sourceUrl,
       { headers: { Accept: 'application/json', Referer: 'https://megavid.buzz/', 'User-Agent': 'Mozilla/5.0' } },
       9000,
     );
-  } catch {
-    return null;
+    if (!candidate || candidate.status !== 'ok' || !isApprovedMegavidSource(candidate.source)) continue;
+    const candidateChapters = normalizePlaybackChapters(candidate.chapters);
+    if (chapterMetadata.length === 0 && candidateChapters.length > 0) {
+      chapterMetadata = candidateChapters;
+    }
+    if (await isMegavidSourcePlayable(candidate.source)) {
+      sourcePayload = candidate;
+      break;
+    }
   }
-  if (!sourcePayload || sourcePayload.status !== 'ok' || !isApprovedMegavidSource(sourcePayload.source)) {
-    return null;
-  }
-  const isPlayable = await isMegavidSourcePlayable(sourcePayload.source);
-  if (!isPlayable) return null;
+  if (!sourcePayload) return null;
 
   const tracks = Array.isArray(sourcePayload.tracks)
     ? sourcePayload.tracks
@@ -280,6 +335,12 @@ async function resolveGogoAnime(anilistId: string, episode: string, audio: 'dub'
         kind: typeof track.kind === 'string' ? track.kind : 'subtitles',
       }))
     : [];
+  const chapters = normalizePlaybackChapters(sourcePayload.chapters)
+    .concat(chapterMetadata)
+    .filter((chapter, index, all) => all.findIndex(item => item.title === chapter.title
+      && item.start === chapter.start
+      && item.end === chapter.end) === index)
+    .slice(0, 20);
   const payload: GogoAnimePayload = {
     provider: 'gogoanime',
     sources: [{
@@ -290,6 +351,7 @@ async function resolveGogoAnime(anilistId: string, episode: string, audio: 'dub'
       headers: GOGO_SOURCE_HEADERS,
     }],
     tracks,
+    chapters,
   };
   await writeEdgeJson('gogo-anime', sourceKey, payload, GOGO_ANIME_SOURCE_TTL_MS);
   return payload;
@@ -358,7 +420,10 @@ function providerCircuitResponse(until: number): Response {
   });
 }
 
-function providerPlaybackPausedResponse(policy: ProviderPolicy): Response {
+function providerPlaybackPausedResponse(
+  policy: ProviderPolicy,
+  options: { directFallbackAllowed?: boolean } = {},
+): Response {
   const retryAfter = policy.expiresAt
     ? Math.max(1, Math.ceil((policy.expiresAt - Date.now()) / 1000))
     : 30;
@@ -366,6 +431,7 @@ function providerPlaybackPausedResponse(policy: ProviderPolicy): Response {
     error: policy.reason || 'New playback is temporarily unavailable while approved provider routes recover.',
     code: 'provider_playback_paused',
     retryAfterSeconds: retryAfter,
+    ...(options.directFallbackAllowed ? { directFallbackAllowed: true } : {}),
   }, 503, {
     'retry-after': String(retryAfter),
     'x-viewmaxxing-provider-state': 'paused',
@@ -411,6 +477,14 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
     || sourceUrl.hostname.endsWith('.workers.dev');
   const isKnownMediaHost = isApprovedMediaHost(sourceUrl.hostname);
   const isAnimeSource = isAnimeMediaHost(sourceUrl.hostname);
+  const isMegavidSource = isMegavidMediaSourceHostname(sourceUrl.hostname);
+  // Dragonbyte is a current title-bound anime CDN. It serves the signed HLS
+  // playlist correctly when its provider headers reach the CDN directly, but
+  // the legacy anime proxy returns 502 for this host family. Keep the host
+  // allow-list above as the admission boundary and bypass only that proxy.
+  const useAnimeProxy = isAnimeSource
+    && !isMegavidSource
+    && !sourceUrl.hostname.endsWith('.dragonbyte.cc');
   const isDirectSource = isDirectMediaHost(sourceUrl.hostname);
   const isHlsSource = isHlsMediaHost(sourceUrl.hostname);
   if (!isProviderProxy && !isKnownMediaHost && !isAnimeSource && !isDirectSource && !isHlsSource) {
@@ -430,13 +504,23 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
   }
 
   let upstreamUrl = sourceUrl.toString();
-  if (isKnownMediaHost) {
+  if (isMegavidSource) {
+    // HLS rewrites can expose a MegaVid segment URL after the first playlist
+    // request. Keep that second hop on the same approved media proxy and
+    // restore MegaVid's signed request headers; the generic anime proxy uses
+    // a title-page referrer and returns 403 for some Japanese/audio segments.
+    const proxyParams = new URLSearchParams({
+      url: sourceUrl.toString(),
+      headers: JSON.stringify(GOGO_SOURCE_HEADERS),
+    });
+    upstreamUrl = `https://${MEDIA_PROXY_HOST}/ts-proxy?${proxyParams.toString()}`;
+  } else if (isKnownMediaHost) {
     const proxyParams = new URLSearchParams({
       url: upstreamUrl,
       headers: JSON.stringify(providerHeaders),
     });
     upstreamUrl = `https://${MEDIA_PROXY_HOST}/proxy?${proxyParams.toString()}`;
-  } else if (isAnimeSource) {
+  } else if (useAnimeProxy) {
     const animeRef = providerHeaders.Referer || 'https://play.echovideo.ru/';
     const proxyParams = new URLSearchParams({
       url: upstreamUrl,
@@ -444,6 +528,19 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
     });
     upstreamUrl = `https://${ANIME_PROXY_HOST}/fetch?${proxyParams.toString()}`;
   }
+
+  // HLS playlists commonly use relative child-playlist and segment paths. A
+  // provider proxy changes the outer URL, but it does not change the source
+  // URL those relative paths belong to. Preserve that source as the base so a
+  // successful manifest response cannot turn into a dead native player.
+  const playlistBaseUrl = (() => {
+    if (!isProviderProxy) return sourceUrl.toString();
+    try {
+      return new URL(upstreamUrl).searchParams.get('url') || upstreamUrl;
+    } catch {
+      return upstreamUrl;
+    }
+  })();
 
   try {
     // A provider-proxy URL already carries the upstream Origin/Referer/User-Agent
@@ -494,6 +591,15 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
       }
     }
     const bodyPrefix = new TextDecoder().decode(bytes.slice(0, 6));
+    const decodedPrefix = new TextDecoder().decode(bytes.slice(0, 256));
+    const isHlsPlaylist = decodedPrefix.replace(/^\uFEFF/, '').trimStart().startsWith('#EXTM3U');
+    if (contentType.toLowerCase().includes('mpegurl') && !isHlsPlaylist
+      && normalizedContentType === contentType) {
+      // A few MegaVid audio chunks inherit the playlist content type even
+      // though the body is binary media. Never feed those bytes back through
+      // the HLS manifest rewriter.
+      normalizedContentType = 'application/octet-stream';
+    }
     const headers = relayHeaders();
     headers.set('content-type', normalizedContentType);
     for (const header of ['content-range', 'content-disposition', 'accept-ranges', 'etag', 'last-modified']) {
@@ -501,16 +607,13 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
       if (value) headers.set(header, value);
     }
 
-    if (normalizedContentType.includes('mpegurl') || new TextDecoder().decode(bytes.slice(0, 7)) === '#EXTM3U') {
+    if (isHlsPlaylist) {
       const playlist = normalizeVodHlsPlaylist(new TextDecoder().decode(bytes));
       const rewritten = playlist.split(/\r?\n/).map(line => {
         const trimmed = line.trim();
         const rewrite = (value: string) => {
           const upstreamUrlObject = new URL(upstreamUrl);
-          const baseSource = upstreamUrlObject.hostname === ANIME_PROXY_HOST
-            ? upstreamUrlObject.searchParams.get('url') || upstreamUrl
-            : upstreamUrl;
-          const absolute = new URL(value, baseSource).toString();
+          const absolute = new URL(value, playlistBaseUrl).toString();
           let parsedAbsoluteHost = '';
           try {
             parsedAbsoluteHost = new URL(absolute).hostname;
@@ -559,8 +662,15 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
   if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
 
   const url = new URL(request.url);
+  const forceAnimeRefresh = url.searchParams.get('refresh') === '1';
   const parts = routeParts(params.path);
   const isAnimeRoute = parts[0] === 'anime';
+  // The browser uses this bounded recovery lane when the normal resolver is
+  // paused by a shared provider incident. It stays on this same-origin worker
+  // so browser CORS cannot turn an otherwise recoverable provider response
+  // into a false network failure. Provider policy, the scoped circuit, the
+  // approved route map, and downstream native media admission remain active.
+  const isDirectFallback = url.searchParams.get('direct') === '1';
   const circuitScope: CircuitScope = isAnimeRoute
     ? 'anime'
     : parts[0] === 'tv'
@@ -571,7 +681,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
   const provider = url.searchParams.get('server')?.toLowerCase()
     || (isAnimeRoute ? 'hianime' : 'lamda');
   let upstreamPath = '';
-  const movieTvProviders = ['catflix', 'zeta', 'lamda', 'delta', 'filxer', 'prime', 'moviebox', 'videasy'] as const;
+  const movieTvProviders = VIDNEST_MOVIE_TV_PROVIDER_IDS;
   const animeProviders = ['gogoanime', 'aniwave', 'megaplay', 'anitaku', 'hianime'] as const;
 
   if (isAnimeRoute
@@ -633,7 +743,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
   // before the page-level shared-upstream gate so an anime title can still
   // play during a VidNest incident without reopening the failed routes.
   if (isAnimeRoute && provider === 'gogoanime') {
-    const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub');
+    const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub', forceAnimeRefresh);
     if (fallback) {
       return json(fallback, 200, { 'x-viewmaxxing-anime-fallback': 'gogoanime' });
     }
@@ -654,7 +764,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
   const incidentGateActive = incidentGate?.status === 'down'
     && incidentGate?.alertLevel === 'page'
     && Number(incidentGate.routeCoverage?.approved) === 0;
-  if (incidentGateActive && !isAnimeRoute) {
+  if (incidentGateActive && !isAnimeRoute && !isDirectFallback) {
     const gateRetrySeconds = Number(incidentGate.incident?.retryAfterSeconds);
     const gateSeconds = Number.isFinite(gateRetrySeconds) && gateRetrySeconds > 0
       ? gateRetrySeconds
@@ -664,12 +774,12 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
       playbackMode: 'browse-only',
       reason: 'New playback is temporarily unavailable while approved provider routes recover.',
       expiresAt: Date.now() + Math.max(GLOBAL_CIRCUIT_TTL_MS, gateSeconds * 1000),
-    });
+    }, { directFallbackAllowed: true });
   }
   const circuitUntil = await readScopedCircuit(circuitScope);
   if (circuitUntil && !(await allowCircuitFallbackProbe(policyProvider, circuitScope))) {
     if (isAnimeRoute) {
-      const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub');
+      const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub', forceAnimeRefresh);
       if (fallback) {
         return json(fallback, 200, { 'x-viewmaxxing-anime-fallback': 'gogoanime' });
       }
@@ -706,7 +816,7 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
       : null;
 
     if (isAnimeRoute && upstream.status >= 400) {
-      const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub');
+      const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub', forceAnimeRefresh);
       if (fallback) {
         return json(fallback, 200, { 'x-viewmaxxing-anime-fallback': 'gogoanime' });
       }
