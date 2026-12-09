@@ -299,14 +299,25 @@ async function resolveGogoAnime(
   if (typeof malId !== 'number' || !Number.isInteger(malId) || malId <= 0) return null;
 
   const megavidUrl = `${MEGAVID_SOURCE_BASE}/${malId}/${episode}/${audio}/source`;
-  const sourceCandidates = [
-    megavidUrl,
-    // MegaVid's default Zuna edge can return a dead megavid.se hostname even
-    // while its provider-backed source is healthy. Keep this as a bounded,
-    // documented fallback rather than guessing at alternate hostnames.
-    `${megavidUrl}?provider=1`,
-  ];
-  let sourcePayload: any = null;
+  const providerBackedSource = `${megavidUrl}?provider=1`;
+  const providerBackedSourceAlt = `${megavidUrl}?provider=2`;
+  // A runtime refresh is only useful if it leaves the failed edge. The default
+  // response normally lands on MegaVid's s-*.megavid.se edge; the bounded
+  // provider=1 response is a separate megavid.buzz HLS edge that we admit with
+  // the same playlist/segment probe. provider=2 is a second provider-backed
+  // signed candidate, not an arbitrary hostname guess; it is admitted only if
+  // its own HLS probe succeeds. Keep the default first for cold starts, but
+  // make recovery prefer the provider-backed candidates instead of returning
+  // a fresh signed URL from the same rate-limited failure domain.
+  const sourceCandidates = forceRefresh
+    ? [providerBackedSource, providerBackedSourceAlt, megavidUrl]
+    : [
+      megavidUrl,
+      providerBackedSource,
+      providerBackedSourceAlt,
+    ];
+  const playableCandidates: Array<{ source: string; payload: any }> = [];
+  const seenSourceUrls = new Set<string>();
   let chapterMetadata: PlaybackChapter[] = [];
   for (const sourceUrl of sourceCandidates) {
     const candidate = await fetchJsonValue(
@@ -316,15 +327,22 @@ async function resolveGogoAnime(
     );
     if (!candidate || candidate.status !== 'ok' || !isApprovedMegavidSource(candidate.source)) continue;
     const candidateChapters = normalizePlaybackChapters(candidate.chapters);
-    if (chapterMetadata.length === 0 && candidateChapters.length > 0) {
-      chapterMetadata = candidateChapters;
+    if (candidateChapters.length > 0) {
+      chapterMetadata = chapterMetadata.concat(candidateChapters);
     }
-    if (await isMegavidSourcePlayable(candidate.source)) {
-      sourcePayload = candidate;
-      break;
+    if (
+      !seenSourceUrls.has(candidate.source)
+      && await isMegavidSourcePlayable(candidate.source)
+    ) {
+      seenSourceUrls.add(candidate.source);
+      playableCandidates.push({ source: candidate.source, payload: candidate });
     }
+    // Keep the response bounded. The app can walk these already-probed
+    // same-language routes before asking the provider for another refresh.
+    if (playableCandidates.length >= 3) break;
   }
-  if (!sourcePayload) return null;
+  if (playableCandidates.length === 0) return null;
+  const sourcePayload = playableCandidates[0].payload;
 
   const tracks = Array.isArray(sourcePayload.tracks)
     ? sourcePayload.tracks
@@ -343,13 +361,13 @@ async function resolveGogoAnime(
     .slice(0, 20);
   const payload: GogoAnimePayload = {
     provider: 'gogoanime',
-    sources: [{
-      file: makeMegacloudProxyUrl(sourcePayload.source, GOGO_SOURCE_HEADERS),
-      type: 'hls',
-      label: audio === 'dub' ? 'MegaVid · English Dub' : 'MegaVid · Japanese / Subtitles',
-      language: audio === 'dub' ? 'English' : 'Japanese',
+    sources: playableCandidates.map(({ source }, index) => ({
+      file: makeMegacloudProxyUrl(source, GOGO_SOURCE_HEADERS),
+      type: 'hls' as const,
+      label: `${audio === 'dub' ? 'MegaVid · English Dub' : 'MegaVid · Japanese / Subtitles'}${index === 0 ? '' : ` · Backup edge ${index + 1}`}`,
+      language: audio === 'dub' ? 'English' as const : 'Japanese' as const,
       headers: GOGO_SOURCE_HEADERS,
-    }],
+    })),
     tracks,
     chapters,
   };
