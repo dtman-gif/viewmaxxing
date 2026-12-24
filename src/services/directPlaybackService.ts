@@ -25,6 +25,13 @@ export interface DirectPlayback {
   language: 'English' | 'English original' | 'Japanese';
   /** Provider that supplied the accepted native route, for learned ranking. */
   provider: string;
+  subtitles?: DirectSubtitle[];
+}
+
+export interface DirectSubtitle {
+  url: string;
+  label: string;
+  language: string;
 }
 
 export type AnimeAudioMode = 'dub' | 'sub';

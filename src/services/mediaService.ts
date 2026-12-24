@@ -290,8 +290,6 @@ function getAnimePaheEmbedUrl(
 
 function appendTvProviderFallbacks(
   item: MediaItem,
-  season: number,
-  episode: number,
   servers: StreamServer[],
 ): StreamServer[] {
   if (item.kind !== 'Series' || !item.tmdbId) return servers;
@@ -337,7 +335,7 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
   // verified TMDB TV route contains both cours; the AniList Part 1 route only
   // contains episodes 1-11, so do not expose a dead Dub button for 12-22.
   if (item.id === 'sakamoto-days') {
-    return appendTvProviderFallbacks(item, season, episode, [byId('vidnest-english')].filter(Boolean) as StreamServer[]);
+    return appendTvProviderFallbacks(item, [byId('vidnest-english')].filter(Boolean) as StreamServer[]);
   }
 
   if (ANIME_TMDB_FALLBACK_IDS.has(item.id)) {
@@ -361,7 +359,7 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
   const preferredServer = byId(hasEnglishAudio ? 'vidnest-english' : 'vidnest-standard');
   const blueVodServer = item.tmdbId ? byId('vidnest-bluevod') : undefined;
   const servers = [preferredServer, blueVodServer].filter(Boolean) as StreamServer[];
-  return servers.length > 0 ? appendTvProviderFallbacks(item, season, episode, servers) : [];
+  return servers.length > 0 ? appendTvProviderFallbacks(item, servers) : [];
 }
 
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {

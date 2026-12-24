@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build",
     "audit:catalog": "node scripts/catalog_contract_audit.mjs",
     "audit:catalog:admission": "node scripts/catalog_contract_audit.mjs",
     "audit:featured": "node scripts/featured_catalog_contract_test.mjs",
@@ -24,6 +26,7 @@
     "audit:playback:strict": "node scripts/playback_audit.mjs --mode full --strict --require-duration",
     "audit:playback:edges:strict": "node scripts/playback_audit.mjs --mode edges --strict --require-duration",
     "audit:playback:admission": "node scripts/playback_admission_gate.mjs",
+    "release:manifest": "node scripts/release_manifest.mjs",
     "release:check": "node scripts/playback_admission_gate.mjs",
     "build": "npm run audit:catalog:admission && npm run audit:featured && npm run audit:relay && npm run audit:anime && npm run audit:provider-health && npm run audit:safeguards && npm run audit:canary:contract && npm run audit:catalog:policy && npm run audit:api-boundary && npm run audit:watch-providers && tsc && vite build",
     "preview": "vite preview"
