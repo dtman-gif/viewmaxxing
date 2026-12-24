@@ -14,6 +14,7 @@ import {
   getPlaybackReport,
   getPlaybackStatusEventName,
 } from './services/playbackStatusService';
+import { DesktopUpdatePrompt } from './components/DesktopUpdatePrompt';
 import {
   AccountState,
   AccountUser,
@@ -1081,6 +1082,8 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      <DesktopUpdatePrompt />
     </div>
   );
 }

@@ -180,6 +180,20 @@ try {
     }],
   };
   const { CATALOG, getAutomaticFallbackServer, getServersForItem } = mediaModule;
+  const assertDynamicTvFlixRoute = (item, season, episode, tmdbId, label) => {
+    const servers = item ? getServersForItem(item, season, episode) : [];
+    const flixHq = servers.find(server => server.id === 'vidnest-flixhq');
+    assert(
+      flixHq?.getEmbedUrl(item, season, episode)
+        === `https://vidnest.fun/tv/${tmdbId}/${season}/${episode}?server=flixhq`,
+      `${label} must expose its dynamic FlixHQ TV route`,
+    );
+  };
+  const snowfall = CATALOG.find(item => item.id === 'snowfall');
+  assertDynamicTvFlixRoute(snowfall, 1, 1, '71694', 'Snowfall S01E01');
+  assertDynamicTvFlixRoute(snowfall, 1, 2, '71694', 'Snowfall S01E02');
+  const theOriginals = CATALOG.find(item => item.id === 'the-originals');
+  assertDynamicTvFlixRoute(theOriginals, 2, 7, '46896', 'The Originals S02E07');
   const subOnlyServers = getServersForItem(contractAnime, 1, 1);
   assert(subOnlyServers.length === 1 && subOnlyServers[0].audio === 'sub', 'episode-level audio certification must hide an unverified dub route');
   contractAnime.seasons[0].episodes[0].verifiedAudio = ['dub', 'sub'];

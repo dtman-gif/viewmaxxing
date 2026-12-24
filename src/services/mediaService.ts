@@ -136,6 +136,15 @@ function getTmdbEmbedUrl(item: MediaItem, season = 1, episode = 1): string {
     : `https://vidnest.fun/tv/${tmdb}/${season}/${episode}`;
 }
 
+function getFlixHqEmbedUrl(item: MediaItem, season = 1, episode = 1): string {
+  const tmdb = item.tmdbId || '';
+  if (!tmdb) return '';
+  const isMovie = item.kind === 'Movie' || !item.seasons || item.seasons.length === 0;
+  return isMovie
+    ? `https://vidnest.fun/movie/${tmdb}?server=flixhq`
+    : `https://vidnest.fun/tv/${tmdb}/${season}/${episode}?server=flixhq`;
+}
+
 function getMovieEnglishServer(item: MediaItem): StreamServer {
   const provider = (item.tmdbId && MOVIE_PROVIDER_SOURCE_OVERRIDES[item.tmdbId]) || 'lamda';
   const label = provider === 'lamda' ? 'Blue VOD · Clean 1080p' : `VidNest · ${provider.charAt(0).toUpperCase() + provider.slice(1)} · English Original`;
@@ -185,6 +194,12 @@ export const STREAM_SERVERS: StreamServer[] = [
         ? `https://vidnest.fun/movie/${tmdb}?server=lamda`
         : `https://vidnest.fun/tv/${tmdb}/${season}/${episode}?server=lamda`;
     },
+  },
+  {
+    id: 'vidnest-flixhq',
+    name: 'FlixHQ · English Original',
+    audio: 'original',
+    getEmbedUrl: (item, season = 1, episode = 1) => getFlixHqEmbedUrl(item, season, episode),
   },
   {
     id: 'vidnest-dub',
@@ -273,6 +288,17 @@ function getAnimePaheEmbedUrl(
   return `https://vidnest.fun/anime/${anilistId}/${providerEpisode}/${audio}`;
 }
 
+function appendTvProviderFallbacks(
+  item: MediaItem,
+  season: number,
+  episode: number,
+  servers: StreamServer[],
+): StreamServer[] {
+  if (item.kind !== 'Series' || !item.tmdbId) return servers;
+  const flixHqServer = STREAM_SERVERS.find(server => server.id === 'vidnest-flixhq');
+  return flixHqServer ? [...servers, flixHqServer] : servers;
+}
+
 export function getServersForItem(item: MediaItem, season = 1, episode = 1): StreamServer[] {
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
   // A pending catalog candidate may be browsed, but never gets a playback
@@ -311,7 +337,7 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
   // verified TMDB TV route contains both cours; the AniList Part 1 route only
   // contains episodes 1-11, so do not expose a dead Dub button for 12-22.
   if (item.id === 'sakamoto-days') {
-    return [byId('vidnest-english')].filter(Boolean) as StreamServer[];
+    return appendTvProviderFallbacks(item, season, episode, [byId('vidnest-english')].filter(Boolean) as StreamServer[]);
   }
 
   if (ANIME_TMDB_FALLBACK_IDS.has(item.id)) {
@@ -335,7 +361,7 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
   const preferredServer = byId(hasEnglishAudio ? 'vidnest-english' : 'vidnest-standard');
   const blueVodServer = item.tmdbId ? byId('vidnest-bluevod') : undefined;
   const servers = [preferredServer, blueVodServer].filter(Boolean) as StreamServer[];
-  return servers.length > 0 ? servers : [];
+  return servers.length > 0 ? appendTvProviderFallbacks(item, season, episode, servers) : [];
 }
 
 const LATEST_SHOW_SEASONS: Record<string, { season: number; epCount: number }[]> = {

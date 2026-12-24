@@ -1,11 +1,20 @@
 import { reportProviderTelemetry, type BrowserTelemetryProvider, type BrowserTelemetryReason } from './providerTelemetryService';
-import { VIDNEST_PROVIDER_ROUTES } from '../../functions/_shared/vidnestProviderRoutes';
+import {
+  VIDNEST_MOVIE_TV_PROVIDER_IDS,
+  VIDNEST_PROVIDER_ROUTES,
+} from '../../functions/_shared/vidnestProviderRoutes';
 import { withStreamNonce } from '../../functions/_shared/vidnestCrypto';
 import {
   clearPlaybackQuarantine,
   getPlaybackQuarantine,
   rememberPlaybackQuarantine,
 } from './playbackQuarantine';
+import {
+  getDesktopRelayBaseUrl,
+  getDesktopResolverBaseUrl,
+  initializeDesktopPlayback,
+  isTauriRuntime,
+} from './desktopBridge';
 
 export type DirectPlaybackType = 'mp4' | 'hls';
 
@@ -16,20 +25,23 @@ export interface DirectPlayback {
   language: 'English' | 'English original' | 'Japanese';
   /** Provider that supplied the accepted native route, for learned ranking. */
   provider: string;
-  subtitles?: DirectSubtitle[];
 }
 
-export interface DirectSubtitle {
-  url: string;
-  label: string;
-  language: string;
-}
+export type AnimeAudioMode = 'dub' | 'sub';
+export type AnimeAudioEvidence = AnimeAudioMode | 'unknown' | 'conflict';
 
 export interface DirectPlaybackIdentity {
   catalogId?: string;
   tmdbId?: string;
   title: string;
   kind: 'movie' | 'tv' | 'anime';
+  /**
+   * Some curated anime movies are cataloged as movies for TMDB/search
+   * purposes, but their verified first-party route is /anime/:id. Keep that
+   * narrow compatibility explicit so an anime route cannot satisfy an
+   * ordinary movie identity by accident.
+   */
+  allowAnimeRouteForMovie?: boolean;
   season?: number;
   episode?: number;
   year?: number;
@@ -45,6 +57,7 @@ export interface DirectPlaybackIdentity {
  * common trailer, intro, recap, and studio-logo routes before mounting media.
  */
 const UNSAFE_MEDIA_MARKERS = /\b(?:intro|opening|trailer|teaser|preview|clip|promo|recap|highlight|featurette|sample|logo|theme\s+song|music\s+video)\b/i;
+const KNOWN_AD_MEDIA_REFERENCE = /(?:tiktokcdn\.com|pwcloud\.animanga\.fun|(?:^|[^a-z0-9])ad[-_]?site(?:$|[^a-z0-9])|(?:^|[^a-z0-9])1x[-_]?bet(?:$|[^a-z0-9]))/i;
 /**
  * Legitimate releases can omit an opening/ending or use a slightly different
  * cut. Keep the lower bound aligned with the evidence panel's 15% tolerance,
@@ -57,6 +70,112 @@ export function hasUnsafeMediaMarker(...values: unknown[]): boolean {
   return values
     .filter((value): value is string => typeof value === 'string')
     .some(value => UNSAFE_MEDIA_MARKERS.test(value));
+}
+
+const AUDIO_EVIDENCE_KEYS = [
+  'subOrDub',
+  'sub_or_dub',
+  'audio',
+  'language',
+  'lang',
+  'label',
+  'name',
+] as const;
+
+/**
+ * Provider audio fields are untrusted. Treat an explicit positive signal as
+ * required for anime playback so an unknown-language stream can never be
+ * presented as English dub merely because the requested route was /dub.
+ */
+function getAnimeAudioModes(value: unknown, key = ''): AnimeAudioMode[] {
+  if (typeof value !== 'string') return [];
+  const normalized = value.trim().toLowerCase().replace(/[_-]+/g, ' ');
+  if (!normalized) return [];
+
+  const modes = new Set<AnimeAudioMode>();
+  const normalizedKey = key.toLowerCase();
+  if (normalizedKey === 'subordub' || normalizedKey === 'sub_or_dub' || normalizedKey === 'audio') {
+    if (normalized === 'main') modes.add('dub');
+    if (normalized === 'original') modes.add('sub');
+  }
+  if (/\b(?:english|eng|dub|dubbed|en)\b/i.test(normalized)) modes.add('dub');
+  if (/\b(?:japanese|japan|jpn|sub|subs|subtitle|subtitles|original|ja)\b/i.test(normalized)) modes.add('sub');
+  return [...modes];
+}
+
+export function classifyAnimeAudioEvidence(...records: unknown[]): AnimeAudioEvidence {
+  const modes = new Set<AnimeAudioMode>();
+  for (const record of records) {
+    if (typeof record === 'string') {
+      for (const mode of getAnimeAudioModes(record)) modes.add(mode);
+      continue;
+    }
+    if (!record || typeof record !== 'object') continue;
+    for (const key of AUDIO_EVIDENCE_KEYS) {
+      const value = (record as Record<string, unknown>)[key];
+      for (const mode of getAnimeAudioModes(value, key)) modes.add(mode);
+    }
+  }
+  if (modes.size > 1) return 'conflict';
+  return modes.values().next().value || 'unknown';
+}
+
+export function matchesRequestedAnimeAudio(
+  requested: AnimeAudioMode,
+  ...records: unknown[]
+): boolean {
+  return classifyAnimeAudioEvidence(...records) === requested;
+}
+
+function readHlsAttributeValue(line: string, key: string): string {
+  const match = line.match(new RegExp('(?:^|,)' + key + '=("(?:[^"]|"")*"|[^,]*)', 'i'));
+  if (!match) return '';
+  return match[1].trim().replace(/^"|"$/g, '').replace(/""/g, '"');
+}
+
+/**
+ * HLS masters can advertise multiple audio renditions even when the provider
+ * JSON claims the requested mode. Inspect only structured NAME/LANGUAGE
+ * attributes; the URI may contain unrelated header text such as
+ * Accept-Language=en-US and must never create a false audio conflict.
+ */
+export function hlsAudioMatchesRequestedLanguage(
+  manifest: string,
+  language: DirectPlayback['language'],
+): boolean {
+  if (language !== 'English' && language !== 'Japanese') return true;
+  const expected: AnimeAudioMode = language === 'English' ? 'dub' : 'sub';
+  const renditions = manifest
+    .split(/\r?\n/)
+    .filter(line => /#EXT-X-MEDIA:TYPE=AUDIO\b/i.test(line))
+    .map(line => ({
+      mode: classifyAnimeAudioEvidence({
+        name: readHlsAttributeValue(line, 'NAME'),
+        language: readHlsAttributeValue(line, 'LANGUAGE'),
+      }),
+    }));
+  if (renditions.length === 0) return true;
+
+  const knownModes = new Set(
+    renditions
+      .map(rendition => rendition.mode)
+      .filter((mode): mode is AnimeAudioMode => mode === 'dub' || mode === 'sub'),
+  );
+  // The native relay and hls.js player actively select the requested
+  // rendition. A Japanese DEFAULT is acceptable on an English route when an
+  // explicit English rendition is also present; only an opposite-only master
+  // is rejected.
+  return knownModes.size === 0 || knownModes.has(expected);
+}
+
+export function directPlaybackMatchesAnimeAudio(
+  playback: Pick<DirectPlayback, 'language'>,
+  requested: AnimeAudioMode | undefined,
+): boolean {
+  if (!requested) return true;
+  return requested === 'dub'
+    ? playback.language === 'English'
+    : playback.language === 'Japanese';
 }
 
 /**
@@ -100,21 +219,38 @@ export function getOpeningBumperSkipSeconds(
   return identity.allowLowQuality ? 0 : OPENING_BUMPER_FLOOR_SECONDS[identity.kind];
 }
 
-const DIRECT_RESOLVER_BASE = '/api/vidnest';
-const DIRECT_PROVIDER_BASE = 'https://new.vidnest.fun';
+const DEFAULT_DIRECT_RESOLVER_BASE = '/api/vidnest';
+const DEFAULT_MEDIA_RELAY_BASE_URL = '/api/vidnest/stream';
+const RELAY_BUILD_ENV = (import.meta as ImportMeta & {
+  env?: { VITE_RELAY_BASE_URL?: string };
+}).env;
+// Keep the popup-free direct fallback on the live first-party resolver edge.
+// This must move with the worker base or a resolver incident would still send
+// the browser to the retired origin after native playback pauses.
+const DIRECT_PROVIDER_BASE = 'https://promox.vidnest.fun';
+
+function getDirectResolverBase(): string {
+  return getDesktopResolverBaseUrl() || DEFAULT_DIRECT_RESOLVER_BASE;
+}
+
+function getDirectProviderBase(): string {
+  return getDesktopResolverBaseUrl() || DIRECT_PROVIDER_BASE;
+}
 // Keep browser fallback paths coupled to the worker's approved route map.
 // A duplicated string here previously made it easy for the UI and health
-// probe to drift apart after a provider migration.
-const DIRECT_PROVIDER_ROUTES: Record<string, string> = Object.fromEntries(
-  Object.entries(VIDNEST_PROVIDER_ROUTES).map(([id, routes]) => [id, routes.movie]),
-);
+// probe to drift apart after a provider migration. Select the route by media
+// kind so TV episodes cannot accidentally inherit a movie-only path.
+function getDirectProviderRoute(provider: string, kind: 'movie' | 'tv'): string | undefined {
+  const routes = (VIDNEST_PROVIDER_ROUTES as Record<string, { movie: string; tv: string }>)[provider];
+  return routes?.[kind];
+}
 
 // VidNest's API response is a custom-base64 JSON envelope. Keeping the
 // decoder here lets the app consume the media URL without loading the ad
 // bearing VidNest page in an iframe.
 const VIDNEST_ALPHABET = 'RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/=';
 
-const SUPPORTED_DIRECT_PROVIDERS = new Set(['catflix', 'zeta', 'delta', 'lamda', 'filxer', 'prime', 'moviebox', 'videasy']);
+const SUPPORTED_DIRECT_PROVIDERS = new Set<string>(VIDNEST_MOVIE_TV_PROVIDER_IDS);
 const SUPPORTED_ANIME_PROVIDERS = new Set(['hianime', 'gogoanime', 'aniwave', 'megaplay', 'anitaku']);
 const MOVIEBOX_MEDIA_HOSTS = ['bcdn.hakunaymatata.com', 'macdn.aoneroom.com'] as const;
 // Prime's TV response can be metadata-free, but its signed HLS source is
@@ -122,6 +258,13 @@ const MOVIEBOX_MEDIA_HOSTS = ['bcdn.hakunaymatata.com', 'macdn.aoneroom.com'] as
 // exception narrower than a provider-wide trust rule; native identity,
 // duration, segment, and playhead checks remain mandatory after admission.
 const ROUTE_BOUND_PRIME_TV_MEDIA_HOSTS = ['bx.netrocdn.site'] as const;
+// FlixHQ's current resolver returns a clean AVC HLS media playlist through a
+// rotating Cloudflare Worker hostname. Keep this lane exact: a generic
+// workers.dev acceptance rule would admit unrelated provider output. The
+// resolver rotates the middle label, including non-numeric pool labels, but
+// keeps the provider-owned ss-cf prefix.
+const FLIXHQ_MEDIA_HOST_PATTERN = /^ss-cf\.(?:money-\d+|earn-\d+)\.workers\.dev$/i;
+const FLIXHQ_ROTATING_MEDIA_HOST_PATTERN = /^ss-cf\.[a-z0-9-]+\.workers\.dev$/i;
 // Catflix currently omits title metadata. Keep its route-bound exception
 // explicit and per-title; a future source must be admitted with its own
 // native identity and media evidence rather than inheriting this fallback.
@@ -161,14 +304,14 @@ const TRANSIENT_PROVIDER_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504])
  */
 function isKnownAdMediaUrl(source: URL): boolean {
   const hostname = source.hostname.toLowerCase();
-  const pathAndHost = `${hostname}${source.pathname}`;
+  const pathAndHost = `${hostname}${source.pathname}${source.search}`;
   return hostname === 'pwcloud.animanga.fun'
     || hostname.endsWith('.tiktokcdn.com')
-    || /(?:^|[._/-])ad[-_]?site(?:[._/-]|$)/i.test(pathAndHost);
+    || KNOWN_AD_MEDIA_REFERENCE.test(pathAndHost);
 }
 
-function hasKnownAdMediaReference(value: string): boolean {
-  return /(?:tiktokcdn\.com|pwcloud\.animanga\.fun|(?:^|[._/-])ad[-_]?site(?:[._/-]|$))/i.test(value);
+export function hasKnownAdMediaReference(value: string): boolean {
+  return KNOWN_AD_MEDIA_REFERENCE.test(value);
 }
 
 const NON_RETRYABLE_PROVIDER_CODES = new Set([
@@ -177,13 +320,184 @@ const NON_RETRYABLE_PROVIDER_CODES = new Set([
   'provider_disabled',
   'provider_playback_paused',
 ]);
-const PROVIDER_REQUEST_TIMEOUT_MS = 6500;
+export type PlaybackFailureCategory =
+  | 'timeout'
+  | 'relay_allowlist_blocked'
+  | 'episode_not_found'
+  | 'upstream_http_error'
+  | 'hls_manifest_error';
+
+export interface PlaybackRouteAttemptDiagnostic {
+  provider: string;
+  route: string;
+  kind: DirectPlaybackIdentity['kind'];
+  season?: number;
+  episode?: number;
+  elapsedMs: number;
+  outcome: 'success' | 'failed';
+  failureCategory?: PlaybackFailureCategory;
+  detail?: string;
+}
+
+export interface PlaybackDiagnostics {
+  version: 1;
+  startedAt: string;
+  finishedAt?: string;
+  result?: 'success' | 'failed';
+  failureCategory?: PlaybackFailureCategory;
+  route: string;
+  kind: DirectPlaybackIdentity['kind'];
+  title?: string;
+  tmdbId?: string;
+  season?: number;
+  episode?: number;
+  attempts: PlaybackRouteAttemptDiagnostic[];
+}
+
+type PlaybackDiagnosticsTarget = typeof globalThis & {
+  __VIEWMAXXING_PLAYBACK_DIAGNOSTICS__?: PlaybackDiagnostics;
+};
+
+type ActivePlaybackRouteAttempt = {
+  diagnostic: PlaybackRouteAttemptDiagnostic;
+  startedAt: number;
+};
+
+let lastPlaybackDiagnostics: PlaybackDiagnostics | null = null;
+
+function publishPlaybackDiagnostics(diagnostics: PlaybackDiagnostics): void {
+  const snapshot = JSON.parse(JSON.stringify(diagnostics)) as PlaybackDiagnostics;
+  lastPlaybackDiagnostics = snapshot;
+  (globalThis as PlaybackDiagnosticsTarget).__VIEWMAXXING_PLAYBACK_DIAGNOSTICS__ = snapshot;
+}
+
+export function getLastPlaybackDiagnostics(): PlaybackDiagnostics | null {
+  return lastPlaybackDiagnostics;
+}
+
+/** Attach a post-resolution decoder failure to the local route trace. */
+export function recordPlaybackRouteFailure(
+  provider: string,
+  failureCategory: PlaybackFailureCategory,
+  detail?: string,
+): void {
+  if (!lastPlaybackDiagnostics) return;
+  const attempt = [...lastPlaybackDiagnostics.attempts]
+    .reverse()
+    .find(candidate => candidate.provider === provider);
+  if (!attempt) return;
+  attempt.outcome = 'failed';
+  attempt.failureCategory = failureCategory;
+  if (detail) attempt.detail = detail.slice(0, 240);
+  lastPlaybackDiagnostics.result = 'failed';
+  lastPlaybackDiagnostics.failureCategory = failureCategory;
+  lastPlaybackDiagnostics.finishedAt = new Date().toISOString();
+  publishPlaybackDiagnostics(lastPlaybackDiagnostics);
+  globalThis.console?.debug?.('[ViewMaxxing][playback-attempt]', {
+    provider: attempt.provider,
+    route: attempt.route,
+    elapsedMs: attempt.elapsedMs,
+    outcome: 'failed',
+    failureCategory,
+    ...(detail ? { detail: detail.slice(0, 240) } : {}),
+  });
+}
+
+function createPlaybackDiagnostics(
+  embedUrl: string,
+  route: ParsedVidNestRoute,
+  identity?: DirectPlaybackIdentity,
+): PlaybackDiagnostics {
+  const diagnostics: PlaybackDiagnostics = {
+    version: 1,
+    startedAt: new Date().toISOString(),
+    route: `${route.kind}/${route.id}${route.season ? `/${route.season}/${route.episode}` : ''}`,
+    kind: identity?.kind || route.kind,
+    ...(identity?.title ? { title: identity.title } : {}),
+    ...(identity?.tmdbId ? { tmdbId: identity.tmdbId } : {}),
+    ...(identity?.season !== undefined ? { season: identity.season } : {}),
+    ...(identity?.episode !== undefined ? { episode: identity.episode } : {}),
+    attempts: [],
+  };
+  void embedUrl;
+  publishPlaybackDiagnostics(diagnostics);
+  return diagnostics;
+}
+
+function beginPlaybackRouteAttempt(
+  diagnostics: PlaybackDiagnostics,
+  provider: string,
+  route: ParsedVidNestRoute | AnimePlaybackRoute,
+): ActivePlaybackRouteAttempt {
+  const routeSuffix = route.kind === 'tv'
+    ? `/${route.season}/${route.episode}`
+    : route.kind === 'anime'
+      ? `/${route.episode || ''}/${route.audio || ''}`
+      : '';
+  const diagnostic: PlaybackRouteAttemptDiagnostic = {
+    provider,
+    route: `${provider}/${route.kind}/${route.id}${routeSuffix}`,
+    kind: route.kind,
+    ...(route.kind === 'tv' ? { season: Number(route.season), episode: Number(route.episode) } : {}),
+    elapsedMs: 0,
+    outcome: 'failed',
+  };
+  diagnostics.attempts.push(diagnostic);
+  return { diagnostic, startedAt: Date.now() };
+}
+
+function finishPlaybackRouteAttempt(
+  diagnostics: PlaybackDiagnostics,
+  active: ActivePlaybackRouteAttempt,
+  outcome: 'success' | 'failed',
+  failureCategory?: PlaybackFailureCategory,
+  detail?: string,
+): void {
+  active.diagnostic.elapsedMs = Math.max(0, Date.now() - active.startedAt);
+  active.diagnostic.outcome = outcome;
+  if (failureCategory) active.diagnostic.failureCategory = failureCategory;
+  if (detail) active.diagnostic.detail = detail.slice(0, 240);
+  publishPlaybackDiagnostics(diagnostics);
+  globalThis.console?.debug?.('[ViewMaxxing][playback-attempt]', {
+    provider: active.diagnostic.provider,
+    route: active.diagnostic.route,
+    elapsedMs: active.diagnostic.elapsedMs,
+    outcome,
+    ...(failureCategory ? { failureCategory } : {}),
+    ...(detail ? { detail: detail.slice(0, 240) } : {}),
+  });
+}
+
+function finishPlaybackDiagnostics(
+  diagnostics: PlaybackDiagnostics,
+  result: 'success' | 'failed',
+  failureCategory?: PlaybackFailureCategory,
+): void {
+  diagnostics.result = result;
+  diagnostics.finishedAt = new Date().toISOString();
+  if (failureCategory) diagnostics.failureCategory = failureCategory;
+  publishPlaybackDiagnostics(diagnostics);
+}
+
+const HEALTHY_DIRECT_ROUTE_TIMEOUT_MS = 14_000;
+const HEALTHY_DIRECT_REQUEST_TIMEOUT_MS = 6_500;
+// A single slow provider must not consume the complete multi-provider
+// resolution window. The per-provider deadline below is intentionally kept in
+// the 5-6 second range so a desktop Catflix timeout still leaves time for the
+// independent FlixHQ route.
+const PROVIDER_REQUEST_TIMEOUT_MS = 5500;
+const PROVIDER_ROUTE_TIMEOUT_MS = 5500;
 const PROVIDER_MAX_ATTEMPTS = 2;
 const MEDIA_PROBE_TIMEOUT_MS = 3000;
 // HLS admission may traverse a signed master playlist, a child playlist, and
 // two media segments through the same-origin relay. Give that bounded chain
 // its own budget instead of aborting immediately after a slow outer playlist.
 const HLS_MEDIA_PROBE_TIMEOUT_MS = 5000;
+// FlixHQ and the anime lanes are healthy direct routes. Their signed HLS
+// canary may need to fetch a master, a child playlist, and media bytes through
+// the local relay, so let that chain use the same realistic 12-14 second lane
+// as the provider request instead of the slow-provider 5.5 second budget.
+const HEALTHY_DIRECT_MEDIA_PROBE_TIMEOUT_MS = 12_000;
 const MEDIA_PROBE_MAX_ATTEMPTS = 2;
 const MEDIA_PROBE_RETRY_DELAY_MS = 250;
 const MEDIA_DURATION_PROBE_TIMEOUT_MS = 7000;
@@ -194,24 +508,115 @@ const HLS_CANARY_SEGMENT_SAMPLES = 2;
 const RESOLUTION_MAX_ATTEMPTS = 2;
 const RESOLUTION_RETRY_DELAY_MS = 650;
 const RESOLVER_EGRESS_COOLDOWN_FALLBACK_MS = 10 * 60 * 1000;
+// The worker can return a short, structured retry window while a shared
+// provider incident is cooling down. Keep a conservative client-side floor so
+// a stale or optimistic upstream value cannot cause a request storm, but do
+// not discard the signal and fall back to ten minutes every time.
+const PROVIDER_RETRY_AFTER_MIN_MS = 60_000;
+const PROVIDER_RETRY_AFTER_MAX_MS = 30 * 60 * 1000;
 const PROVIDER_COOLDOWN_MS = 45_000;
 const providerCooldowns = new Map<string, number>();
 let resolverEgressBlockedUntil = 0;
 const PROVIDER_STATS_KEY = 'vm_direct_provider_stats_v1';
 const PROVIDER_STATS_CAP = 24;
 
+function getProviderRouteTimeoutMs(provider: string, kind: 'movie' | 'tv' | 'anime'): number {
+  return provider === 'flixhq' || kind === 'anime'
+    ? HEALTHY_DIRECT_ROUTE_TIMEOUT_MS
+    : PROVIDER_ROUTE_TIMEOUT_MS;
+}
+
+function getProviderRequestTimeoutMs(provider: string, kind: 'movie' | 'tv' | 'anime'): number {
+  return provider === 'flixhq' || kind === 'anime'
+    ? HEALTHY_DIRECT_REQUEST_TIMEOUT_MS
+    : PROVIDER_REQUEST_TIMEOUT_MS;
+}
+
+function getProviderMediaProbeTimeoutMs(provider: string, kind: 'movie' | 'tv' | 'anime'): number {
+  return provider === 'flixhq' || kind === 'anime'
+    ? HEALTHY_DIRECT_MEDIA_PROBE_TIMEOUT_MS
+    : HLS_MEDIA_PROBE_TIMEOUT_MS;
+}
+
 class ProviderRequestError extends Error {
   readonly status: number | null;
   readonly retryable: boolean;
   readonly code: string;
+  readonly retryAfterMs: number | null;
 
-  constructor(message: string, status: number | null, retryable: boolean, code = '') {
+  constructor(
+    message: string,
+    status: number | null,
+    retryable: boolean,
+    code = '',
+    retryAfterMs: number | null = null,
+  ) {
     super(message);
     this.name = 'ProviderRequestError';
     this.status = status;
     this.retryable = retryable;
     this.code = code;
+    this.retryAfterMs = retryAfterMs;
   }
+}
+
+type PlaybackProbeReporter = (
+  failureCategory: PlaybackFailureCategory,
+  detail?: string,
+) => void;
+
+async function classifyPlaybackResponseFailure(response: Response): Promise<PlaybackFailureCategory> {
+  if (response.status === 408 || response.status === 504) return 'timeout';
+  if (response.status === 404 || response.status === 410) return 'episode_not_found';
+  if (response.status === 403) {
+    try {
+      const body = (await response.clone().text()).slice(0, 600);
+      if (/approved media relay|allowlist|approved media|not on the approved/i.test(body)) {
+        return 'relay_allowlist_blocked';
+      }
+    } catch {
+      // The status remains an upstream error when the relay body is unreadable.
+    }
+  }
+  return 'upstream_http_error';
+}
+
+function classifyPlaybackError(
+  error: unknown,
+  fallback: PlaybackFailureCategory = 'upstream_http_error',
+): PlaybackFailureCategory {
+  if (error instanceof ProviderRequestError) {
+    if (error.status === 408 || error.status === 504 || /timed out/i.test(error.message)) return 'timeout';
+    if (error.status === 404 || error.status === 410 || /episode.*(?:not found|missing)|no .*episode/i.test(error.message)) {
+      return 'episode_not_found';
+    }
+    if (error.status === 403 && /approved media relay|allowlist|approved media/i.test(error.message)) {
+      return 'relay_allowlist_blocked';
+    }
+  }
+  if (error instanceof Error && /timed out|timeout|aborted/i.test(error.message)) return 'timeout';
+  if (error instanceof Error && /episode.*(?:not found|missing)|no .*episode/i.test(error.message)) {
+    return 'episode_not_found';
+  }
+  return fallback;
+}
+
+export function classifyPlaybackFailureReason(reason: string): PlaybackFailureCategory {
+  return classifyPlaybackError(new Error(reason), 'hls_manifest_error');
+}
+
+function preferPlaybackFailureCategory(
+  current: PlaybackFailureCategory | undefined,
+  next: PlaybackFailureCategory,
+): PlaybackFailureCategory {
+  const priority: Record<PlaybackFailureCategory, number> = {
+    episode_not_found: 1,
+    upstream_http_error: 2,
+    hls_manifest_error: 3,
+    timeout: 4,
+    relay_allowlist_blocked: 5,
+  };
+  return !current || priority[next] > priority[current] ? next : current;
 }
 
 function providerErrorReason(error: ProviderRequestError): BrowserTelemetryReason {
@@ -277,6 +682,30 @@ function rankProviders(providers: string[]): string[] {
     .map((provider, index) => ({ provider, index, score: providerScore(provider) }))
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map(entry => entry.provider);
+}
+
+/**
+ * Return the order for a movie/TV resolver pass without letting a stale
+ * explicit server choice turn into a single-provider failure. Desktop has an
+ * independent local FlixHQ lane, so give it the first opportunity before the
+ * Catflix/VidNest lanes that have recently been timing out. Browser builds
+ * retain the user's explicit route preference.
+ */
+function orderMovieTvProviders(
+  requestedProvider: string,
+  defaultProviderOrder: string[],
+  healthyProviders: string[],
+): string[] {
+  const ranked = rankProviders(healthyProviders);
+  if (isTauriRuntime() && healthyProviders.includes('flixhq')) {
+    return ['flixhq', ...ranked.filter(provider => provider !== 'flixhq')];
+  }
+
+  if (defaultProviderOrder.includes(requestedProvider) && healthyProviders.includes(requestedProvider)) {
+    return [requestedProvider, ...ranked.filter(provider => provider !== requestedProvider)];
+  }
+
+  return ranked;
 }
 
 function retryEndpoint(endpoint: string, attempt: number): string {
@@ -365,13 +794,38 @@ function getProviderName(url: URL): string {
   return url.searchParams.get('server')?.toLowerCase() || 'catflix';
 }
 
-function getMediaProxyUrl(url: string, headers: Record<string, string> = {}): string {
-  const params = new URLSearchParams({
-    source: url,
-    headers: JSON.stringify(headers),
-  });
+function getMediaProxyUrl(
+  url: string,
+  headers: Record<string, string> = {},
+  audio?: AnimeAudioMode,
+): string {
   const origin = globalThis.location?.origin || 'https://view.maxxtopia.com';
-  return new URL(`${DIRECT_RESOLVER_BASE}/stream?${params.toString()}`, origin).toString();
+  let relayUrl: URL;
+  try {
+    const configured = getDesktopRelayBaseUrl()
+      || RELAY_BUILD_ENV?.VITE_RELAY_BASE_URL?.trim()
+      || DEFAULT_MEDIA_RELAY_BASE_URL;
+    relayUrl = new URL(configured, origin);
+    // Accept the operator-friendly bare VPS origin while keeping one
+    // canonical endpoint for rewritten HLS child playlists and segments.
+    if (relayUrl.hostname === 'relay.maxxtopia.com' && relayUrl.pathname === '/') {
+      relayUrl.pathname = '/stream';
+    }
+    const isSameOrigin = relayUrl.origin === origin;
+    const isLocalDevelopmentRelay = relayUrl.protocol === 'http:'
+      && /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(relayUrl.hostname);
+    if (relayUrl.protocol !== 'https:' && !isSameOrigin && !isLocalDevelopmentRelay) {
+      throw new Error('Relay base URL must use HTTPS.');
+    }
+  } catch {
+    relayUrl = new URL(DEFAULT_MEDIA_RELAY_BASE_URL, origin);
+  }
+  relayUrl.search = '';
+  relayUrl.hash = '';
+  relayUrl.searchParams.set('source', url);
+  relayUrl.searchParams.set('headers', JSON.stringify(headers));
+  if (audio) relayUrl.searchParams.set('audio', audio);
+  return relayUrl.toString();
 }
 
 function normalizeIdentityText(value: string): string {
@@ -433,7 +887,7 @@ function isGenericProviderField(value: unknown): boolean {
   const normalized = typeof value === 'string' ? normalizeIdentityText(value) : '';
   return !normalized
     || /^(?:video|file|source|stream)(?: \d+)?$/.test(normalized)
-    || /^(?:\d{3,4}p|4k|8k|hd|fhd|full hd|sd|english|english original|japanese|main|original|sub|dub|moviebox|hianime|gogoanime|lamda|prime|videasy|zeta|catflix|megavid|megacloud|megavid english dub|megavid japanese subtitles|megacloud english dub|megacloud japanese subtitles|inline|attachment|binary|video mp4|application mp4)$/.test(normalized);
+    || /^(?:\d{3,4}p|4k|8k|hd|fhd|full hd|sd|english|english original|japanese|main|original|sub|dub|moviebox|hianime|gogoanime|lamda|prime|flixhq|videasy|zeta|catflix|megavid|megacloud|megavid english dub|megavid japanese subtitles|megacloud english dub|megacloud japanese subtitles|inline|attachment|binary|video mp4|application mp4)$/.test(normalized);
 }
 
 function hasProviderIdentitySignal(value: any): boolean {
@@ -533,14 +987,28 @@ function hasRouteBoundDirectIdentity(
   candidate: any,
   provider: string,
 ): boolean {
-  if (provider === 'catflix' || provider === 'filxer' || provider === 'zeta' || provider === 'delta' || provider === 'videasy' || provider === 'lamda' || provider === 'moviebox') {
-    const urls = [
-      candidate?.url,
-      candidate?.file,
-      payload?.url,
-      ...(Array.isArray(payload?.all_urls) ? payload.all_urls : []),
-      ...(Array.isArray(payload?.streams) ? payload.streams.map((s: any) => s?.url || s?.file) : []),
-    ].filter((value): value is string => typeof value === 'string');
+  const urls = [
+    candidate?.url,
+    candidate?.file,
+    payload?.url,
+    ...(Array.isArray(payload?.all_urls) ? payload.all_urls : []),
+    ...(Array.isArray(payload?.streams) ? payload.streams.map((s: any) => s?.url || s?.file) : []),
+  ].filter((value): value is string => typeof value === 'string');
+  if (provider === 'flixhq') {
+    return urls.some(sourceUrl => {
+      try {
+        const source = new URL(sourceUrl);
+        return source.protocol === 'https:'
+          && (FLIXHQ_MEDIA_HOST_PATTERN.test(source.hostname)
+            || FLIXHQ_ROTATING_MEDIA_HOST_PATTERN.test(source.hostname))
+          && source.pathname.startsWith('/hls/')
+          && /\.m3u8$/i.test(source.pathname);
+      } catch {
+        return false;
+      }
+    });
+  }
+  if (provider === 'catflix' || provider === 'filxer' || provider === 'zeta' || provider === 'delta' || provider === 'videasy' || provider === 'lamda' || provider === 'moviebox' || provider === 'prime') {
     return urls.some(sourceUrl => {
       try {
         const source = new URL(sourceUrl);
@@ -580,23 +1048,52 @@ function getProviderErrorDetail(payload: unknown): string {
   }
 }
 
-function isResolverRateLimitBlock(status: number, detail: string, code = ''): boolean {
+function isResolverRateLimitBlock(
+  status: number,
+  detail: string,
+  code = '',
+  directFallbackAllowed = false,
+): boolean {
   return (status === 403 || status === 503)
     && (code === 'provider_rate_limited' || code === 'provider_circuit_open'
+      // The Pages resolver deliberately returns a short-lived pause while a
+      // shared provider incident is active. A hand-pinned movie route can try
+      // the browser-safe direct resolver instead of treating that pause as a
+      // permanent title failure. The native probe below is still mandatory.
+      || (code === 'provider_playback_paused'
+        && (directFallbackAllowed || /approved provider routes recover/i.test(detail)))
       || /ip blocked|rate.?limit|excessive|cooling down/i.test(detail));
 }
 
-function providerRetryDelay(detail: string): number {
+function clampProviderRetryAfterMs(value: unknown): number | null {
+  const milliseconds = Number(value);
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return null;
+  return Math.min(
+    PROVIDER_RETRY_AFTER_MAX_MS,
+    Math.max(PROVIDER_RETRY_AFTER_MIN_MS, Math.round(milliseconds)),
+  );
+}
+
+function parseProviderRetryAfterMs(value: unknown): number | null {
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  return clampProviderRetryAfterMs(seconds * 1000);
+}
+
+export function getProviderRetryDelayMs(detail: string, retryAfterMs: number | null = null): number {
+  const structured = clampProviderRetryAfterMs(retryAfterMs);
+  if (structured !== null) return structured;
+
   const minutes = Number(/(\d+)\s*m/i.exec(detail)?.[1] || 0);
   const seconds = Number(/(\d+)\s*s/i.exec(detail)?.[1] || 0);
   const parsed = (minutes * 60 + seconds) * 1000;
   return parsed > 0 ? parsed : RESOLVER_EGRESS_COOLDOWN_FALLBACK_MS;
 }
 
-function rememberResolverEgressBlock(detail: string): void {
+function rememberResolverEgressBlock(detail: string, retryAfterMs: number | null = null): void {
   resolverEgressBlockedUntil = Math.max(
     resolverEgressBlockedUntil,
-    Date.now() + Math.max(60_000, providerRetryDelay(detail)),
+    Date.now() + getProviderRetryDelayMs(detail, retryAfterMs),
   );
 }
 
@@ -616,72 +1113,140 @@ async function fetchDirectProviderPayload(
   path: string,
   provider: string,
   deadline: number,
+  resolverEndpoint?: string,
 ): Promise<DirectProviderResult> {
   const remainingMs = deadline - Date.now();
   if (remainingMs <= 0) {
     return { ok: false, status: null, detail: `Provider ${provider} direct request timed out.` };
   }
 
-  const controller = new AbortController();
-  const timeout = globalThis.setTimeout(
-    () => controller.abort(),
-    Math.min(PROVIDER_REQUEST_TIMEOUT_MS, remainingMs),
-  );
-  try {
-    const directUrl = new URL(withStreamNonce(`${DIRECT_PROVIDER_BASE}/${path}`));
-    directUrl.searchParams.set('dt_retry', String(Date.now()));
-    const response = await fetch(directUrl.toString(), {
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    const rawBody = await response.text();
-    let body: any = null;
-    try {
-      body = JSON.parse(rawBody);
-    } catch {
-      body = null;
-    }
+  const directOriginUrl = new URL(withStreamNonce(`${getDirectProviderBase()}/${path}`));
+  const directResolutionKind: 'movie' | 'tv' | 'anime' = /^(?:aniwave_hls\/|hianime\/|animehub\/)/i.test(path)
+    ? 'anime'
+    : 'tv';
+  directOriginUrl.searchParams.set('dt_retry', String(Date.now()));
+  const targets = [
+    // When the shared Worker egress is the failing layer, let the viewer's
+    // browser try the exact approved resolver path. VidNest currently exposes
+    // CORS for these JSON routes, but this remains a bounded recovery attempt;
+    // the payload still has to pass every downstream identity/audio/media gate.
+    { url: directOriginUrl.toString(), label: 'provider-origin' },
+    ...(resolverEndpoint
+      ? [{
+        url: (() => {
+          const relayUrl = new URL(
+            resolverEndpoint,
+            globalThis.location?.origin || 'https://view.maxxtopia.com',
+          );
+          relayUrl.searchParams.set('direct', '1');
+          relayUrl.searchParams.set('dt_retry', String(Date.now()));
+          return relayUrl.toString();
+        })(),
+        label: 'same-origin-relay',
+      }]
+      : []),
+  ];
+  let lastFailure: DirectProviderResult = {
+    ok: false,
+    status: null,
+    detail: `Provider ${provider} direct request was unavailable.`,
+  };
 
-    if (!response.ok) {
-      return {
+  for (const target of targets) {
+    const remainingTargetMs = deadline - Date.now();
+    if (remainingTargetMs <= 0) break;
+    const controller = new AbortController();
+    const timeout = globalThis.setTimeout(
+      () => controller.abort(),
+      Math.min(getProviderRequestTimeoutMs(provider, directResolutionKind), remainingTargetMs),
+    );
+    try {
+      const response = await fetch(target.url, {
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      const rawBody = await response.text();
+      let body: any = null;
+      try {
+        body = JSON.parse(rawBody);
+      } catch {
+        body = null;
+      }
+
+      if (!response.ok) {
+        lastFailure = {
+          ok: false,
+          status: response.status,
+          detail: `${target.label}: ${getProviderErrorDetail(body) || `HTTP ${response.status}`}`,
+        };
+        continue;
+      }
+
+      try {
+        return { ok: true, payload: await decryptVidNestPayload(body) };
+      } catch {
+        lastFailure = {
+          ok: false,
+          status: response.status,
+          detail: `${target.label}: Provider response could not be decoded.`,
+        };
+      }
+    } catch (error) {
+      lastFailure = {
         ok: false,
-        status: response.status,
-        detail: getProviderErrorDetail(body) || `HTTP ${response.status}`,
+        status: null,
+        detail: `${target.label}: ${error instanceof Error && error.name === 'AbortError'
+          ? `Provider ${provider} direct request timed out.`
+          : `Provider ${provider} direct request was unavailable.`}`,
       };
+    } finally {
+      globalThis.clearTimeout(timeout);
     }
-
-    try {
-      return { ok: true, payload: await decryptVidNestPayload(body) };
-    } catch {
-      return { ok: false, status: response.status, detail: 'Provider response could not be decoded.' };
-    }
-  } catch (error) {
-    return {
-      ok: false,
-      status: null,
-      detail: error instanceof Error && error.name === 'AbortError'
-        ? `Provider ${provider} direct request timed out.`
-        : `Provider ${provider} direct request was unavailable.`,
-    };
-  } finally {
-    globalThis.clearTimeout(timeout);
   }
+
+  return lastFailure;
 }
 
 async function probeDirectPlayback(
   playback: DirectPlayback,
   identity?: DirectPlaybackIdentity,
   requireContentIdentity = false,
+  allowUnsupportedVideoCodec = false,
+  deadline?: number,
+  reportFailure?: PlaybackProbeReporter,
+  mediaProbeTimeoutMs?: number,
 ): Promise<boolean> {
-  if (hasUnsafeMediaMarker(playback.url, playback.label, playback.language)) return false;
-  const rejectAdMedia = identity?.kind === 'movie' || identity?.kind === 'tv';
+  if (hasUnsafeMediaMarker(playback.url, playback.label, playback.language)
+    || hasKnownAdMediaReference([playback.url, playback.label, playback.language].join(' '))) {
+    reportFailure?.('hls_manifest_error', 'Rejected unsafe or known ad media marker.');
+    return false;
+  }
+  // Anime providers sometimes return an otherwise valid HLS master whose
+  // child playlist points at a known ad/camera edge. Reject that before the
+  // browser mounts it, just as we do for movie and TV routes.
+  const rejectAdMedia = identity?.kind === 'movie'
+    || identity?.kind === 'tv'
+    || identity?.kind === 'anime';
 
   for (let attempt = 0; attempt < MEDIA_PROBE_MAX_ATTEMPTS; attempt += 1) {
+    const probeTimeoutMs = playback.type === 'hls'
+      ? (mediaProbeTimeoutMs ?? HLS_MEDIA_PROBE_TIMEOUT_MS)
+      : MEDIA_PROBE_TIMEOUT_MS;
+    const remainingMs = deadline === undefined
+      ? probeTimeoutMs
+      : Math.min(
+        probeTimeoutMs,
+        Math.max(0, deadline - Date.now()),
+      );
+    if (remainingMs <= 0) {
+      reportFailure?.('timeout', 'Media probe budget expired.');
+      return false;
+    }
     const controller = new AbortController();
     const timeout = globalThis.setTimeout(
       () => controller.abort(),
-      playback.type === 'hls' ? HLS_MEDIA_PROBE_TIMEOUT_MS : MEDIA_PROBE_TIMEOUT_MS,
+      remainingMs,
     );
     try {
       const response = await fetch(playback.url, {
@@ -692,10 +1257,15 @@ async function probeDirectPlayback(
         },
         signal: controller.signal,
       });
+      if (!response.ok) {
+        const failureCategory = await classifyPlaybackResponseFailure(response);
+        reportFailure?.(failureCategory, `Media probe HTTP ${response.status}.`);
+      }
       if (response.ok) {
         if (identity && requireContentIdentity) {
           const contentDisposition = response.headers.get('content-disposition') || '';
           if (contentDisposition && !matchesProviderIdentity(contentDisposition, identity, identity.kind === 'tv')) {
+            reportFailure?.('episode_not_found', 'Media content-disposition did not match the requested identity.');
             return false;
           }
         }
@@ -706,12 +1276,19 @@ async function probeDirectPlayback(
             && !hasUnsafeMediaMarker(manifest)
             && !(rejectAdMedia && hasKnownAdMediaReference(manifest))
           ) {
+            if (identity?.kind === 'anime'
+              && !hlsAudioMatchesRequestedLanguage(manifest, playback.language)) {
+              reportFailure?.('episode_not_found', 'HLS manifest did not contain the requested anime audio.');
+              return false;
+            }
             const playableUrl = await probeHlsCanary(
               manifest,
               playback.url,
               controller.signal,
               identity ? getMinimumPlayableDurationSeconds(identity.kind, identity.expectedDurationSeconds) : 0,
               rejectAdMedia,
+              allowUnsupportedVideoCodec,
+              reportFailure,
             );
             if (playableUrl) {
               // A provider master playlist can advertise stale or rate-limited
@@ -722,23 +1299,40 @@ async function probeDirectPlayback(
               }
               return true;
             }
+            reportFailure?.('hls_manifest_error', 'HLS manifest or media canary was not playable.');
+          } else {
+            reportFailure?.('hls_manifest_error', 'Response was not an admissible HLS manifest.');
           }
         } else if (response.status === 200 || response.status === 206) {
           await response.body?.cancel().catch(() => undefined);
-          return !identity || await probeNativeMediaDuration(playback, identity);
+          const playable = !identity || await probeNativeMediaDuration(playback, identity, deadline);
+          if (!playable) reportFailure?.('hls_manifest_error', 'Native media duration probe failed.');
+          return playable;
         }
       }
-    } catch {
+    } catch (error) {
       // A provider can publish a valid token before its edge is ready. Use
       // one bounded retry, then move on to the next verified route.
+      reportFailure?.(
+        classifyPlaybackError(error, 'hls_manifest_error'),
+        error instanceof Error ? error.message : 'Media probe failed.',
+      );
     } finally {
       globalThis.clearTimeout(timeout);
     }
 
     if (attempt < MEDIA_PROBE_MAX_ATTEMPTS - 1) {
-      await new Promise(resolve => globalThis.setTimeout(resolve, MEDIA_PROBE_RETRY_DELAY_MS));
+      const retryDelay = deadline === undefined
+        ? MEDIA_PROBE_RETRY_DELAY_MS
+        : Math.min(MEDIA_PROBE_RETRY_DELAY_MS, Math.max(0, deadline - Date.now()));
+      if (retryDelay <= 0) {
+        reportFailure?.('timeout', 'Media probe retry budget expired.');
+        return false;
+      }
+      await new Promise(resolve => globalThis.setTimeout(resolve, retryDelay));
     }
   }
+  reportFailure?.('hls_manifest_error', 'Media probe exhausted its bounded attempts.');
   return false;
 }
 
@@ -751,8 +1345,14 @@ async function probeDirectPlayback(
 async function probeNativeMediaDuration(
   playback: DirectPlayback,
   identity: DirectPlaybackIdentity,
+  deadline?: number,
 ): Promise<boolean> {
   if (playback.type !== 'mp4' || typeof document === 'undefined') return true;
+
+  const remainingMs = deadline === undefined
+    ? MEDIA_DURATION_PROBE_TIMEOUT_MS
+    : Math.min(MEDIA_DURATION_PROBE_TIMEOUT_MS, Math.max(0, deadline - Date.now()));
+  if (remainingMs <= 0) return false;
 
   const minimumDurationSeconds = getMinimumPlayableDurationSeconds(
     identity.kind,
@@ -765,7 +1365,7 @@ async function probeNativeMediaDuration(
 
   return new Promise(resolve => {
     let settled = false;
-    const timeout = globalThis.setTimeout(() => finish(false), MEDIA_DURATION_PROBE_TIMEOUT_MS);
+    const timeout = globalThis.setTimeout(() => finish(false), remainingMs);
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
@@ -856,20 +1456,34 @@ async function probeHlsMediaPlaylist(
   signal: AbortSignal,
   minimumDurationSeconds: number,
   rejectAdMedia = false,
+  reportFailure?: PlaybackProbeReporter,
 ): Promise<string | null> {
-  if (rejectAdMedia && hasKnownAdMediaReference(manifest)) return null;
+  if (rejectAdMedia && hasKnownAdMediaReference(manifest)) {
+    reportFailure?.('hls_manifest_error', 'HLS media playlist contained a known ad media reference.');
+    return null;
+  }
   const mediaUris = hlsMediaUris(manifest, HLS_CANARY_SEGMENT_SAMPLES);
-  if (mediaUris.length === 0) return null;
-  if (minimumDurationSeconds > 0 && getHlsPlaylistDurationSeconds(manifest) < minimumDurationSeconds) return null;
+  if (mediaUris.length === 0) {
+    reportFailure?.('hls_manifest_error', 'HLS media playlist contained no media segments.');
+    return null;
+  }
+  if (minimumDurationSeconds > 0 && getHlsPlaylistDurationSeconds(manifest) < minimumDurationSeconds) {
+    reportFailure?.('episode_not_found', 'HLS media playlist was shorter than the requested title threshold.');
+    return null;
+  }
 
   for (const mediaUri of mediaUris) {
     let mediaUrl: string;
     try {
       mediaUrl = new URL(mediaUri, baseUrl).toString();
     } catch {
+      reportFailure?.('hls_manifest_error', 'HLS media segment URL was invalid.');
       return null;
     }
-    if (rejectAdMedia && hasKnownAdMediaReference(mediaUrl)) return null;
+    if (rejectAdMedia && hasKnownAdMediaReference(mediaUrl)) {
+      reportFailure?.('hls_manifest_error', 'HLS media segment matched a known ad media reference.');
+      return null;
+    }
 
     const response = await fetch(mediaUrl, {
       cache: 'no-store',
@@ -879,12 +1493,21 @@ async function probeHlsMediaPlaylist(
       },
       signal,
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      reportFailure?.(await classifyPlaybackResponseFailure(response), `HLS media segment HTTP ${response.status}.`);
+      return null;
+    }
 
     const contentType = response.headers.get('content-type') || '';
-    if (/mpegurl/i.test(contentType) || isHlsPlaylistUrl(mediaUrl)) return null;
+    if (/mpegurl/i.test(contentType) || isHlsPlaylistUrl(mediaUrl)) {
+      reportFailure?.('hls_manifest_error', 'HLS media segment resolved to another playlist.');
+      return null;
+    }
     const bytes = await readMediaCanaryChunk(response, signal);
-    if (!isPlayableMediaChunk(bytes, contentType)) return null;
+    if (!isPlayableMediaChunk(bytes, contentType)) {
+      reportFailure?.('hls_manifest_error', 'HLS media segment did not contain playable bytes.');
+      return null;
+    }
   }
   return baseUrl;
 }
@@ -897,7 +1520,11 @@ function isCodecSupported(codecs: string): boolean {
   return MediaSource.isTypeSupported(`video/mp4; codecs="${codecs}"`);
 }
 
-function hlsSupportedVariantUris(manifest: string, limit: number): string[] {
+function hlsSupportedVariantUris(
+  manifest: string,
+  limit: number,
+  allowUnsupportedVideoCodec = false,
+): string[] {
   const lines = manifest.split(/\r?\n/).map(line => line.trim());
   const uris: string[] = [];
   let lastStreamInf = '';
@@ -908,7 +1535,7 @@ function hlsSupportedVariantUris(manifest: string, limit: number): string[] {
       if (lastStreamInf) {
         const match = lastStreamInf.match(/CODECS="([^"]+)"/i);
         const codecs = match ? match[1] : '';
-        if (codecs && !isCodecSupported(codecs)) {
+        if (codecs && !allowUnsupportedVideoCodec && !isCodecSupported(codecs)) {
           lastStreamInf = '';
           continue;
         }
@@ -930,40 +1557,75 @@ async function probeHlsPlaylist(
   depth: number,
   minimumDurationSeconds: number,
   rejectAdMedia = false,
+  allowUnsupportedVideoCodec = false,
+  reportFailure?: PlaybackProbeReporter,
 ): Promise<string | null> {
-  if (rejectAdMedia && hasKnownAdMediaReference(manifest)) return null;
-  if (!isHlsMasterPlaylist(manifest)) {
-    return probeHlsMediaPlaylist(manifest, baseUrl, signal, minimumDurationSeconds, rejectAdMedia);
+  if (rejectAdMedia && hasKnownAdMediaReference(manifest)) {
+    reportFailure?.('hls_manifest_error', 'HLS playlist contained a known ad media reference.');
+    return null;
   }
-  if (depth >= HLS_CANARY_MAX_PLAYLIST_DEPTH - 1) return null;
+  if (!isHlsMasterPlaylist(manifest)) {
+    return probeHlsMediaPlaylist(
+      manifest,
+      baseUrl,
+      signal,
+      minimumDurationSeconds,
+      rejectAdMedia,
+      reportFailure,
+    );
+  }
+  if (depth >= HLS_CANARY_MAX_PLAYLIST_DEPTH - 1) {
+    reportFailure?.('hls_manifest_error', 'HLS playlist nesting exceeded the canary depth.');
+    return null;
+  }
 
-  const variantUris = hlsSupportedVariantUris(manifest, HLS_CANARY_VARIANT_SAMPLES);
-  if (variantUris.length === 0) return null;
+  const variantUris = hlsSupportedVariantUris(
+    manifest,
+    HLS_CANARY_VARIANT_SAMPLES,
+    allowUnsupportedVideoCodec,
+  );
+  if (variantUris.length === 0) {
+    reportFailure?.('hls_manifest_error', 'HLS master playlist contained no supported variants.');
+    return null;
+  }
 
   for (const variantUri of variantUris) {
     let variantUrl: string;
     try {
       variantUrl = new URL(variantUri, baseUrl).toString();
     } catch {
+      reportFailure?.('hls_manifest_error', 'HLS variant URL was invalid.');
       continue;
     }
-    if (rejectAdMedia && hasKnownAdMediaReference(variantUrl)) continue;
+    if (rejectAdMedia && hasKnownAdMediaReference(variantUrl)) {
+      reportFailure?.('hls_manifest_error', 'HLS variant matched a known ad media reference.');
+      continue;
+    }
 
     const response = await fetch(variantUrl, {
       cache: 'no-store',
       headers: { Accept: 'application/vnd.apple.mpegurl,*/*' },
       signal,
     });
-    if (!response.ok) continue;
+    if (!response.ok) {
+      reportFailure?.(await classifyPlaybackResponseFailure(response), `HLS variant HTTP ${response.status}.`);
+      continue;
+    }
 
     const contentType = response.headers.get('content-type') || '';
-    if (!/mpegurl/i.test(contentType) && !isHlsPlaylistUrl(variantUrl)) continue;
+    if (!/mpegurl/i.test(contentType) && !isHlsPlaylistUrl(variantUrl)) {
+      reportFailure?.('hls_manifest_error', 'HLS variant response was not a playlist.');
+      continue;
+    }
     const childManifest = await response.text();
     if (
       !childManifest.trimStart().startsWith('#EXTM3U')
       || hasUnsafeMediaMarker(childManifest)
       || (rejectAdMedia && hasKnownAdMediaReference(childManifest))
-    ) continue;
+    ) {
+      reportFailure?.('hls_manifest_error', 'HLS variant body was not an admissible manifest.');
+      continue;
+    }
     const playableUrl = await probeHlsPlaylist(
       childManifest,
       variantUrl,
@@ -971,10 +1633,13 @@ async function probeHlsPlaylist(
       depth + 1,
       minimumDurationSeconds,
       rejectAdMedia,
+      allowUnsupportedVideoCodec,
+      reportFailure,
     );
     if (playableUrl) return playableUrl;
   }
 
+  reportFailure?.('hls_manifest_error', 'No HLS variant passed the bounded media canary.');
   return null;
 }
 
@@ -984,20 +1649,31 @@ async function probeHlsCanary(
   signal: AbortSignal,
   minimumDurationSeconds = 0,
   rejectAdMedia = false,
+  allowUnsupportedVideoCodec = false,
+  reportFailure?: PlaybackProbeReporter,
 ): Promise<string | null> {
-  return probeHlsPlaylist(initialManifest, initialUrl, signal, 0, minimumDurationSeconds, rejectAdMedia);
+  return probeHlsPlaylist(
+    initialManifest,
+    initialUrl,
+    signal,
+    0,
+    minimumDurationSeconds,
+    rejectAdMedia,
+    allowUnsupportedVideoCodec,
+    reportFailure,
+  );
 }
 
 function asDirectPlayback(
   stream: any,
   language: DirectPlayback['language'],
-  subtitles?: DirectSubtitle[],
   options: {
     proxy?: boolean;
     allowedHost?: string;
     allowedHosts?: readonly string[];
     providerProxy?: boolean;
     allowLowQuality?: boolean;
+    audio?: AnimeAudioMode;
     /** Reject known ad/camera delivery edges for movie and TV routes only. */
     rejectAdMedia?: boolean;
   } = {},
@@ -1013,7 +1689,18 @@ function asDirectPlayback(
   if (parsedSource.protocol !== 'https:') return null;
   if (options.allowedHost && parsedSource.hostname !== options.allowedHost) return null;
   if (options.allowedHosts && !options.allowedHosts.includes(parsedSource.hostname)) return null;
-  if (options.rejectAdMedia && isKnownAdMediaUrl(parsedSource)) return null;
+  if (options.rejectAdMedia && (
+    isKnownAdMediaUrl(parsedSource)
+    || hasKnownAdMediaReference([
+      sourceUrl,
+      stream.quality,
+      stream.label,
+      stream.name,
+      stream.title,
+      stream.filename,
+      stream.fileName,
+    ].filter(value => typeof value === 'string').join(' '))
+  )) return null;
   if (hasUnsafeMediaMarker(
     sourceUrl,
     stream.quality,
@@ -1039,7 +1726,7 @@ function asDirectPlayback(
   if (!relaySource) return null;
   const url = type === 'mp4' && !options.proxy
     ? sourceUrl
-    : getMediaProxyUrl(relaySource, sourceHeaders);
+    : getMediaProxyUrl(relaySource, sourceHeaders, options.audio);
 
   return {
     url,
@@ -1047,7 +1734,6 @@ function asDirectPlayback(
     label: stream.language || 'English',
     language,
     provider: '',
-    subtitles,
   };
 }
 
@@ -1068,9 +1754,10 @@ async function fetchProviderPayload(
   provider: string,
   deadline: number,
   directPath?: string,
+  resolutionKind: 'movie' | 'tv' | 'anime' = 'tv',
 ): Promise<any> {
   if (directPath && isResolverEgressBlocked()) {
-    const direct = await fetchDirectProviderPayload(directPath, provider, deadline);
+    const direct = await fetchDirectProviderPayload(directPath, provider, deadline, endpoint);
     if (direct.ok) return direct.payload;
     throw new ProviderRequestError(
       `Direct provider request failed (${direct.status ?? 'network'}). ${direct.detail}`,
@@ -1080,6 +1767,7 @@ async function fetchProviderPayload(
   }
 
   let lastError: Error | null = null;
+  let directFallbackAttempted = false;
 
   for (let attempt = 0; attempt < PROVIDER_MAX_ATTEMPTS; attempt += 1) {
     const remainingMs = deadline - Date.now();
@@ -1088,7 +1776,10 @@ async function fetchProviderPayload(
     }
 
     const controller = new AbortController();
-    const timeout = globalThis.setTimeout(() => controller.abort(), Math.min(PROVIDER_REQUEST_TIMEOUT_MS, remainingMs));
+    const timeout = globalThis.setTimeout(
+      () => controller.abort(),
+      Math.min(getProviderRequestTimeoutMs(provider, resolutionKind), remainingMs),
+    );
     try {
       const response = await fetch(retryEndpoint(endpoint, attempt + 1), {
         cache: 'no-store',
@@ -1109,10 +1800,26 @@ async function fetchProviderPayload(
       const decodedDetail = getProviderErrorDetail(body);
       const plainDetail = typeof body?.error === 'string' ? body.error : '';
       const detailText = decodedDetail || plainDetail;
-      if (directPath && isResolverRateLimitBlock(response.status, detailText, code)) {
-        rememberResolverEgressBlock(detailText);
-        const direct = await fetchDirectProviderPayload(directPath, provider, deadline);
-        if (direct.ok) return direct.payload;
+      const retryAfterMs = parseProviderRetryAfterMs(body?.retryAfterSeconds);
+      const resolverBlocked = isResolverRateLimitBlock(
+        response.status,
+        detailText,
+        code,
+        body?.directFallbackAllowed === true,
+      );
+      const resolverTransient = TRANSIENT_PROVIDER_STATUSES.has(response.status)
+        || (response.status >= 500 && response.status <= 599);
+      if (directPath && !directFallbackAttempted && (resolverBlocked || resolverTransient)) {
+        directFallbackAttempted = true;
+        if (resolverBlocked) rememberResolverEgressBlock(detailText, retryAfterMs);
+        const direct = await fetchDirectProviderPayload(directPath, provider, deadline, endpoint);
+        if (direct.ok) {
+          // A successful direct route after a resolver 5xx/timeout means the
+          // title is recoverable and the shared resolver edge is the broken
+          // part. Skip that edge for the next bounded recovery attempts.
+          if (!resolverBlocked) rememberResolverEgressBlock('resolver upstream unavailable');
+          return direct.payload;
+        }
       }
       const detail = detailText ? ` ${detailText}` : '';
       const requestError = new ProviderRequestError(
@@ -1120,6 +1827,7 @@ async function fetchProviderPayload(
         response.status,
         TRANSIENT_PROVIDER_STATUSES.has(response.status) && !NON_RETRYABLE_PROVIDER_CODES.has(code),
         code,
+        retryAfterMs,
       );
       lastError = requestError;
       if (!requestError.retryable || attempt === PROVIDER_MAX_ATTEMPTS - 1) {
@@ -1136,12 +1844,20 @@ async function fetchProviderPayload(
         ? error
         : new ProviderRequestError(
           error instanceof Error && error.name === 'AbortError'
-            ? `Provider ${provider} timed out while resolving this episode.`
+            ? `Provider ${provider} timed out while resolving this ${resolutionKind === 'movie' ? 'movie' : 'episode'}.`
             : 'Provider request failed.',
           null,
           true,
         );
       lastError = requestError;
+      if (directPath && !directFallbackAttempted && requestError.retryable) {
+        directFallbackAttempted = true;
+        const direct = await fetchDirectProviderPayload(directPath, provider, deadline, endpoint);
+        if (direct.ok) {
+          rememberResolverEgressBlock('resolver network unavailable');
+          return direct.payload;
+        }
+      }
       if (!requestError.retryable || attempt === PROVIDER_MAX_ATTEMPTS - 1) {
         reportProviderTelemetry({
           provider: provider as BrowserTelemetryProvider,
@@ -1186,6 +1902,12 @@ function rememberProviderFailure(provider: string, error: unknown, scope = provi
   if (error.status === null || error.status === 403 || error.status === 429 || error.status >= 500) {
     providerCooldowns.set(providerCooldownKey(provider, scope), Date.now() + PROVIDER_COOLDOWN_MS);
   }
+}
+
+function shouldPromoteIndependentAnimeFallback(error: unknown): boolean {
+  if (!(error instanceof ProviderRequestError)) return false;
+  return (error.status !== null && error.status >= 500)
+    || (error.status === null && /timed out|unavailable/i.test(error.message));
 }
 
 export function recordDirectPlaybackOutcome(playback: DirectPlayback, success: boolean): void {
@@ -1245,6 +1967,26 @@ function parseVidNestRoute(embedUrl: string): {
   return null;
 }
 
+type ParsedVidNestRoute = NonNullable<ReturnType<typeof parseVidNestRoute>>;
+
+function routeMatchesIdentity(
+  route: ParsedVidNestRoute,
+  identity: DirectPlaybackIdentity,
+): boolean {
+  return route.kind === identity.kind
+    || (route.kind === 'anime'
+      && identity.kind === 'movie'
+      && identity.allowAnimeRouteForMovie === true);
+}
+
+function lastPlaybackFailureCategory(diagnostics: PlaybackDiagnostics): PlaybackFailureCategory {
+  for (let index = diagnostics.attempts.length - 1; index >= 0; index -= 1) {
+    const category = diagnostics.attempts[index].failureCategory;
+    if (category) return category;
+  }
+  return 'upstream_http_error';
+}
+
 export function isDirectVidNestRoute(embedUrl: string): boolean {
   return parseVidNestRoute(embedUrl) !== null;
 }
@@ -1253,8 +1995,10 @@ export async function resolveDirectVidNestPlayback(
   embedUrl: string,
   identity?: DirectPlaybackIdentity,
 ): Promise<DirectPlayback | null> {
+  await initializeDesktopPlayback();
   const route = parseVidNestRoute(embedUrl);
   if (!route) return null;
+  const diagnostics = createPlaybackDiagnostics(embedUrl, route, identity);
 
   if (identity) {
     const quarantine = getPlaybackQuarantine(identity);
@@ -1265,14 +2009,36 @@ export async function resolveDirectVidNestPlayback(
   }
 
   let lastError: unknown = null;
-  for (let attempt = 0; attempt < RESOLUTION_MAX_ATTEMPTS; attempt += 1) {
+  const hasExplicitProviderRoute = (() => {
+    try {
+      return new URL(embedUrl).searchParams.has('server');
+    } catch {
+      return false;
+    }
+  })();
+  // Desktop movie/TV routes deliberately start with FlixHQ even when the
+  // catalog button says VidNest. Give that healthy direct lane one complete
+  // fresh-token retry; keep slow/unhealthy explicit routes single-pass.
+  const canRetryHealthyExplicitRoute = hasExplicitProviderRoute
+    && (route.provider === 'flixhq'
+      || route.kind === 'anime'
+      || (isTauriRuntime() && (route.kind === 'movie' || route.kind === 'tv')));
+  const maxAttempts = canRetryHealthyExplicitRoute
+    ? RESOLUTION_MAX_ATTEMPTS
+    : hasExplicitProviderRoute ? 1 : RESOLUTION_MAX_ATTEMPTS;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       const playback = identity
-        ? await resolveDirectVidNestPlaybackWithIdentity(embedUrl, identity)
-        : await resolveDirectVidNestPlaybackUncached(embedUrl, identity);
-      if (playback || attempt === RESOLUTION_MAX_ATTEMPTS - 1) {
+        ? await resolveDirectVidNestPlaybackWithIdentity(embedUrl, identity, diagnostics)
+        : await resolveDirectVidNestPlaybackUncached(embedUrl, diagnostics, identity);
+      if (playback || attempt === maxAttempts - 1) {
+        finishPlaybackDiagnostics(
+          diagnostics,
+          playback ? 'success' : 'failed',
+          playback ? undefined : lastPlaybackFailureCategory(diagnostics),
+        );
         if (playback && identity) clearPlaybackQuarantine(identity);
-        if (!playback && identity && route.kind === identity.kind) {
+        if (!playback && identity && routeMatchesIdentity(route, identity)) {
           const quarantine = rememberPlaybackQuarantine(
             identity,
             'No provider returned a verified playback route.',
@@ -1289,10 +2055,21 @@ export async function resolveDirectVidNestPlayback(
       await new Promise(resolve => globalThis.setTimeout(resolve, RESOLUTION_RETRY_DELAY_MS));
     } catch (error) {
       lastError = error;
+      const diagnosticCategory = lastPlaybackFailureCategory(diagnostics);
+      const retryableHealthyRouteFailure = canRetryHealthyExplicitRoute
+        && diagnosticCategory !== 'episode_not_found'
+        && diagnosticCategory !== 'relay_allowlist_blocked'
+        && (diagnosticCategory === 'timeout'
+          || diagnosticCategory === 'upstream_http_error'
+          || diagnosticCategory === 'hls_manifest_error');
       const retryable = error instanceof ProviderRequestError
-        ? error.retryable
-        : error instanceof Error && /timed out|temporarily|unavailable|upstream|network|provider request failed/i.test(error.message);
-      if (!retryable || attempt === RESOLUTION_MAX_ATTEMPTS - 1) throw error;
+        ? error.retryable || retryableHealthyRouteFailure
+        : (error instanceof Error && /timed out|temporarily|unavailable|upstream|network|provider request failed/i.test(error.message))
+          || retryableHealthyRouteFailure;
+      if (!retryable || attempt === maxAttempts - 1) {
+        finishPlaybackDiagnostics(diagnostics, 'failed', lastPlaybackFailureCategory(diagnostics));
+        throw error;
+      }
       await new Promise(resolve => globalThis.setTimeout(resolve, RESOLUTION_RETRY_DELAY_MS));
     }
   }
@@ -1319,23 +2096,36 @@ function animePayloadMatchesRoute(
   route: AnimePlaybackRoute,
 ): boolean {
   const metadata = getAnimePayloadMetadata(payload);
-  if (!metadata) return true;
+  if (metadata) {
+    const anilistId = metadata.anilistId ?? metadata.anilist_id;
+    if (anilistId !== undefined && String(anilistId) !== route.id) return false;
 
-  const anilistId = metadata.anilistId ?? metadata.anilist_id;
-  if (anilistId !== undefined && String(anilistId) !== route.id) return false;
+    const episode = metadata.episode ?? metadata.episodeNumber ?? metadata.episode_number;
+    if (episode !== undefined && Number(episode) !== Number(route.episode)) return false;
+  }
 
-  const episode = metadata.episode ?? metadata.episodeNumber ?? metadata.episode_number;
-  if (episode !== undefined && Number(episode) !== Number(route.episode)) return false;
+  const payloadAudio = classifyAnimeAudioEvidence(payload, metadata);
+  if (payloadAudio === route.audio) return true;
+  if (payloadAudio !== 'unknown') return false;
 
-  const audio = String(metadata.subOrDub ?? metadata.audio ?? '').toLowerCase();
-  if (!audio) return true;
-  const isDub = audio === 'dub' || audio === 'english' || audio === 'en' || audio === 'main';
-  const isSub = audio === 'sub' || audio === 'japanese' || audio === 'ja' || audio === 'original';
-  return !(route.audio === 'dub' ? isSub : isDub);
+  // Some independently admitted anime resolvers put the audio declaration on
+  // the source record only. Use that explicit source evidence when the
+  // envelope itself is silent; never turn an unknown source into a dub/sub
+  // match merely because the requested route says /dub or /sub.
+  const sources = Array.isArray(payload?.sources)
+    ? payload.sources
+    : Array.isArray(payload?.multiSrc) ? payload.multiSrc : [];
+  return sources.some((source: any) => matchesRequestedAnimeAudio(
+    route.audio!,
+    payload,
+    metadata,
+    source,
+  ));
 }
 
 async function resolveAnimePlayback(
   route: AnimePlaybackRoute,
+  diagnostics: PlaybackDiagnostics,
   identity?: DirectPlaybackIdentity,
 ): Promise<DirectPlayback | null> {
   if (!route.episode || !route.audio) return null;
@@ -1344,10 +2134,17 @@ async function resolveAnimePlayback(
     id: 'gogoanime' | 'aniwave' | 'megaplay' | 'anitaku' | 'hianime';
     directPath?: string;
   }> = [
-    // Prefer the route that is currently returning verified English media.
-    // GogoAnime is retained as a last-resort independent fallback, but its
-    // fast 404 must not consume the shared 15s budget before the healthy
-    // Hianime/Anitaku paths get a chance to resolve.
+    // Aniwave currently publishes title-bound HLS on the rotating Dragonbyte
+    // and Roburnt edges. The relay admits those hosts narrowly and this lane
+    // is more stable in a browser than the Megacloud/Gogo edge for long VOD.
+    {
+      id: 'aniwave',
+      directPath: `aniwave_hls/${route.id}/${route.episode}/${route.audio}`,
+    },
+    // Keep GogoAnime immediately behind the independent Aniwave lane. Its
+    // response and first segment remain valid for both audio modes, but its
+    // browser-facing edge has shown intermittent later-segment 403/503s.
+    { id: 'gogoanime' },
     {
       id: 'anitaku',
       directPath: `hianime/anime/${route.id}/${route.episode}/${route.audio}/hd-1`,
@@ -1360,14 +2157,21 @@ async function resolveAnimePlayback(
       id: 'megaplay',
       directPath: `animehub/${route.id}/${route.episode}/${route.audio}`,
     },
-    {
-      id: 'aniwave',
-      directPath: `aniwave_hls/${route.id}/${route.episode}/${route.audio}`,
-    },
-    { id: 'gogoanime' },
   ];
+  // Steel Ball Run's two AniList stage IDs and Black Clover S5 are served by
+  // the independently admitted MegaVid/Gogo lane. Put those exact routes
+  // first so a stale shared resolver edge cannot consume the bounded native
+  // admission budget before the known-good source is tried. Keep the normal
+  // order for every other anime until its own provider evidence justifies a
+  // change.
+  const orderedProviderRoutes = new Set(['190327', '195604', '210482']).has(route.id)
+    ? [
+      ...providerRoutes.filter(candidate => candidate.id === 'gogoanime'),
+      ...providerRoutes.filter(candidate => candidate.id !== 'gogoanime'),
+    ]
+    : providerRoutes;
   const scope = `anime:${route.id}:${route.episode}:${route.audio}`;
-  const healthyRoutes = providerRoutes.filter(({ id }) => !isProviderCoolingDown(id, scope));
+  const healthyRoutes = orderedProviderRoutes.filter(({ id }) => !isProviderCoolingDown(id, scope));
   if (healthyRoutes.length === 0) {
     throw new ProviderRequestError(
       'All approved anime routes are cooling down; retry shortly.',
@@ -1376,19 +2180,35 @@ async function resolveAnimePlayback(
       'provider_circuit_open',
     );
   }
-  const routes = healthyRoutes;
+  const pendingRoutes = [...healthyRoutes];
   const deadline = Date.now() + 15_000;
   let lastProviderError: unknown = null;
 
-  for (const providerRoute of routes) {
-    const endpoint = `${DIRECT_RESOLVER_BASE}/anime/${route.id}/${route.episode}/${route.audio}`
+  while (pendingRoutes.length > 0) {
+    const providerRoute = pendingRoutes.shift()!;
+    const providerDeadline = Math.min(deadline, Date.now() + getProviderRouteTimeoutMs(providerRoute.id, 'anime'));
+    const endpoint = `${getDirectResolverBase()}/anime/${route.id}/${route.episode}/${route.audio}`
       + `?server=${encodeURIComponent(providerRoute.id)}`;
+    const activeAttempt = beginPlaybackRouteAttempt(diagnostics, providerRoute.id, {
+      kind: 'anime',
+      provider: providerRoute.id,
+      id: route.id,
+      episode: route.episode,
+    });
+    let routeSucceeded = false;
+    let routeFailureCategory: PlaybackFailureCategory | undefined;
+    let routeFailureDetail = '';
+    const reportRouteFailure: PlaybackProbeReporter = (category, detail) => {
+      routeFailureCategory = preferPlaybackFailureCategory(routeFailureCategory, category);
+      if (detail) routeFailureDetail = detail;
+    };
     try {
       const payload = await fetchProviderPayload(
         endpoint,
         providerRoute.id,
-        deadline,
+        providerDeadline,
         providerRoute.directPath,
+        'anime',
       );
       const metadata = getAnimePayloadMetadata(payload);
       const providerIdentity = `${getProviderIdentityText(payload)} ${getProviderIdentityText(metadata)}`.trim();
@@ -1396,6 +2216,7 @@ async function resolveAnimePlayback(
         || (identity && hasProviderIdentitySignal(payload)
           && (hasUnsafeMediaMarker(providerIdentity)
             || !matchesProviderIdentity(providerIdentity, identity, false)))) {
+        reportRouteFailure('episode_not_found', 'Provider payload did not match the requested anime episode/audio.');
         reportMediaFailure(providerRoute.id);
         recordProviderOutcome(providerRoute.id, false);
         continue;
@@ -1406,25 +2227,11 @@ async function resolveAnimePlayback(
         : Array.isArray(payload?.multiSrc) ? payload.multiSrc : [];
       const sourceCandidates = sources.filter((candidate: any) => {
         if (!candidate?.file && !candidate?.url) return false;
-        if (route.audio !== 'dub') return true;
-        const language = String(candidate?.language || '').toLowerCase();
-        return !language || language.includes('english') || language.includes('dub') || language === 'main';
+        return matchesRequestedAnimeAudio(route.audio!, payload, metadata, candidate);
       });
-      const trackSource = Array.isArray(payload?.tracks)
-        ? payload.tracks
-        : Array.isArray(payload?.subtitles) ? payload.subtitles : [];
-      const subtitles = trackSource
-        .filter((track: any) => {
-          const url = track?.file || track?.url;
-          const label = String(track?.label || track?.lang || '').toLowerCase();
-          return url && (!label || label.includes('english') || label === 'en');
-        })
-        .map((track: any) => ({
-          url: getMediaProxyUrl(track.file || track.url, track.headers || {}),
-          label: track.label || track.lang || 'English',
-          language: 'en',
-        }));
-
+      if (sourceCandidates.length === 0) {
+        reportRouteFailure('episode_not_found', 'Provider returned no source for the requested anime audio.');
+      }
       for (const source of sourceCandidates) {
         const sourceIdentity = `${providerIdentity} ${getProviderIdentityText(source)}`.trim();
         if (identity && hasProviderIdentitySignal(source)
@@ -1446,21 +2253,53 @@ async function resolveAnimePlayback(
         const playback = asDirectPlayback(
           sourceWithHeaders,
           route.audio === 'dub' ? 'English' : 'Japanese',
-          subtitles,
-          { allowLowQuality: identity?.allowLowQuality },
+          { allowLowQuality: identity?.allowLowQuality, audio: route.audio },
         );
-        if (playback && await probeDirectPlayback(playback, identity, false)) {
+        if (playback && await probeDirectPlayback(
+          playback,
+          identity,
+          false,
+          false,
+          providerDeadline,
+          reportRouteFailure,
+          getProviderMediaProbeTimeoutMs(providerRoute.id, 'anime'),
+        )) {
+          routeSucceeded = true;
           recordProviderOutcome(providerRoute.id, true);
           return { ...playback, provider: providerRoute.id };
         }
       }
 
+      if (!routeFailureCategory) reportRouteFailure('hls_manifest_error', 'No candidate passed the native media canary.');
       reportMediaFailure(providerRoute.id);
       recordProviderOutcome(providerRoute.id, false);
     } catch (error) {
+      reportRouteFailure(
+        classifyPlaybackError(error),
+        error instanceof Error ? error.message : 'Provider route failed.',
+      );
       lastProviderError = error;
       rememberProviderFailure(providerRoute.id, error, scope);
       recordProviderOutcome(providerRoute.id, false);
+      // A shared resolver edge can burn most of the anime budget before the
+      // independent MegaVid/Gogo lane is reached. Promote that lane after a
+      // bounded upstream failure; its own identity and HLS canary checks still
+      // decide whether the returned media is admitted.
+      if (providerRoute.id !== 'gogoanime' && shouldPromoteIndependentAnimeFallback(error)) {
+        const fallbackIndex = pendingRoutes.findIndex(candidate => candidate.id === 'gogoanime');
+        if (fallbackIndex > 0) {
+          const [fallbackRoute] = pendingRoutes.splice(fallbackIndex, 1);
+          pendingRoutes.unshift(fallbackRoute);
+        }
+      }
+    } finally {
+      finishPlaybackRouteAttempt(
+        diagnostics,
+        activeAttempt,
+        routeSucceeded ? 'success' : 'failed',
+        routeSucceeded ? undefined : routeFailureCategory || 'upstream_http_error',
+        routeSucceeded ? undefined : routeFailureDetail,
+      );
     }
   }
 
@@ -1471,15 +2310,16 @@ async function resolveAnimePlayback(
 async function resolveDirectVidNestPlaybackWithIdentity(
   embedUrl: string,
   identity: DirectPlaybackIdentity,
+  diagnostics: PlaybackDiagnostics,
 ): Promise<DirectPlayback | null> {
   const route = parseVidNestRoute(embedUrl);
-  if (!route || route.kind !== identity.kind) return null;
+  if (!route || !routeMatchesIdentity(route, identity)) return null;
 
   if (route.kind === 'anime') {
     let animePlayback: DirectPlayback | null = null;
     let animeError: unknown = null;
     try {
-      animePlayback = await resolveAnimePlayback({ ...route, kind: 'anime' }, identity);
+      animePlayback = await resolveAnimePlayback({ ...route, kind: 'anime' }, diagnostics, identity);
     } catch (err) {
       animeError = err;
     }
@@ -1494,7 +2334,14 @@ async function resolveDirectVidNestPlaybackWithIdentity(
 
   if (!SUPPORTED_DIRECT_PROVIDERS.has(route.provider)) return null;
 
-  const defaultProviderOrder = ['catflix', 'filxer', 'delta', 'videasy', 'moviebox', 'prime', 'zeta', 'lamda'];
+  // The current TV route audit shows the Blue VOD/Lamda edge returning clean
+  // English-original media while several earlier edges spend the resolver
+  // budget on 403 manifests or 5xx circuit responses. Put Lamda on the fast
+  // path for TV, while retaining every approved fallback and all native
+  // identity/media checks below.
+  const defaultProviderOrder = route.kind === 'tv'
+    ? ['flixhq', 'lamda', 'catflix', 'filxer', 'delta', 'videasy', 'moviebox', 'prime', 'zeta']
+    : ['flixhq', 'catflix', 'filxer', 'delta', 'videasy', 'moviebox', 'prime', 'zeta', 'lamda'];
   const preferredProviders = route.provider && defaultProviderOrder.includes(route.provider)
     ? [route.provider, ...defaultProviderOrder.filter(provider => provider !== route.provider)]
     : defaultProviderOrder;
@@ -1511,23 +2358,39 @@ async function resolveDirectVidNestPlaybackWithIdentity(
       'provider_circuit_open',
     );
   }
-  const providerOrder = healthyProviders;
+  // Browser builds honor the explicit catalog/server choice. Desktop builds
+  // intentionally override that stale choice with the local FlixHQ lane
+  // first, then continue through the bounded approved fallbacks.
+  const providerOrder = orderMovieTvProviders(route.provider, defaultProviderOrder, healthyProviders);
   const deadline = Date.now() + 15_000;
   let lastProviderError: unknown = null;
   let identityRejected = false;
   let mediaRejected = false;
+  let hevcFallbackCandidate: { playback: DirectPlayback; provider: string } | null = null;
 
   for (const provider of providerOrder) {
+    if (Date.now() >= deadline) break;
+    const providerDeadline = Math.min(deadline, Date.now() + getProviderRouteTimeoutMs(provider, route.kind));
     const providerPath = route.kind === 'movie'
       ? 'movie/' + route.id
       : 'tv/' + route.id + '/' + route.season + '/' + route.episode;
-    const endpoint = DIRECT_RESOLVER_BASE + '/' + providerPath
+    const endpoint = getDirectResolverBase() + '/' + providerPath
       + '?server=' + encodeURIComponent(provider);
-    const directProviderPath = DIRECT_PROVIDER_ROUTES[provider]
-      ? DIRECT_PROVIDER_ROUTES[provider] + '/' + providerPath
+    const directProviderRoute = getDirectProviderRoute(provider, route.kind);
+    const directProviderPath = directProviderRoute
+      ? directProviderRoute + '/' + providerPath
       : undefined;
+    let providerHasDeferredHevc = false;
+    const activeAttempt = beginPlaybackRouteAttempt(diagnostics, provider, route);
+    let routeSucceeded = false;
+    let routeFailureCategory: PlaybackFailureCategory | undefined;
+    let routeFailureDetail = '';
+    const reportRouteFailure: PlaybackProbeReporter = (category, detail) => {
+      routeFailureCategory = preferPlaybackFailureCategory(routeFailureCategory, category);
+      if (detail) routeFailureDetail = detail;
+    };
     try {
-      const payload = await fetchProviderPayload(endpoint, provider, deadline, directProviderPath);
+      const payload = await fetchProviderPayload(endpoint, provider, providerDeadline, directProviderPath, route.kind);
       const streams = providerStreams(payload, provider);
       const payloadIdentity = getProviderIdentityText(payload);
       const verifyIdentity = (candidate: any, requireEpisode = false): boolean => {
@@ -1547,10 +2410,51 @@ async function resolveDirectVidNestPlaybackWithIdentity(
           hasUnsafeMediaMarker(identityText)
           || (!routeBoundIdentity && !matchesProviderIdentity(identityText, identity, requireEpisode))
         ) {
+          reportRouteFailure(
+            route.kind === 'tv' ? 'episode_not_found' : 'upstream_http_error',
+            'Provider identity did not match the requested title or episode.',
+          );
           identityRejected = true;
           return false;
         }
         return true;
+      };
+      const probeCandidate = async (
+        playback: DirectPlayback,
+      ): Promise<'native' | 'hevc' | 'failed'> => {
+        if (await probeDirectPlayback(
+          playback,
+          identity,
+          false,
+          false,
+          providerDeadline,
+          reportRouteFailure,
+          getProviderMediaProbeTimeoutMs(provider, route.kind),
+        )) return 'native';
+        // Keep unsupported HLS codecs out of the normal admission path. If
+        // the candidate passes every other bounded manifest/segment check,
+        // hold it in reserve while the resolver finishes searching for an
+        // AVC/H.264 route. The player may use HEVC only when no native route
+        // survived, and its own one-shot WASM fallback remains the last step.
+        if (
+          playback.type === 'hls'
+          && await probeDirectPlayback(
+            playback,
+            identity,
+            false,
+            true,
+            providerDeadline,
+            reportRouteFailure,
+            getProviderMediaProbeTimeoutMs(provider, route.kind),
+          )
+        ) {
+          if (!hevcFallbackCandidate) {
+            hevcFallbackCandidate = { playback, provider };
+          }
+          providerHasDeferredHevc = true;
+          return 'hevc';
+        }
+        return 'failed';
       };
 
       if (provider === 'lamda') {
@@ -1561,19 +2465,22 @@ async function resolveDirectVidNestPlaybackWithIdentity(
         });
         for (const english of englishStreams) {
           if (!verifyIdentity(english, true)) continue;
-          const playback = asDirectPlayback(english, 'English original', undefined, {
+          const playback = asDirectPlayback(english, 'English original', {
             allowLowQuality: identity.allowLowQuality,
             rejectAdMedia: true,
           });
           if (!playback) {
+            reportRouteFailure('hls_manifest_error', 'Provider returned no admissible stream for this route.');
             mediaRejected = true;
             continue;
           }
-          if (await probeDirectPlayback(playback, identity, false)) {
+          const probeResult = await probeCandidate(playback);
+          if (probeResult === 'native') {
+            routeSucceeded = true;
             recordProviderOutcome(provider, true);
             return { ...playback, provider };
           }
-          mediaRejected = true;
+          if (probeResult === 'failed') mediaRejected = true;
         }
       } else if (provider === 'prime') {
         const englishSources = streams.filter((stream: any) => {
@@ -1590,7 +2497,7 @@ async function resolveDirectVidNestPlaybackWithIdentity(
             route,
             identity,
           );
-          const originalPlayback = asDirectPlayback(english, 'English original', undefined, {
+          const originalPlayback = asDirectPlayback(english, 'English original', {
             // Prime's exact TV AVC edge is already a clean HLS source. Sending
             // it through the Megacloud wrapper changes the segment contract
             // and can make Chromium reject an otherwise valid native stream.
@@ -1601,14 +2508,17 @@ async function resolveDirectVidNestPlaybackWithIdentity(
             rejectAdMedia: true,
           });
           if (!originalPlayback) {
+            reportRouteFailure('hls_manifest_error', 'Provider returned no admissible stream for this route.');
             mediaRejected = true;
             continue;
           }
-          if (await probeDirectPlayback(originalPlayback, identity, false)) {
+          const probeResult = await probeCandidate(originalPlayback);
+          if (probeResult === 'native') {
+            routeSucceeded = true;
             recordProviderOutcome(provider, true);
             return { ...originalPlayback, provider };
           }
-          mediaRejected = true;
+          if (probeResult === 'failed') mediaRejected = true;
         }
       } else if (provider === 'moviebox') {
         const englishStreams = (Array.isArray(payload?.url) ? payload.url : []).filter((stream: any) =>
@@ -1627,22 +2537,25 @@ async function resolveDirectVidNestPlaybackWithIdentity(
             filename: english.filename,
             fileName: english.fileName,
             headers: MOVIEBOX_REQUEST_HEADERS,
-          }, 'English', undefined, {
+          }, 'English', {
             proxy: true,
             allowedHosts: MOVIEBOX_MEDIA_HOSTS,
             allowLowQuality: identity.allowLowQuality,
           });
           if (!playback) {
+            reportRouteFailure('hls_manifest_error', 'Provider returned no admissible stream for this route.');
             mediaRejected = true;
             continue;
           }
-          if (await probeDirectPlayback(playback, identity, false)) {
+          const probeResult = await probeCandidate(playback);
+          if (probeResult === 'native') {
+            routeSucceeded = true;
             recordProviderOutcome(provider, true);
             return { ...playback, provider };
           }
-          mediaRejected = true;
+          if (probeResult === 'failed') mediaRejected = true;
         }
-      } else if (provider === 'videasy' || provider === 'zeta' || provider === 'catflix' || provider === 'delta' || provider === 'filxer') {
+      } else if (provider === 'videasy' || provider === 'zeta' || provider === 'catflix' || provider === 'delta' || provider === 'filxer' || provider === 'flixhq') {
         const streamEntries: Array<{ url: string; headers?: Record<string, string>; label?: string }> = [];
         if (Array.isArray(payload?.streams)) {
           for (const s of payload.streams) {
@@ -1671,10 +2584,19 @@ async function resolveDirectVidNestPlaybackWithIdentity(
         }
 
         if (!verifyIdentity(payload, false)) {
+          reportRouteFailure(
+            route.kind === 'tv' ? 'episode_not_found' : 'upstream_http_error',
+            'Provider payload did not match the requested title or episode.',
+          );
           recordProviderOutcome(provider, false);
           continue;
         }
         for (const entry of streamEntries) {
+          if (provider === 'flixhq' && !hasRouteBoundDirectIdentity(payload, { url: entry.url }, provider)) {
+            reportRouteFailure('episode_not_found', 'FlixHQ did not return a route-bound source for this episode.');
+            mediaRejected = true;
+            continue;
+          }
           const allowedHost = provider === 'videasy' ? ALTERNATE_HLS_MEDIA_HOSTS.videasy : undefined;
           const playback = asDirectPlayback({
             url: entry.url,
@@ -1682,32 +2604,66 @@ async function resolveDirectVidNestPlaybackWithIdentity(
             quality: entry.label,
             label: 'English original catalog fallback',
             headers: entry.headers || {},
-          }, 'English original', undefined, {
+          }, 'English original', {
             proxy: true,
             allowedHost,
-            providerProxy: provider === 'zeta',
+            // Zeta's signed claritybusinessacademy.site route already carries
+            // the provider headers and returns AVC/H.264. Wrapping it in the
+            // generic Megacloud proxy changes the HLS contract and produces a
+            // 200 response that is not a playable manifest in Chromium.
+            providerProxy: false,
             allowLowQuality: identity.allowLowQuality,
             rejectAdMedia: true,
           });
           if (!playback) {
+            reportRouteFailure('hls_manifest_error', 'Provider returned no admissible HLS source for this route.');
             mediaRejected = true;
             continue;
           }
-          if (await probeDirectPlayback(playback, identity, false)) {
+          const probeResult = await probeCandidate(playback);
+          if (probeResult === 'native') {
+            routeSucceeded = true;
             recordProviderOutcome(provider, true);
             return { ...playback, provider };
           }
-          mediaRejected = true;
+          if (probeResult === 'failed') mediaRejected = true;
         }
       }
 
-      reportMediaFailure(provider);
-      recordProviderOutcome(provider, false);
+      if (!providerHasDeferredHevc) {
+        if (!routeFailureCategory) reportRouteFailure('hls_manifest_error', 'No candidate passed the native media canary.');
+        reportMediaFailure(provider);
+        recordProviderOutcome(provider, false);
+      }
     } catch (error) {
+      reportRouteFailure(
+        classifyPlaybackError(error),
+        error instanceof Error ? error.message : 'Provider route failed.',
+      );
       lastProviderError = error;
       rememberProviderFailure(provider, error, providerScope);
       recordProviderOutcome(provider, false);
+    } finally {
+      finishPlaybackRouteAttempt(
+        diagnostics,
+        activeAttempt,
+        routeSucceeded ? 'success' : 'failed',
+        routeSucceeded ? undefined : routeFailureCategory || 'upstream_http_error',
+        routeSucceeded ? undefined : routeFailureDetail,
+      );
     }
+  }
+
+  // A structurally valid HEVC route is better than exposing an unrelated
+  // title, but it must never outrank a clean AVC route. Return it only after
+  // every approved provider has had its normal native chance.
+  const deferredHevcCandidate = hevcFallbackCandidate as {
+    playback: DirectPlayback;
+    provider: string;
+  } | null;
+  if (deferredHevcCandidate) {
+    recordProviderOutcome(deferredHevcCandidate.provider, true);
+    return { ...deferredHevcCandidate.playback, provider: deferredHevcCandidate.provider };
   }
 
   if (!lastProviderError && (mediaRejected || identityRejected)) {
@@ -1732,6 +2688,7 @@ async function resolveDirectVidNestPlaybackWithIdentity(
 
 async function resolveDirectVidNestPlaybackUncached(
   embedUrl: string,
+  diagnostics: PlaybackDiagnostics,
   identity?: DirectPlaybackIdentity,
 ): Promise<DirectPlayback | null> {
   const route = parseVidNestRoute(embedUrl);
@@ -1741,7 +2698,7 @@ async function resolveDirectVidNestPlaybackUncached(
     let animePlayback: DirectPlayback | null = null;
     let animeError: unknown = null;
     try {
-      animePlayback = await resolveAnimePlayback({ ...route, kind: 'anime' }, identity);
+      animePlayback = await resolveAnimePlayback({ ...route, kind: 'anime' }, diagnostics, identity);
     } catch (err) {
       animeError = err;
     }
@@ -1762,7 +2719,7 @@ async function resolveDirectVidNestPlaybackUncached(
   // popups. The fallback only accepts an explicitly English stream, a
   // provider-labelled English-original MAIN stream, or an allow-listed HLS
   // source for this already-English catalog. It never guesses at Sub.
-  const defaultProviderOrder = ['catflix', 'filxer', 'delta', 'videasy', 'moviebox', 'prime', 'zeta', 'lamda'];
+  const defaultProviderOrder = ['flixhq', 'catflix', 'filxer', 'delta', 'videasy', 'moviebox', 'prime', 'zeta', 'lamda'];
   const preferredProviders = route.provider && defaultProviderOrder.includes(route.provider)
     ? [route.provider, ...defaultProviderOrder.filter(provider => provider !== route.provider)]
     : defaultProviderOrder;
@@ -1776,22 +2733,70 @@ async function resolveDirectVidNestPlaybackUncached(
       'provider_circuit_open',
     );
   }
-  const providerOrder = rankProviders(healthyProviders);
+  // Browser builds preserve an explicit route as the first attempt. Desktop
+  // builds use the local FlixHQ-first order from orderMovieTvProviders, while
+  // local success/failure scores still rank the remaining silent fallbacks.
+  const providerOrder = orderMovieTvProviders(route.provider, defaultProviderOrder, healthyProviders);
   const deadline = Date.now() + 15_000;
   let lastProviderError: unknown = null;
+  let hevcFallbackCandidate: { playback: DirectPlayback; provider: string } | null = null;
 
   for (const provider of providerOrder) {
+    if (Date.now() >= deadline) break;
+    const providerDeadline = Math.min(deadline, Date.now() + getProviderRouteTimeoutMs(provider, route.kind));
     const providerPath = route.kind === 'movie'
       ? `movie/${route.id}`
       : `tv/${route.id}/${route.season}/${route.episode}`;
-    const endpoint = `${DIRECT_RESOLVER_BASE}/${providerPath}?server=${encodeURIComponent(provider)}`;
-    const directProviderPath = DIRECT_PROVIDER_ROUTES[provider]
-      ? `${DIRECT_PROVIDER_ROUTES[provider]}/${providerPath}`
+    const endpoint = `${getDirectResolverBase()}/${providerPath}?server=${encodeURIComponent(provider)}`;
+    const directProviderRoute = getDirectProviderRoute(provider, route.kind);
+    const directProviderPath = directProviderRoute
+      ? `${directProviderRoute}/${providerPath}`
       : undefined;
+    let providerHasDeferredHevc = false;
+    const activeAttempt = beginPlaybackRouteAttempt(diagnostics, provider, route);
+    let routeSucceeded = false;
+    let routeFailureCategory: PlaybackFailureCategory | undefined;
+    let routeFailureDetail = '';
+    const reportRouteFailure: PlaybackProbeReporter = (category, detail) => {
+      routeFailureCategory = preferPlaybackFailureCategory(routeFailureCategory, category);
+      if (detail) routeFailureDetail = detail;
+    };
 
     try {
-      const payload = await fetchProviderPayload(endpoint, provider, deadline, directProviderPath);
+      const payload = await fetchProviderPayload(endpoint, provider, providerDeadline, directProviderPath, route.kind);
       const streams = providerStreams(payload, provider);
+      const probeCandidate = async (
+        playback: DirectPlayback,
+      ): Promise<'native' | 'hevc' | 'failed'> => {
+        if (await probeDirectPlayback(
+          playback,
+          identity,
+          false,
+          false,
+          providerDeadline,
+          reportRouteFailure,
+          getProviderMediaProbeTimeoutMs(provider, route.kind),
+        )) return 'native';
+        if (
+          playback.type === 'hls'
+          && await probeDirectPlayback(
+            playback,
+            identity,
+            false,
+            true,
+            providerDeadline,
+            reportRouteFailure,
+            getProviderMediaProbeTimeoutMs(provider, route.kind),
+          )
+        ) {
+          if (!hevcFallbackCandidate) {
+            hevcFallbackCandidate = { playback, provider };
+          }
+          providerHasDeferredHevc = true;
+          return 'hevc';
+        }
+        return 'failed';
+      };
 
       if (provider === 'lamda') {
         const english = streams.find((stream: any) => {
@@ -1799,15 +2804,21 @@ async function resolveDirectVidNestPlaybackUncached(
           return (language === 'english' || language === 'original' || language.includes('original') || language.includes('english') || language === 'main')
             && (stream?.url || stream?.file);
         });
-        const playback = asDirectPlayback(english, 'English original', undefined, {
+        const playback = asDirectPlayback(english, 'English original', {
           rejectAdMedia: true,
         });
-        if (playback && await probeDirectPlayback(playback, identity)) {
-          recordProviderOutcome(provider, true);
-          return { ...playback, provider };
+        if (playback) {
+          const probeResult = await probeCandidate(playback);
+          if (probeResult === 'native') {
+            routeSucceeded = true;
+            recordProviderOutcome(provider, true);
+            return { ...playback, provider };
+          }
         }
-        reportMediaFailure(provider);
-        recordProviderOutcome(provider, false);
+        if (!providerHasDeferredHevc) {
+          reportMediaFailure(provider);
+          recordProviderOutcome(provider, false);
+        }
         continue;
       }
 
@@ -1819,13 +2830,17 @@ async function resolveDirectVidNestPlaybackUncached(
           String(stream?.language || '').toLowerCase() === 'english'
           && stream?.url
         );
-        const englishPlayback = asDirectPlayback(english, 'English', undefined, {
+        const englishPlayback = asDirectPlayback(english, 'English', {
           providerProxy: english && String(english.type || '').toLowerCase() !== 'mp4',
           rejectAdMedia: true,
         });
-          if (englishPlayback && await probeDirectPlayback(englishPlayback, identity)) {
-            recordProviderOutcome(provider, true);
-            return { ...englishPlayback, provider };
+          if (englishPlayback) {
+            const probeResult = await probeCandidate(englishPlayback);
+            if (probeResult === 'native') {
+              routeSucceeded = true;
+              recordProviderOutcome(provider, true);
+              return { ...englishPlayback, provider };
+            }
           }
 
         if (route.provider === 'prime' || route.kind === 'tv') {
@@ -1834,12 +2849,16 @@ async function resolveDirectVidNestPlaybackUncached(
             && stream?.url
             && stream?.type === 'mp4'
           );
-          const originalPlayback = asDirectPlayback(main, 'English original', undefined, {
+          const originalPlayback = asDirectPlayback(main, 'English original', {
             rejectAdMedia: true,
           });
-            if (originalPlayback && await probeDirectPlayback(originalPlayback, identity)) {
-              recordProviderOutcome(provider, true);
-              return { ...originalPlayback, provider };
+            if (originalPlayback) {
+              const probeResult = await probeCandidate(originalPlayback);
+              if (probeResult === 'native') {
+                routeSucceeded = true;
+                recordProviderOutcome(provider, true);
+                return { ...originalPlayback, provider };
+              }
             }
         }
       }
@@ -1859,14 +2878,18 @@ async function resolveDirectVidNestPlaybackUncached(
           quality: english?.resolution,
           label: english?.lang,
           headers: MOVIEBOX_REQUEST_HEADERS,
-        }, 'English', undefined, { proxy: true, allowedHosts: MOVIEBOX_MEDIA_HOSTS });
-        if (playback && await probeDirectPlayback(playback, identity)) {
-          recordProviderOutcome(provider, true);
-          return { ...playback, provider };
+        }, 'English', { proxy: true, allowedHosts: MOVIEBOX_MEDIA_HOSTS });
+        if (playback) {
+          const probeResult = await probeCandidate(playback);
+          if (probeResult === 'native') {
+            routeSucceeded = true;
+            recordProviderOutcome(provider, true);
+            return { ...playback, provider };
+          }
         }
       }
 
-      if (provider === 'videasy' || provider === 'zeta' || provider === 'catflix' || provider === 'delta' || provider === 'filxer') {
+      if (provider === 'videasy' || provider === 'zeta' || provider === 'catflix' || provider === 'delta' || provider === 'filxer' || provider === 'flixhq') {
         const streamEntries: Array<{ url: string; headers?: Record<string, string>; label?: string }> = [];
         if (Array.isArray(payload?.streams)) {
           for (const s of payload.streams) {
@@ -1895,6 +2918,10 @@ async function resolveDirectVidNestPlaybackUncached(
         }
 
         for (const entry of streamEntries) {
+          if (provider === 'flixhq' && !hasRouteBoundDirectIdentity(payload, { url: entry.url }, provider)) {
+            reportRouteFailure('episode_not_found', 'FlixHQ did not return a route-bound source for this episode.');
+            continue;
+          }
           const allowedHost = provider === 'videasy' ? ALTERNATE_HLS_MEDIA_HOSTS.videasy : undefined;
           const playback = asDirectPlayback({
             url: entry.url,
@@ -1902,26 +2929,56 @@ async function resolveDirectVidNestPlaybackUncached(
             quality: entry.label,
             label: 'English original catalog fallback',
             headers: entry.headers || {},
-          }, 'English original', undefined, {
+          }, 'English original', {
             proxy: true,
             allowedHost,
-            providerProxy: provider === 'zeta',
+            // Keep the signed Zeta HLS route direct through our approved relay;
+            // the generic provider wrapper returns malformed child playlists.
+            providerProxy: false,
             rejectAdMedia: true,
           });
-          if (playback && await probeDirectPlayback(playback, identity)) {
-            recordProviderOutcome(provider, true);
-            return { ...playback, provider };
+          if (playback) {
+            const probeResult = await probeCandidate(playback);
+            if (probeResult === 'native') {
+              routeSucceeded = true;
+              recordProviderOutcome(provider, true);
+              return { ...playback, provider };
+            }
           }
         }
       }
 
-      reportMediaFailure(provider);
-      recordProviderOutcome(provider, false);
+      if (!providerHasDeferredHevc) {
+        if (!routeFailureCategory) reportRouteFailure('hls_manifest_error', 'No candidate passed the native media canary.');
+        reportMediaFailure(provider);
+        recordProviderOutcome(provider, false);
+      }
     } catch (error) {
+      reportRouteFailure(
+        classifyPlaybackError(error),
+        error instanceof Error ? error.message : 'Provider route failed.',
+      );
       lastProviderError = error;
       rememberProviderFailure(provider, error, providerScope);
       recordProviderOutcome(provider, false);
+    } finally {
+      finishPlaybackRouteAttempt(
+        diagnostics,
+        activeAttempt,
+        routeSucceeded ? 'success' : 'failed',
+        routeSucceeded ? undefined : routeFailureCategory || 'upstream_http_error',
+        routeSucceeded ? undefined : routeFailureDetail,
+      );
     }
+  }
+
+  const deferredHevcCandidate = hevcFallbackCandidate as {
+    playback: DirectPlayback;
+    provider: string;
+  } | null;
+  if (deferredHevcCandidate) {
+    recordProviderOutcome(deferredHevcCandidate.provider, true);
+    return { ...deferredHevcCandidate.playback, provider: deferredHevcCandidate.provider };
   }
 
   if (lastProviderError) throw lastProviderError;

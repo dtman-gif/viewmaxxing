@@ -1,0 +1,52 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Viewmaxxing",
+  "version": "0.1.0",
+  "identifier": "com.maxxtopia.viewmaxxing",
+  "build": {
+    "beforeDevCommand": "npm run dev -- --host 127.0.0.1",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://127.0.0.1:5173",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Viewmaxxing",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 600,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": true,
+        "transparent": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' http://127.0.0.1:* https://graphql.anilist.co https://promox.vidnest.fun https://relay.maxxtopia.com; media-src 'self' blob: http://127.0.0.1:* https://relay.maxxtopia.com; worker-src 'self' blob:; frame-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": ["nsis"],
+    "icon": ["../public/viewmaxxing-icon.png"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAwM0Y3OTg4NzVDQ0M0MjcKUldRbnhNeDFpSGsvQUt3VlkxbnpCd1VaVm5pZjhKNVF4TFpDbGdpQnVsRVREeGRCL05GNzFoSkcK",
+      "endpoints": [
+        "https://github.com/dtman-gif/viewmaxxing/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

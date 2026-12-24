@@ -1,0 +1,65 @@
+import { useEffect, useState } from 'react';
+import { checkForDesktopUpdate, DesktopUpdateNotice } from '../services/desktopUpdater';
+
+type InstallState = 'ready' | 'installing' | 'failed';
+
+export function DesktopUpdatePrompt() {
+  const [update, setUpdate] = useState<DesktopUpdateNotice | null>(null);
+  const [installState, setInstallState] = useState<InstallState>('ready');
+
+  useEffect(() => {
+    let cancelled = false;
+    checkForDesktopUpdate().then(nextUpdate => {
+      if (!cancelled && nextUpdate) setUpdate(nextUpdate);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!update) return null;
+
+  const installUpdate = async () => {
+    setInstallState('installing');
+    try {
+      await update.install();
+    } catch (error) {
+      console.debug('[ViewMaxxing][updater] install failed', {
+        detail: error instanceof Error ? error.message : String(error),
+      });
+      setInstallState('failed');
+    }
+  };
+
+  return (
+    <div className="fixed bottom-4 right-4 z-[70] w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-magenta/50 bg-panel/95 p-4 shadow-2xl shadow-black/50 backdrop-blur">
+      <p className="text-sm font-bold text-white">Viewmaxxing {update.version} is ready</p>
+      {update.notes && (
+        <p className="mt-1 max-h-20 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-gray-300">
+          {update.notes}
+        </p>
+      )}
+      {installState === 'failed' && (
+        <p className="mt-2 text-xs text-yellow-300">The update could not be installed. Try again later.</p>
+      )}
+      <div className="mt-3 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => setUpdate(null)}
+          disabled={installState === 'installing'}
+          className="rounded-xl border border-border px-3 py-2 text-xs font-bold text-gray-300 transition hover:border-magenta/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Later
+        </button>
+        <button
+          type="button"
+          onClick={() => void installUpdate()}
+          disabled={installState === 'installing'}
+          className="rounded-xl bg-magenta px-3 py-2 text-xs font-bold text-white transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60"
+        >
+          {installState === 'installing' ? 'Installing…' : installState === 'failed' ? 'Retry update' : 'Install update'}
+        </button>
+      </div>
+    </div>
+  );
+}

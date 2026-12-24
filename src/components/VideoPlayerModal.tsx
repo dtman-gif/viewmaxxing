@@ -8,8 +8,10 @@ import {
   getOpeningBumperSkipSeconds,
   getMinimumPlayableDurationSeconds,
   isDirectVidNestRoute,
+  classifyPlaybackFailureReason,
   recordDirectPlaybackOutcome,
   resolveDirectVidNestPlayback,
+  recordPlaybackRouteFailure,
 } from '../services/directPlaybackService';
 import { clearPlaybackQuarantine } from '../services/playbackQuarantine';
 import { recordPlaybackEvidence } from '../services/playbackStatusService';
@@ -772,6 +774,13 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
   const handleDirectPlaybackFailure = (reason?: string) => {
     if (directPlayback) recordDirectPlaybackOutcome(directPlayback, false);
+    if (directPlayback) {
+      recordPlaybackRouteFailure(
+        directPlayback.provider,
+        classifyPlaybackFailureReason(reason || 'The active route stopped decoding during playback.'),
+        reason,
+      );
+    }
     recordCurrentPlaybackEvidence(
       'failed',
       directPlayback?.provider || activeServer?.id,

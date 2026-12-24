@@ -14,6 +14,11 @@ build/
 .cache/
 .audit-results/
 
+# Tauri generated desktop output
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/
+
 # runtime/browser data - never commit
 .profiles/
 *.db

@@ -1,54 +1,29 @@
-// Keep the development relay and the deployed Pages relay on the same
-// allowlist. Provider hostnames rotate; a single policy prevents a valid
-// resolver response from being rejected only in one environment.
-export const MEDIA_PROXY_HOST = 'megacloud.animanga.fun';
-export const ANIME_PROXY_HOST = 'upcloud.animanga.fun';
-export const ANIME_MEDIA_HOST = 'cdn.watching.onl';
-export const LEGACY_ANIME_MEDIA_HOST = 'cdn.kryntal.top';
-
-export const ANIME_MEDIA_HOSTS = [
+export {
+  MEDIA_PROXY_HOST,
+  ANIME_PROXY_HOST,
   ANIME_MEDIA_HOST,
-  'cdn.imgnex.top',
-  'ncdn.imgnex.top',
-  'megap.shiora.top',
-  'megap.shiora.site',
-  'megap.akirax.buzz',
-  'megap.mikora.top',
-  'megap.norami.top',
-] as const;
+  LEGACY_ANIME_MEDIA_HOST,
+  ANIME_MEDIA_HOSTS,
+  APPROVED_MEDIA_HOSTS,
+  DIRECT_MEDIA_HOSTS,
+  HLS_MEDIA_HOSTS,
+  decodeFlixHqWorkerSource,
+  isFlixHqWorkerMediaHost,
+  isFlixHqDirectMediaSource,
+  isFlixHqCdnMediaSource,
+  isRastaMediaHost,
+  isAnimeMediaHost,
+  isApprovedMediaHost,
+  isDirectMediaHost,
+  isHlsMediaHost,
+  normalizeVodHlsPlaylist,
+  selectHlsAudioRendition,
+} from './mediaRelayPolicy.mjs';
 
-export const APPROVED_MEDIA_HOSTS = [
-  // The i-arch provider rotates this exact host while keeping the same
-  // signed HLS contract. Keep the host scoped; do not open a wildcard proxy.
-  'i-arch-400.rasta428jem.com',
-  'i-arch-400.husvu445bey.com',
-  // Delta's English TV edge uses the same signed HLS contract on this exact
-  // CDN host. Keep it explicit so the resolver can use Delta when the other
-  // approved aliases are unavailable.
-  'i-cdn-0.husvu445bey.com',
-] as const;
-export const DIRECT_MEDIA_HOSTS = [
-  // MovieBox has rotated this exact CDN between the two approved hosts. Keep
-  // the set host-scoped; never turn the MP4 relay into a provider wildcard.
-  'bcdn.hakunaymatata.com',
-  'macdn.aoneroom.com',
-] as const;
-export const HLS_MEDIA_HOSTS = [
-  'tiktoks.animanga.fun',
-  'pwcloud.animanga.fun',
-  'akcloud.animanga.fun',
-  'authenticbrandbuilders.site',
-  'scalableimpactgroup.site',
-  'innovationdrivenstudio.site',
-  'conversionfocusedstudio.site',
-  'streamvaultsrc.click',
-  'cdn6.streamraiwind.stream',
-  's1.streamflixserver.site',
-  // Catflix's verified Obsession route publishes signed HLS on this exact
-  // host. Keep it host-scoped; do not turn the relay into a wildcard proxy.
-  's8-t25.97bf1.com',
-  'embed.vidrift.net',
-] as const;
+export type DecodedFlixHqWorkerSource = {
+  url: string;
+  headers: Record<string, string>;
+};
 
 export function isRastaMediaHost(hostname: string): boolean {
   return hostname.endsWith('.rasta428jem.com') || hostname.endsWith('.qixno442run.com');
@@ -101,3 +76,4 @@ export function normalizeVodHlsPlaylist(playlist: string): string {
   }
   return `${playlist.replace(/\s+$/, '')}\n#EXT-X-ENDLIST\n`;
 }
+export type AnimeHlsAudioMode = 'dub' | 'sub';

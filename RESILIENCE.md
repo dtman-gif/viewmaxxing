@@ -2379,3 +2379,409 @@ time-sensitive and must be rechecked after the local build passes.
   deploy with explicit release approval. Do not claim these new episodes or
   the Featured rotation are live until that release and cache-busted public
   verification are complete.
+## Hianime player comparison and route-recovery affordance - 2026-12-22 Pacific
+
+- The requested Hianime Black Clover page exposed a titled episode rail,
+  previous/next episode navigation, separate SUB and DUB server controls, and
+  an explicit route-switch affordance after a failed source. Viewmaxxing already
+  had the underlying approved-route handoff and approximate-position recovery,
+  so the independent improvement was to surface a delayed
+  "Not working? Switch route" action in the native buffering/recovery overlay
+  and expose the same handoff from fullscreen controls.
+- The new action only appears when another approved route is available and
+  after the existing recovery delay. It reuses the current route admission,
+  identity/audio checks, cooldowns, and playhead-preservation logic; it does
+  not expose an upstream URL or bypass a failed-open gate.
+- Contract assertions cover both recovery affordances. Local UI smoke reached
+  the player shell and showed the refresh action, but Snowfall's attempted
+  route returned HTTP 502 under the active shared provider incident. This is
+  source/UI proof, not native playback proof.
+- No external player code, assets, stream URLs, or branded UI were copied.
+  Production was not changed by this phase.
+
+## Hianime versus Viewmaxxing transport comparison - 2026-12-22 Pacific
+
+- A fresh read-only check of `https://view.maxxtopia.com/api/provider-health`
+  returned HTTP 503 (`down`), zero approved routes out of seven, and the
+  shared `provider-network:rate_limited:vidnest-resolver-egress` incident.
+  The live GogoAnime request returned 404 (`No verified GogoAnime source is
+  available`), while the Aniwave request returned 403 (`Provider access is
+  temporarily rate limited`). This is current evidence that Viewmaxxing can
+  fail before a video player receives a usable source.
+- On the observed Hianime Black Clover page, the active player is a native
+  `<video>` inside an `anisrc.com` iframe using Hls.js. The HLS manifest
+  returned 200 with `cache-control: public, max-age=300` and referenced CDN
+  segments directly. A sampled segment returned 200 from a CDN cache hit with
+  `cache-control: max-age=14400`, `access-control-allow-origin: *`, and a
+  1.4 MB response. The reference playhead advanced from about 16:43 to
+  21:20 during the inspection. This proves a healthy route for that one
+  episode, not universal title coverage.
+- The reference player's inspected Hls.js configuration is comparatively
+  simple: `maxBufferLength: 30`, `maxMaxBufferLength: 40`,
+  `backBufferLength: 30`, and a worker. It uses bounded manifest/playlist and
+  fragment load policies, recovers media errors twice, and moves to the next
+  configured source after a fatal provider failure. Its player settings are
+  not the main reason it worked in this test; the successful upstream and
+  cached segment path are the stronger difference.
+- Viewmaxxing intentionally performs more admission work before mounting
+  media: resolver/decryption, title and audio checks, HLS manifest/child
+  playlist traversal, ad-marker rejection, and two media-segment canary
+  samples. After admission, the current stream relay rewrites playlist media
+  URIs back through `/api/vidnest/stream`, sends `cache-control: no-store`,
+  and `fetchRelayUpstream` calls `response.arrayBuffer()` before returning a
+  response. That means every segment can take an additional Worker hop and is
+  buffered in the relay instead of being delivered by a cacheable CDN edge.
+- Main conclusion: the observed playback gap is primarily a transport and
+  failure-domain difference, not proof that the browser video element or
+  hls.js implementation is inherently worse. Hianime reached a healthy,
+  cacheable CDN route with direct segment delivery; Viewmaxxing is currently
+  blocked by a shared resolver incident and, when its relay is used, adds a
+  per-segment buffering hop. Viewmaxxing's larger 60/120-second HLS buffer and
+  heavier recovery code may add startup/memory cost, but they cannot repair a
+  missing or rate-limited origin.
+- No reference code, player assets, stream URLs, provider pages, or branded
+  UI were copied. No source or deployment change was made from this
+  investigation. Unknowns remain around a healthy Viewmaxxing anime route's
+  actual segment timings and whether every reference title uses the same
+  transport.
+- Best next coding action: evaluate an approved, policy-preserving relay path
+  that streams media instead of buffering whole segments, preserves direct
+  segment delivery where CORS and allowlists permit it, and adds bounded
+  manifest/segment caching. Benchmark that path against a healthy native
+  canary before changing player buffer constants or publishing a release.
+
+## Streaming relay transport patch - 2026-12-22 Pacific
+
+- Implemented a narrowly scoped transport change in the Pages relay and the
+  local Vite relay. `fetchRelayUpstream` now returns the upstream `Response`
+  without eagerly reading its body. The relay previews only the first 1024
+  bytes, buffers HLS playlists when rewriting is required, and forwards normal
+  media bodies as a `ReadableStream`.
+- Preserved the existing HLS audio selection, VOD `ENDLIST` normalization,
+  approved-host checks, provider-header rules, and disguised MPEG-TS repair.
+  The MPEG-TS repair is now a streaming prefix transform rather than a full
+  `ArrayBuffer` slice.
+- Media requests use the normal upstream fetch cache mode while manifests
+  remain no-store. Relay responses only preserve an upstream public cache
+  policy when the source URL has no query credentials and the upstream itself
+  explicitly advertises public/max-age caching; otherwise the response stays
+  no-store. No provider URLs are exposed directly to the browser.
+- Added a relay contract assertion preventing the old eager Pages-body path
+  from returning. The targeted relay, audio, security, HLS, and TypeScript
+  checks passed; the full `npm run build` passed; the streaming helper runtime
+  smoke passed; and the local Vite shell returned HTTP 200.
+- No production deployment, Git push, or provider change was made. The live
+  provider-health check at 2026-12-22T13:21:32Z still returned HTTP 503,
+  zero approved routes out of seven, and the shared
+  `provider-network:rate_limited:vidnest-resolver-egress` incident. Therefore
+  a real healthy-route Brave/Chrome canary remains outstanding, and no actual
+  playback improvement is claimed until the patch is deployed and tested.
+- The direct browser-URL optimization was intentionally not enabled: it would
+  weaken the same-origin privacy boundary and has not been proven safe for the
+  current allowlisted CDN set. The next gate is a deployed native canary that
+  measures startup, segment delivery, buffering, and advancing playhead on a
+  healthy route.
+- The post-recovery rerun of the esbuild-backed audio and HLS contracts hit
+  `ENOSPC` because the C: drive reported zero free bytes while writing temp
+  output. Direct relay/security contracts and `tsc --noEmit` passed afterward;
+  free space and rerun those two contracts before release.
+
+## Streaming relay transport validation rerun - 2026-12-22 Pacific
+
+- The disk-space gate cleared enough to repeat the blocked checks. Both
+  `npm run audit:relay:audio` and `npm run audit:hls-fallback` passed.
+- The full `npm run build` passed after the transport patch, including the
+  catalog, provider, playback, security, TypeScript, and Vite stages.
+- The explicit release checks also passed: `node --check
+  scripts/playback_audit.mjs`, `npm run audit:catalog`, `npm run audit:relay`,
+  and `git diff --check`. Git reported only its existing LF-to-CRLF warnings.
+- The generated local bundle now has the transport-patch build marker
+  `index-D8ZHxvfq.js`. This is local build evidence only; it is not a live
+  deployment marker.
+- No commit, push, publication, or provider change was made. Production
+  remains deployment `4d25a0df`, and the last live provider check in this
+  handoff remains the shared VidNest resolver-egress rate-limit incident.
+- A healthy-route Brave/Chrome native canary is still outstanding. Before
+  release, verify native media identity, requested audio mode, duration,
+  advancing playhead, segment delivery, and buffering behavior on a healthy
+  approved route. Do not treat a green source/build audit as playback proof.
+
+## Production deployment and native canary - 2026-12-22 Pacific
+
+- With explicit release authorization, published the built `dist` directory
+  directly to Cloudflare Pages using the documented `viewmaxxing` main-branch
+  command. No Git commit or Git push was performed; the intentionally dirty
+  worktree was preserved.
+- The deployment completed as `27b43b58`. Both the deployment URL
+  `https://27b43b58.viewmaxxing.pages.dev` and the custom domain
+  `https://view.maxxtopia.com` returned HTTP 200 and served the new bundle
+  marker `index-D8ZHxvfq.js`.
+- The live provider-health endpoint remained HTTP 503 at
+  `2026-12-22T23:53:49.995Z`, with zero approved routes out of seven and the
+  shared `provider-network:rate_limited:vidnest-resolver-egress` incident.
+- A real native Chrome canary opened the deployed player shell and displayed
+  the popup-free route controls. Refreshing the current route exposed the
+  alternative approved `Blue VOD - Clean 1080p` route; the resolver then
+  automatically moved between VidNest and Blue VOD. After roughly 35 seconds
+  the player still showed the resolver spinner, with no native video duration,
+  frames, audio, or advancing playhead available to prove playback. The
+  attempted featured title was Street Fighter (2026), because the carousel
+  changed before the Watch Now click; this was a player/failover canary, not a
+  Snowfall title canary.
+- Result: source checks, build, deployment, live bundle identity, and the
+  recovery/failover UI are verified. Healthy native playback and the relay
+  performance improvement remain unverified because the shared provider
+  incident is still active. Do not remove temporary-not-working badges or
+  claim the patch solved all titles until provider health recovers and the
+  native identity/audio/duration/playhead canary passes.
+- Best next action: rerun the same bounded Brave/Chrome canary when provider
+  health reports at least one approved route, then measure startup, native
+  duration, advancing playhead, and a short buffering window before deciding
+  whether another transport change is warranted.
+
+## Production deployment and live playback gate - 2026-12-23 Pacific
+
+- With explicit release authorization, published the current built `dist`
+  directory directly to Cloudflare Pages. No Git commit or Git push was
+  performed, and the dirty worktree was preserved. The deployment is
+  `d2a01d1e`.
+- Both `https://d2a01d1e.viewmaxxing.pages.dev` and
+  `https://view.maxxtopia.com/?release=d2a01d1e-canary` returned HTTP 200 and
+  served bundle marker `index-CIrz15Fd.js`.
+- The live provider-health probe returned HTTP 503 with zero approved routes
+  out of seven. Its incident was
+  `provider-network:rate_limited:vidnest-resolver-egress`; the probe recorded
+  eight failed user attempts in the current window and no approved fallback.
+- A real Chrome canary against the live custom domain used Street Fighter
+  (2026), movie id `1153576`. The player attempted VidNest and Blue VOD, but
+  never reached native-ready playback. DevTools recorded live resolver
+  responses including 403 and 503, direct upstream 502 responses, and repeated
+  HTTP 504 responses from `/api/vidnest/stream` for the approved relay source.
+- Because the live canary never obtained a successful manifest and segment
+  sequence, there is no honest production proof yet for HTTP 200 manifest/
+  segments, advancing `currentTime`, advancing `buffered` range, rendered
+  frames, or audio. The local FlixHQ canary still passes those checks, but that
+  does not prove Cloudflare production egress or upstream health.
+- Result: the deployment is live, but the requested playback acceptance gate
+  failed. Do not call this playback-verified or remove unavailable-title
+  safeguards. The next action is to isolate and repair the production
+  `ss-cf.ehgfdas.workers.dev`/VidNest route timeout and rerun the same live
+  browser canary once a healthy route is available.
+
+## Standalone VPS relay implementation - 2026-12-23 Pacific
+
+- Added `relay-server/` version `0.1.0`. `server.mjs` binds to loopback,
+  streams upstream bodies with bounded prefix inspection and backpressure,
+  retries only bounded transient upstream failures, rewrites HLS child URLs
+  through the relay, and never buffers full media segments.
+- Moved the media host/path policy into the dependency-free runtime module
+  `functions/_shared/mediaRelayPolicy.mjs`. The Pages/Vite TypeScript policy
+  entry now re-exports that same module, so the standalone relay and existing
+  relays share the approved host/path boundary and FlixHQ decoder.
+- The standalone relay accepts only `GET /stream`, `OPTIONS`, and `/healthz`,
+  sends exact-origin CORS for `https://view.maxxtopia.com`, forwards only
+  `Accept`, `Origin`, `Referer`, `User-Agent`, and `Range` as appropriate, and
+  never forwards cookies or authorization headers. `relay-server/Caddyfile`
+  keeps Node on `127.0.0.1:8787` behind Caddy HTTPS.
+- `VITE_RELAY_BASE_URL` now selects the browser relay base and defaults to the
+  existing `/api/vidnest/stream` endpoint. The bare
+  `https://relay.maxxtopia.com` value normalizes to `/stream`; the documented
+  Pages build value is `https://relay.maxxtopia.com/stream`. Both Pages CSP
+  surfaces allow the relay in `connect-src` and `media-src`.
+- Verification passed locally: `node --check` for the relay and policy,
+  `npm run audit:relay-server`, `npm run audit:relay`,
+  `npm run audit:relay:audio`, `npm run audit:security`, `npx tsc --noEmit`,
+  `git diff --check`, and the full `npm run build` including Vite. The local
+  runtime smoke returned HTTP 200 from `/healthz` with the exact CORS origin,
+  HTTP 403 for a foreign Origin, and HTTP 403 for a non-allowlisted source.
+- No VPS, DNS, Caddy installation, Cloudflare Pages environment variable,
+  commit, push, or deployment was performed. Production remains the prior
+  deployment state above; this relay has not yet been proven against a live
+  upstream manifest and segment sequence in Chrome/Brave.
+- Unfinished release gates: provision the VPS, install Node 20+ and Caddy,
+  point `relay.maxxtopia.com` DNS directly to the VPS, set the Pages production
+  build variable, then run a real live browser canary proving manifest 200,
+  segment 200, duration, rendered frames, audio, advancing `currentTime`, and
+  advancing buffered range on both one TV/anime title and one movie. Treat
+  those as separate live proof from the green source/build checks.
+- Locked safety decisions: keep the exact allowlist and header stripping;
+  keep the same-origin Pages relay as the default until the VPS canary passes;
+  do not claim playback fixed or deploy merely because the build is green.
+
+## Tauri desktop availability-gate repair - 2026-12-23 Pacific
+
+- Audited every user-facing `Temporarily unavailable` condition. The details
+  modal combines the shared `playbackBlocked` value with a pending-admission
+  guard; the episode picker disables an episode when its release/playback
+  metadata is unavailable or when that shared value is true. Offline titles,
+  pending-admission titles, upcoming episodes, and explicit
+  `playbackAvailable: false` metadata remain intentionally fail-closed.
+- Found the desktop-specific false positive: the React provider-health effect
+  used the page origin `/api/provider-health` while Tauri was running at
+  `tauri.localhost`. Desktop initialization only happened later when playback
+  started, so a missing/remote/stale health result could drive the global
+  browse-only gate and mark unrelated catalog cards unavailable.
+- Fixed the boundary without changing the media or provider allowlists:
+  `desktopBridge.ts` derives and validates a loopback provider-health URL from
+  the embedded resolver; `providerHealthService.ts` initializes the Rust relay
+  before health fetches, refuses a desktop remote fallback, and ignores the
+  browser health cache; the Rust route returns a local advisory HTTP 200
+  snapshot with no upstream probe fan-out; `App.tsx` does not let a shared
+  Pages/provider-health incident disable a Tauri title. Title/episode admission
+  and native identity, media, duration, codec, and playhead checks still gate
+  actual playback, and `directPlaybackService.ts` keeps its exact-route
+  circuit-breaker keys.
+- Verification passed: `npx tsc --noEmit`, `cargo check`, `npm run build`,
+  `npm run desktop:build`, and `git diff --check`. The rebuilt
+  `src-tauri/target/release/viewmaxxing.exe` launched locally; its embedded
+  `127.0.0.1:51489/healthz` and `/api/provider-health` endpoints both returned
+  HTTP 200 with the Tauri origin, and the Snowfall details view exposed normal
+  Play buttons for all Season 1 episodes instead of a global unavailable
+  state.
+- The real native Snowfall playback canary did not pass the media gate:
+  VidNest returned `Provider resolution timed out`, and the approved Blue VOD
+  fallback also remained in resolution without producing duration, frames,
+  audio, or advancing playhead evidence. This is an upstream route failure,
+  not the former remote health-gate false positive. No deployment, commit, or
+  push was made; the rebuilt EXE remains local and open for Diggy's testing.
+
+## Desktop FlixHQ-first failover - 2026-12-23 Pacific
+
+- Changed `directPlaybackService.ts` so desktop resolution orders the healthy
+  direct FlixHQ route before Catflix/VidNest, while browser behavior still
+  respects the requested route. Movies and TV episodes use the same kind-aware
+  FlixHQ route map. Every provider attempt has a 5.5-second deadline and a
+  failed or timed-out attempt continues to the next configured route instead of
+  terminating resolution at the first provider.
+- Changed `VideoPlayerModal.tsx` so timeout/error states retain a `Switch route`
+  action alongside `Retry direct playback`. Movie errors use `movie` wording;
+  episode errors continue to use `episode` wording.
+- The first desktop canary exposed a separate narrow allowlist gap: FlixHQ's
+  valid HLS child playlist and fMP4 segments came from `fastzebra.top/vd/` and
+  were rejected by the browser, standalone relay, and Rust relay. Added only
+  the exact HTTPS host/path/suffix rule for that FlixHQ CDN in the shared
+  policy, Pages relay, standalone relay, and Tauri relay. Cookies and
+  authorization stripping remain unchanged.
+- Verification passed: `npm run build` (all existing contracts and Vite),
+  `npx tsc --noEmit`, `cargo check`, and `npm run desktop:build`. The release
+  artifacts are `src-tauri/target/release/viewmaxxing.exe` and the NSIS setup
+  package under `src-tauri/target/release/bundle/nsis/`.
+- The rebuilt EXE was launched directly. Its embedded relay returned HTTP 200
+  health, and the FlixHQ canary returned HTTP 200 for the resolver, master
+  playlist, and child playlist, followed by HTTP 206 fMP4 media bytes. In the
+  desktop player, Bad Boys: Ride or Die rendered real frames and the visible
+  timer advanced from about 1:13 to about 1:48 while the control state was
+  `pause`; Diggy then confirmed that the movie is visible and audible. This is
+  the first complete local desktop playback proof for this repair.
+- The player still displays the existing generic `VidNest - English Audio`
+  server label even when the successful direct resolver source is FlixHQ; do
+  not interpret that label alone as the underlying route name. No production
+  deployment, commit, or push was performed. The EXE is local and open for
+  further acceptance testing.
+
+## Desktop player polish and false-unavailable badge repair - 2026-12-23 Pacific
+
+- The player now derives the bottom server badge from the resolved provider and
+  language instead of the requested UI server. Failed routes stay excluded from
+  the switch cycle until an explicit reconnect, so manual switching cannot
+  immediately return to the route that just failed.
+- Desktop playback state is local-only: per-title resume position, volume,
+  mute state, and preferred dub/sub mode persist in local storage. Capture-phase
+  keyboard shortcuts cover Space, F, M, Left/Right 10-second seek, and
+  Up/Down volume. Closing the modal pauses and unloads the video, resets its
+  source, exits fullscreen, and releases the HLS instance. The Tauri single
+  instance plugin focuses the existing window instead of starting a second
+  window or relay.
+- The catalog card badge no longer treats one transient browser/provider
+  failure as proof that the whole title is down. It now shows the red badge
+  only for an explicit offline catalog state or when every released episode in
+  a series is catalog-blocked. Actual playback status diagnostics remain
+  available in the status panel. Pending-admission and upcoming entries remain
+  fail-closed and are not falsely advertised as playable.
+- Verification passed locally: `npm run build` including all existing
+  contracts, `npx tsc --noEmit`, `cargo check`, `npm run desktop:build`, and
+  `git diff --check`. The rebuilt EXE is
+  `src-tauri/target/release/viewmaxxing.exe`; the current process is the exact
+  release binary. Its embedded loopback relay is on port 57639; `/healthz` and
+  `/api/provider-health` both returned HTTP 200.
+- The current desktop catalog loaded with 473 titles and the accessibility
+  view showed no false `TEMPORARILY NOT WORKING` card badge for Snowfall or Bad
+  Boys. A prior local Bad Boys canary rendered frames and advanced the timer
+  from about 1:13 to about 1:48 with audible playback. The later fresh Bad Boys
+  attempt failed before playback proof, so that route remains intermittent.
+  Black Clover S01E01 rendered frames through `Gogoanime - English audio`, but
+  the available accessibility surface did not expose `currentTime` and the
+  machine audio recorder was unsupported. Snowfall S01E01 still failed the
+  native media gate after VidNest timed out and Blue VOD did not resolve; it did
+  not produce duration, frames, audio, or advancing-playhead proof.
+- No commit, push, VPS change, or production deployment was performed. Do not
+  call the whole catalog fixed until Snowfall and representative TV/anime
+  routes pass native duration, frame, audio, and playhead checks. Restricted
+  pending movie candidates remain intentionally unpromoted until the approved
+  admission path proves a real route.
+
+## Desktop playback diagnostics and TV FlixHQ route repair - 2026-12-24
+
+- Kept the slow VidNest/Catflix route budget at 5.5 seconds, while FlixHQ and
+  anime routes now receive a 14-second per-route budget and one retry for
+  transient timeout, upstream, or HLS failures. The overall resolver deadline,
+  route identity checks, cooldowns, and fail-closed behavior remain bounded.
+- Added local-only route-attempt diagnostics in `directPlaybackService.ts`.
+  Every attempt records provider/route, elapsed milliseconds, outcome, and the
+  exact failure category `timeout`, `relay_allowlist_blocked`,
+  `episode_not_found`, `upstream_http_error`, or `hls_manifest_error` in the
+  debug object and console trace. Nothing is sent off-device.
+- The Snowfall TV trace found the concrete omission in server-list generation:
+  TV items exposed VidNest and Blue VOD but not FlixHQ. The new explicit
+  `vidnest-flixhq` route generates `/tv/71694/1/1?server=flixhq`, and the movie
+  equivalent generates `/movie/573435?server=flixhq`.
+- Direct relay probing separated admission from transport. The legitimate
+  signed FlixHQ CDN path was allowlisted, but Windows DNS returned `0.0.0.0`
+  for a rotating `sun1.warmsquare.top` host. Rust now has a scoped Cloudflare
+  DoH fallback for admitted FlixHQ media hosts, rejects private/loopback/link-
+  local answers, preserves hostname/SNI, and still strips cookies and auth.
+- `npm run build`, `npx tsc --noEmit`, `cargo check`,
+  `npm run desktop:build`, and the focused playback safeguard contract passed.
+  The rebuilt EXE canary rendered Bad Boys on two fresh FlixHQ sessions with a
+  successful mid-movie seek, Snowfall S01E01 on active FlixHQ with advancing
+  frames, and Black Clover S01E01 on active Gogoanime English audio with
+  advancing frames.
+- The CUA machine audio recorder was unavailable, so audible output was not
+  independently captured in this run. The player showed Sound on at 50%; a
+  short user audio check remains the only acceptance gap. No commit, push,
+  deployment, or live-data change was made.
+
+This incident reinforces the diagnostic order: check route inventory, resolver
+payload, relay admission, DNS/transport, native frame, playhead, and audio as
+separate gates. A green resolver or allowlist check alone is not native playback
+proof.
+
+## Dynamic TV routing and Tauri updater pre-release check - 2026-12-24
+
+- Generalized the TV fallback helper so every non-upcoming TV episode with a
+  TMDB identity receives the dynamic FlixHQ route. The Sakamoto-specific branch
+  now uses the same helper instead of being a title-specific exception.
+- Contract coverage now exercises Snowfall S01E01, Snowfall S01E02, and The
+  Originals S02E07. The exact rebuilt EXE exposed FlixHQ for Snowfall S01E02
+  and The Originals S02E07, so the prior Snowfall-only omission is fixed. Both
+  native attempts still failed closed after bounded route checks; this is a
+  provider/runtime failure, not a missing route.
+- Fate/stay night (Original 2006) S01E01 recovered from the initial VidNest
+  English-Dub failure to Gogoanime English audio and advanced from about
+  `0:52 / 24:13` to `1:02 / 24:13`. The player was muted, so audio is not
+  independently proven by the available machine recorder.
+- Added a native-only signed Tauri updater prompt using
+  `tauri-plugin-updater` and `tauri-plugin-process`. It checks the GitHub
+  Releases `latest.json` endpoint on startup, downloads and installs a signed
+  update, then relaunches. With no release/latest.json published, the exact EXE
+  showed no visible updater error; source catches that expected 404 quietly and
+  retains a local debug breadcrumb.
+- `npm run build`, `npx tsc --noEmit`, `cargo check`,
+  `npm run desktop:build`, and the playback safeguard contract passed. The
+  signed NSIS installer and `.sig` are local only. The updater private key is
+  outside the repository at `C:\Users\Diggy\.tauri\viewmaxxing.key` and must
+  be backed up securely; neither it nor a password is committed.
+- The requested focused commit was created locally with the requested message. No
+  GitHub Release, push, or deployment was performed. Keep the local
+  `latest.json` template unpublished until the installer, rollback path, and
+  release authorization are accepted.
