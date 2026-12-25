@@ -6,7 +6,7 @@ Scope: desktop playback failover, dynamic TV route coverage, local route-attempt
 ## Recovered state
 
 - Canonical repository: `C:\Users\Diggy\projects\viewmaxxing`.
-- The checkout remains intentionally very dirty with substantial pre-existing work. No reset, clean, broad staging, unrelated overwrite, push, deployment, or telemetry was performed. The focused work was committed locally with no push.
+- At the time this checkpoint was first written, the checkout remained intentionally very dirty with substantial pre-existing work. No reset, clean, broad staging, unrelated overwrite, push, deployment, or telemetry had been performed. The focused work was then committed locally before the later authorized publication.
 - The prior desktop failover/polish work was built locally but had two playback gaps: Bad Boys was intermittent, and the TV server list did not expose a FlixHQ route for Snowfall.
 
 ## Changes made
@@ -44,7 +44,7 @@ Scope: desktop playback failover, dynamic TV route coverage, local route-attempt
   - `C:\Users\Diggy\projects\viewmaxxing\src-tauri\target\release\bundle\nsis\Viewmaxxing_0.1.0_x64-setup.exe.sig`
   - `C:\Users\Diggy\projects\viewmaxxing\work\viewmaxxing-latest-v0.1.0.json` is the local `latest.json` upload template; it is not a published release.
 - The updater private key is outside the repository at `C:\Users\Diggy\.tauri\viewmaxxing.key`; its public key is at `C:\Users\Diggy\.tauri\viewmaxxing.key.pub`. Neither the private key nor a password is in the repository.
-- No production deployment, GitHub Release, or push was performed.
+- At the time this pre-publication section was written, no production deployment, GitHub Release, or push had been performed; see `Publication completed` below for the current state.
 
 ## Native canary evidence from the rebuilt EXE
 
@@ -60,9 +60,9 @@ Scope: desktop playback failover, dynamic TV route coverage, local route-attempt
 - The Originals S02E07 exposed the same generic FlixHQ route and selected it successfully; it also failed closed after the bounded route checks. This confirms the route logic is dynamic across a second series, but does not pass playback for that title in this environment.
 - Fate/stay night (Original 2006) S01E01 recovered from the initial VidNest English-Dub failure to `Gogoanime · English audio`; the rebuilt player showed advancing frames from about `0:52 / 24:13` to `1:02 / 24:13`. The player was muted, so audio remains unproven.
 - The local diagnostic object is `window.__VIEWMAXXING_PLAYBACK_DIAGNOSTICS__`; each attempt records provider, elapsed milliseconds, outcome, detail, and one of `timeout`, `relay_allowlist_blocked`, `episode_not_found`, `upstream_http_error`, or `hls_manifest_error`, with a matching `console.debug` trace. The native accessibility surface did not expose that object for the failed Snowfall/Originals runs, so their exact final category is not claimed from UI alone.
-- With no GitHub Release/latest.json published, the exact EXE showed no visible updater prompt or user-facing updater error. The check is caught and logged locally by source design; it has not been tested against a published update yet.
+- Before publication, with no GitHub Release/latest.json published, the exact EXE showed no visible updater prompt or user-facing updater error. The check is caught and logged locally by source design; the published-release update-install canary remains future work.
 
-## Current state and next action
+## Pre-publication state (superseded by the publication section below)
 
 - Implementation and required build gates are complete. Dynamic TV route presence is contract-tested and native-tested on Snowfall S01E02 plus The Originals S02E07; the two TV playback attempts remain runtime failures in this environment.
 - Remaining user-owned checks: listen briefly to a successful anime/movie route, and back up `C:\Users\Diggy\.tauri\viewmaxxing.key` securely. A published-release updater canary remains intentionally blocked until a GitHub Release is authorized.
