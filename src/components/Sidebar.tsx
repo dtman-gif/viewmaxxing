@@ -5,6 +5,7 @@ import {
   subscribePlaybackPreferences,
   writePlaybackPreferences,
 } from '../services/playbackPreferences';
+import { DesktopUpdateControl } from './DesktopUpdateControl';
 
 interface SidebarProps {
   activeTab: string;
@@ -195,19 +196,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      <p className="px-1 text-[10px] leading-relaxed text-gray-500">
-        Availability can vary by title and country; the app will not pretend an unavailable route works.
-      </p>
-      {hiddenCount > 0 && (
-        <button
-          type="button"
-          onClick={onToggleShowHidden}
-          aria-pressed={showHidden}
-          className="mt-3 w-full px-3 py-2 rounded-xl text-xs font-bold text-gray-300 border border-white/[0.08] hover:border-magenta/40 hover:text-white transition"
-        >
-          {showHidden ? 'Hide marked titles' : `Show hidden titles (${hiddenCount})`}
-        </button>
-      )}
+      <div className="mt-4 space-y-3">
+        <p className="px-1 text-[10px] leading-relaxed text-gray-500">
+          Availability can vary by title and country; the app will not pretend an unavailable route works.
+        </p>
+        <DesktopUpdateControl className="w-full" />
+        {hiddenCount > 0 && (
+          <button
+            type="button"
+            onClick={onToggleShowHidden}
+            aria-pressed={showHidden}
+            className="w-full px-3 py-2 rounded-xl text-xs font-bold text-gray-300 border border-white/[0.08] hover:border-magenta/40 hover:text-white transition"
+          >
+            {showHidden ? 'Hide marked titles' : `Show hidden titles (${hiddenCount})`}
+          </button>
+        )}
+      </div>
     </aside>
   );
 };

@@ -1,7 +1,73 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AccountUser } from '../services/accountService';
 import { PlaybackState } from '../services/playbackStatusService';
-import { DesktopUpdateControl } from './DesktopUpdateControl';
+
+const SEARCH_COMMIT_DELAY_MS = 120;
+
+interface SearchInputProps {
+  value: string;
+  onChange: (value: string) => void;
+}
+
+const SearchInput: React.FC<SearchInputProps> = ({ value, onChange }) => {
+  const [draftQuery, setDraftQuery] = useState(value);
+
+  useEffect(() => {
+    setDraftQuery(value);
+  }, [value]);
+
+  useEffect(() => {
+    if (draftQuery === value) return undefined;
+    const timer = window.setTimeout(() => onChange(draftQuery), SEARCH_COMMIT_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [draftQuery, onChange, value]);
+
+  const clearSearch = () => {
+    setDraftQuery('');
+    onChange('');
+  };
+
+  return (
+    <div className="relative min-w-0 flex-1 md:w-48 md:flex-none sm:w-64 md:w-80">
+      <input
+        type="text"
+        value={draftQuery}
+        onChange={event => setDraftQuery(event.target.value)}
+        placeholder="Search shows, movies, anime..."
+        aria-label="Search shows, movies, and anime"
+        className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm bg-panel/90 border border-white/[0.1] rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-magenta focus:ring-2 focus:ring-magenta/30 transition-all shadow-inner"
+      />
+      <svg
+        className="absolute left-3 top-2.5 w-4 h-4 text-gray-400"
+        fill="none"
+        stroke="currentColor"
+        viewBox="0 0 24 24"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+        />
+      </svg>
+      {draftQuery ? (
+        <button
+          type="button"
+          onClick={clearSearch}
+          className="absolute right-2.5 top-2.5 text-xs text-gray-400 hover:text-white p-0.5 rounded-full hover:bg-white/10"
+          title="Clear search"
+          aria-label="Clear search"
+        >
+          ✕
+        </button>
+      ) : (
+        <kbd className="hidden lg:block absolute right-2.5 top-2 text-[10px] font-mono text-gray-400 bg-white/5 border border-white/10 px-1.5 py-0.5 rounded">
+          /
+        </kbd>
+      )}
+    </div>
+  );
+};
 
 interface NavbarProps {
   searchQuery: string;
@@ -94,43 +160,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Search Input & Actions */}
       <div className="flex w-full min-w-0 items-center space-x-2 sm:space-x-3 md:w-auto">
-        <div className="relative min-w-0 flex-1 md:w-48 md:flex-none sm:w-64 md:w-80">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={e => onSearchChange(e.target.value)}
-            placeholder="Search shows, movies, anime..."
-            className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm bg-panel/90 border border-white/[0.1] rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-magenta focus:ring-2 focus:ring-magenta/30 transition-all shadow-inner"
-          />
-          <svg
-            className="absolute left-3 top-2.5 w-4 h-4 text-gray-400"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-            />
-          </svg>
-          {searchQuery ? (
-            <button
-              onClick={() => onSearchChange('')}
-              className="absolute right-2.5 top-2.5 text-xs text-gray-400 hover:text-white p-0.5 rounded-full hover:bg-white/10"
-              title="Clear search"
-            >
-              ✕
-            </button>
-          ) : (
-            <kbd className="hidden lg:block absolute right-2.5 top-2 text-[10px] font-mono text-gray-400 bg-white/5 border border-white/10 px-1.5 py-0.5 rounded">
-              /
-            </kbd>
-          )}
-        </div>
-
-        <DesktopUpdateControl />
+        <SearchInput value={searchQuery} onChange={onSearchChange} />
 
         {/* Watch History Drawer Trigger */}
         <button

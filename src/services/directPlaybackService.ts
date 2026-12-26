@@ -4,6 +4,15 @@ import {
   VIDNEST_PROVIDER_ROUTES,
 } from '../../functions/_shared/vidnestProviderRoutes';
 import { withStreamNonce } from '../../functions/_shared/vidnestCrypto';
+// The policy's dependency-free runtime is shared with Pages as .mjs; this
+// resolver intentionally consumes that same implementation in the browser.
+import {
+  decodeFlixHqWorkerSource,
+  isFlixHqCdnMediaSource,
+  isFlixHqDirectMediaSource,
+  isFlixHqWorkerMediaHost,
+  // @ts-ignore -- the existing runtime module is paired with the typed barrel.
+} from '../../functions/_shared/mediaRelayPolicy.mjs';
 import {
   clearPlaybackQuarantine,
   getPlaybackQuarantine,
@@ -265,13 +274,6 @@ const MOVIEBOX_MEDIA_HOSTS = ['bcdn.hakunaymatata.com', 'macdn.aoneroom.com'] as
 // exception narrower than a provider-wide trust rule; native identity,
 // duration, segment, and playhead checks remain mandatory after admission.
 const ROUTE_BOUND_PRIME_TV_MEDIA_HOSTS = ['bx.netrocdn.site'] as const;
-// FlixHQ's current resolver returns a clean AVC HLS media playlist through a
-// rotating Cloudflare Worker hostname. Keep this lane exact: a generic
-// workers.dev acceptance rule would admit unrelated provider output. The
-// resolver rotates the middle label, including non-numeric pool labels, but
-// keeps the provider-owned ss-cf prefix.
-const FLIXHQ_MEDIA_HOST_PATTERN = /^ss-cf\.(?:money-\d+|earn-\d+)\.workers\.dev$/i;
-const FLIXHQ_ROTATING_MEDIA_HOST_PATTERN = /^ss-cf\.[a-z0-9-]+\.workers\.dev$/i;
 // Catflix currently omits title metadata. Keep its route-bound exception
 // explicit and per-title; a future source must be admitted with its own
 // native identity and media evidence rather than inheriting this fallback.
@@ -517,6 +519,10 @@ const HLS_CANARY_MAX_PLAYLIST_DEPTH = 2;
 const HLS_CANARY_READ_BYTES = 1024;
 const HLS_CANARY_VARIANT_SAMPLES = 3;
 const HLS_CANARY_SEGMENT_SAMPLES = 2;
+// A route may need one healthy 14-second lane plus a bounded slow-provider
+// fallback. Keep this aggregate budget separate from each provider's deadline
+// so a failed FlixHQ handshake does not cancel the next approved route.
+const RESOLUTION_DEADLINE_MS = 30_000;
 const RESOLUTION_MAX_ATTEMPTS = 2;
 const RESOLUTION_RETRY_DELAY_MS = 650;
 const RESOLVER_EGRESS_COOLDOWN_FALLBACK_MS = 10 * 60 * 1000;
@@ -1010,11 +1016,15 @@ function hasRouteBoundDirectIdentity(
     return urls.some(sourceUrl => {
       try {
         const source = new URL(sourceUrl);
-        return source.protocol === 'https:'
-          && (FLIXHQ_MEDIA_HOST_PATTERN.test(source.hostname)
-            || FLIXHQ_ROTATING_MEDIA_HOST_PATTERN.test(source.hostname))
-          && source.pathname.startsWith('/hls/')
-          && /\.m3u8$/i.test(source.pathname);
+        if (source.protocol !== 'https:') return false;
+        if (isFlixHqDirectMediaSource(source) || isFlixHqCdnMediaSource(source)) return true;
+        if (!isFlixHqWorkerMediaHost(source.hostname)) return false;
+        // The outer ss-cf master can carry a provider-specific variant map and
+        // therefore cannot always be decoded locally. Retain the existing
+        // narrow /hls/*.m3u8 admission for that wrapper, while accepting
+        // decoded child/segment sources through the shared relay policy.
+        return decodeFlixHqWorkerSource(source) !== null
+          || (source.pathname.startsWith('/hls/') && /\.m3u8$/i.test(source.pathname));
       } catch {
         return false;
       }
@@ -2193,7 +2203,7 @@ async function resolveAnimePlayback(
     );
   }
   const pendingRoutes = [...healthyRoutes];
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + RESOLUTION_DEADLINE_MS;
   let lastProviderError: unknown = null;
 
   while (pendingRoutes.length > 0) {
@@ -2374,7 +2384,7 @@ async function resolveDirectVidNestPlaybackWithIdentity(
   // intentionally override that stale choice with the local FlixHQ lane
   // first, then continue through the bounded approved fallbacks.
   const providerOrder = orderMovieTvProviders(route.provider, defaultProviderOrder, healthyProviders);
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + RESOLUTION_DEADLINE_MS;
   let lastProviderError: unknown = null;
   let identityRejected = false;
   let mediaRejected = false;
@@ -2759,7 +2769,7 @@ async function resolveDirectVidNestPlaybackUncached(
   // builds use the local FlixHQ-first order from orderMovieTvProviders, while
   // local success/failure scores still rank the remaining silent fallbacks.
   const providerOrder = orderMovieTvProviders(route.provider, defaultProviderOrder, healthyProviders);
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + RESOLUTION_DEADLINE_MS;
   let lastProviderError: unknown = null;
   let hevcFallbackCandidate: { playback: DirectPlayback; provider: string } | null = null;
 

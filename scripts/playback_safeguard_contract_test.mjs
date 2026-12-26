@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -180,6 +180,14 @@ try {
     }],
   };
   const { CATALOG, getAutomaticFallbackServer, getServersForItem } = mediaModule;
+  const providerPolicySource = await readFile(
+    path.join(repoRoot, 'functions/_shared/providerPolicy.ts'),
+    'utf8',
+  );
+  assert(
+    /APPROVED_PROVIDER_IDS\s*=\s*\[[\s\S]*?["']flixhq["']/.test(providerPolicySource),
+    'FlixHQ must remain present in the approved provider policy list',
+  );
   const assertDynamicTvFlixRoute = (item, season, episode, tmdbId, label) => {
     const servers = item ? getServersForItem(item, season, episode) : [];
     const flixHq = servers.find(server => server.id === 'vidnest-flixhq');
@@ -194,6 +202,8 @@ try {
   assertDynamicTvFlixRoute(snowfall, 1, 2, '71694', 'Snowfall S01E02');
   const theOriginals = CATALOG.find(item => item.id === 'the-originals');
   assertDynamicTvFlixRoute(theOriginals, 2, 7, '46896', 'The Originals S02E07');
+  const overlord = CATALOG.find(item => item.id === 'overlord-anime');
+  assertDynamicTvFlixRoute(overlord, 1, 11, '64196', 'Overlord S01E11');
   const subOnlyServers = getServersForItem(contractAnime, 1, 1);
   assert(subOnlyServers.length === 1 && subOnlyServers[0].audio === 'sub', 'episode-level audio certification must hide an unverified dub route');
   contractAnime.seasons[0].episodes[0].verifiedAudio = ['dub', 'sub'];

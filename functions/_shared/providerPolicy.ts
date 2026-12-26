@@ -1,6 +1,6 @@
 import { readEdgeJson, writeEdgeJson } from './edgeCache';
 
-export const APPROVED_PROVIDER_IDS = ['catflix', 'zeta', 'lamda', 'delta', 'filxer', 'prime', 'moviebox', 'videasy', 'hianime'] as const;
+export const APPROVED_PROVIDER_IDS = ['catflix', 'zeta', 'lamda', 'delta', 'filxer', 'prime', 'moviebox', 'videasy', 'hianime', 'flixhq'] as const;
 export type ApprovedProviderId = typeof APPROVED_PROVIDER_IDS[number];
 
 type KVNamespaceLike = {

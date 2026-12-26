@@ -620,7 +620,15 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     // native element may still need extra time to expose metadata and render
     // its first frame. Do not quarantine a working English dub just because
     // that second phase takes longer than the route-resolution budget.
-    const timeoutMs = directPlayback ? 15000 : 8500;
+    // Direct resolution can legitimately spend 14 seconds on a healthy
+    // FlixHQ/anime handshake and still need a bounded fallback route. Keep the
+    // UI deadline above the resolver's 30-second aggregate budget; once media
+    // is selected, the native startup phase retains its shorter 15-second cap.
+    const timeoutMs = directPlayback
+      ? 15000
+      : isDirectVidNestRoute(embedUrl)
+        ? 32000
+        : 8500;
     const timer = setTimeout(() => {
       if (isLoading) {
         // Automatically attempt the next available verified server instead of leaving the user stalled

@@ -2912,3 +2912,39 @@ proof.
   installed build: Bad Boys Ride or Die twice plus a mid-movie seek, Snowfall
   S01E01/S01E02 with FlixHQ visible and advancing frames/audio, Overlord S01E11
   for the former identity failure, and a dubbed-anime regression check.
+
+## Playback failover and desktop UX repair - 2026-12-26
+
+- The shared resolver had a 15-second aggregate deadline even though healthy
+  direct routes were allowed 14 seconds per route and could retry once. A
+  direct-resolution modal timer could also stop the attempt before the route
+  fan-out completed. The aggregate resolver window is now 30 seconds; the
+  healthy 14-second budget, slow/unhealthy 5.5-second budget, and one transient
+  network retry remain unchanged. The desktop direct-resolution UI allows 32
+  seconds while preserving the 15-second native media-startup check.
+- FlixHQ was present in the route and health maps but missing from the approved
+  provider policy, causing the production API to return `provider_disabled`
+  before the adapter could run. It is now admitted through the same policy
+  boundary, and direct identity admission reuses the relay's fixed and rotating
+  FlixHQ CDN rules plus worker decoding. Cookie/auth stripping and relay
+  allowlists were not weakened.
+- The repair is generic: the dynamic TV route helper and candidate identity
+  checks remain title-independent. The safeguard contract now covers Overlord
+  S01E11 and the FlixHQ policy admission, in addition to the existing Snowfall
+  and anime cases.
+- The desktop update control moved from the crowded top bar to the lower-left
+  sidebar. Search typing now stays local and commits to the catalog filter after
+  a short debounce, so every keystroke does not synchronously rerun the full
+  catalog pipeline. The web runtime still hides the desktop-only control.
+- `npm run build`, `npx tsc --noEmit`, `cargo check`, catalog/relay/audit
+  contracts, `git diff --check`, and the signed `npm run desktop:build` passed.
+  The signed local artifacts are in the NSIS bundle directory and the local
+  updater manifest was regenerated for `0.1.2`.
+- This is an isolated, unpublished repair. The public v0.1.2 deployment and
+  release remain unchanged, so the public API may still show the pre-repair
+  FlixHQ policy until a matching web deployment is authorized. Native frames,
+  audio, and advancing playhead for Bad Boys, Snowfall S01E02, and Overlord
+  S01E11 have not been re-proven against this unshipped build. The next gate is
+  to deploy/publish the matching source only after explicit release direction,
+  then run the installed-app canary for those cases plus Black Clover S01E01 to
+  S01E02.

@@ -9,7 +9,7 @@ import { isTauriRuntime } from '../services/desktopBridge';
 
 type CheckState = 'idle' | 'checking' | 'ready' | 'current';
 
-export function DesktopUpdateControl() {
+export function DesktopUpdateControl({ className = '' }: { className?: string }) {
   const [version, setVersion] = useState(DESKTOP_RELEASE_VERSION);
   const [state, setState] = useState<CheckState>('idle');
 
@@ -42,7 +42,7 @@ export function DesktopUpdateControl() {
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.1] bg-panel/70 px-1.5 py-1">
+    <div className={`flex w-full shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.1] bg-panel/70 px-1.5 py-1 ${className}`}>
       <span className="hidden font-mono text-[10px] font-bold text-gray-400 sm:inline" aria-label={`Installed version ${version}`}>
         v{version}
       </span>
@@ -50,7 +50,7 @@ export function DesktopUpdateControl() {
         type="button"
         onClick={() => void checkUpdates()}
         disabled={state === 'checking'}
-        className="rounded-lg px-2 py-1 text-[10px] font-bold text-gray-300 transition hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-magenta/60 disabled:cursor-wait disabled:opacity-60"
+        className="flex-1 rounded-lg px-2 py-1 text-center text-[10px] font-bold text-gray-300 transition hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-magenta/60 disabled:cursor-wait disabled:opacity-60"
         title="Check for Viewmaxxing updates"
         aria-label="Check for Viewmaxxing updates"
       >
