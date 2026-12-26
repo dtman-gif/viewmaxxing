@@ -2882,3 +2882,33 @@ proof.
 - The next desktop release action is an explicitly authorized signed version
   bump (normally `0.1.2`) from the same source commit, followed by opening the
   installed result and running the movie, TV, and dubbed-anime canaries.
+
+## Viewmaxxing v0.1.2 signed desktop publication - 2026-12-26
+
+- The generalized TV identity fallback repair from `471fc337` was packaged
+  from the isolated worktree at source commit `af0264d`. The release version is
+  `0.1.2` across `package.json`, `src-tauri/Cargo.toml`,
+  `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`.
+- The signed NSIS artifacts were generated with the protected updater key kept
+  outside the repository. Local paths are:
+  `src-tauri/target/release/bundle/nsis/Viewmaxxing_0.1.2_x64-setup.exe`,
+  `src-tauri/target/release/bundle/nsis/Viewmaxxing_0.1.2_x64-setup.exe.sig`,
+  and `src-tauri/target/release/bundle/nsis/latest.json`. The key contents,
+  password, and signature material were not printed, committed, or copied.
+- Standard non-prerelease GitHub Release `v0.1.2` is live at
+  `https://github.com/dtman-gif/viewmaxxing/releases/tag/v0.1.2` with exactly
+  the NSIS installer, `.sig`, and `latest.json`. The public latest manifest
+  returned HTTP 200, declared version `0.1.2`, pointed to the v0.1.2 installer,
+  and contained the matching 440-character updater signature. The installer
+  and signature download endpoints both returned HTTP 200.
+- The signed installer was run in current-user mode. The installed executable
+  at `C:\Users\Diggy\AppData\Local\Viewmaxxing\viewmaxxing.exe` reports
+  `FileVersion` and `ProductVersion` `0.1.2`; its `Viewmaxxing` window was
+  opened and was responding at handoff.
+- Release gates passed during the signed build: `npm run build`, TypeScript,
+  the catalog/featured/relay/anime/provider-health/safeguard/canary/policy/API
+  boundary/watch-provider contract suite, Rust compilation, and signed NSIS
+  packaging. The next acceptance gate is real native playback proof in the
+  installed build: Bad Boys Ride or Die twice plus a mid-movie seek, Snowfall
+  S01E01/S01E02 with FlixHQ visible and advancing frames/audio, Overlord S01E11
+  for the former identity failure, and a dubbed-anime regression check.
