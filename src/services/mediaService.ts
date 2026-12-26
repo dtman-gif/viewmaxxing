@@ -292,7 +292,7 @@ function appendTvProviderFallbacks(
   item: MediaItem,
   servers: StreamServer[],
 ): StreamServer[] {
-  if (item.kind !== 'Series' || !item.tmdbId) return servers;
+  if (item.kind === 'Movie' || !item.tmdbId || !item.seasons?.length) return servers;
   const flixHqServer = STREAM_SERVERS.find(server => server.id === 'vidnest-flixhq');
   return flixHqServer ? [...servers, flixHqServer] : servers;
 }
@@ -339,7 +339,7 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
   }
 
   if (ANIME_TMDB_FALLBACK_IDS.has(item.id)) {
-    return [byId('vidnest-standard')].filter(Boolean) as StreamServer[];
+    return appendTvProviderFallbacks(item, [byId('vidnest-standard')].filter(Boolean) as StreamServer[]);
   }
 
   if (isAnimeSeries) {

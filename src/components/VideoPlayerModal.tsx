@@ -9,6 +9,7 @@ import {
   getMinimumPlayableDurationSeconds,
   isDirectVidNestRoute,
   classifyPlaybackFailureReason,
+  getLastPlaybackDiagnostics,
   recordDirectPlaybackOutcome,
   resolveDirectVidNestPlayback,
   recordPlaybackRouteFailure,
@@ -60,6 +61,29 @@ function playbackErrorMessage(error: unknown): string {
     return 'This playback route is temporarily disabled because recent checks were not reliable. Try again later or use an approved fallback.';
   }
   return message || 'Direct playback could not be resolved.';
+}
+
+function playbackResolutionFailureMessage(fallback: string): string {
+  const diagnostics = getLastPlaybackDiagnostics();
+  const category = diagnostics?.result === 'failed'
+    ? diagnostics.failureCategory
+      || [...diagnostics.attempts].reverse().find(attempt => attempt.failureCategory)?.failureCategory
+    : undefined;
+  return category ? `Direct playback failed (${category}).` : fallback;
+}
+
+function inferPlaybackIdentityKind(item: MediaItem, embedUrl: string): DirectPlaybackIdentity['kind'] {
+  if (item.kind === 'Movie') return 'movie';
+  try {
+    const parsed = new URL(embedUrl);
+    if (parsed.hostname.toLowerCase() === 'vidnest.fun') {
+      if (/^\/tv\/\d+\/\d+\/\d+\/?$/i.test(parsed.pathname)) return 'tv';
+      if (/^\/(?:anime|animepahe)\/\d+\/\d+\/(?:dub|sub)\/?$/i.test(parsed.pathname)) return 'anime';
+    }
+  } catch {
+    // Keep the catalog kind as the safe fallback for malformed or indirect URLs.
+  }
+  return item.kind === 'Anime' ? 'anime' : 'tv';
 }
 
 type FrameAwareVideo = HTMLVideoElement & {
@@ -563,11 +587,13 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     : isSeries
     ? `Season ${seasonNumber} · Episode ${episodeNumber} · ${episodeTitle}`
     : `Anime special (${item.year})`;
+  const embedUrl = activeServer?.getEmbedUrl(item, seasonNumber, episodeNumber) || '';
+  const playbackRouteKind = inferPlaybackIdentityKind(item, embedUrl);
   const playbackIdentity: DirectPlaybackIdentity = {
     catalogId: item.id,
     ...(item.tmdbId ? { tmdbId: String(item.tmdbId) } : {}),
     title: item.title,
-    kind: item.kind === 'Movie' ? 'movie' : item.kind === 'Anime' ? 'anime' : 'tv',
+    kind: playbackRouteKind,
     ...(item.kind !== 'Movie' ? { season: seasonNumber, episode: episodeNumber } : {}),
     year: item.year,
     ...(currentEpisode?.runtimeSeconds ? { expectedDurationSeconds: currentEpisode.runtimeSeconds } : {}),
@@ -723,7 +749,6 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     writePlayerLayout(layout);
   };
 
-  const embedUrl = activeServer?.getEmbedUrl(item, seasonNumber, episodeNumber) || '';
   const directRoute = isDirectVidNestRoute(embedUrl);
   const normalizedEmbedUrl = embedUrl.toLowerCase();
   const isNativeFileRoute = normalizedEmbedUrl.endsWith('.mp4')
@@ -809,7 +834,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       .then(playback => {
         if (cancelled) return;
         if (!playback) {
-          const reason = 'No verified title and episode identity was returned by this route.';
+          const reason = playbackResolutionFailureMessage(
+            'No approved playback source was returned by this route.',
+          );
           recordCurrentPlaybackEvidence('failed', activeServer?.id, undefined, reason);
           setDirectPlaybackError(reason);
           const movedToNextServer = markActiveServerFailed(false);

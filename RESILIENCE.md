@@ -2835,3 +2835,31 @@ proof.
   Re:ZERO row stopped the bounded audit with 32,630 rows pending. The remaining
   acceptance gate is optional post-update native playback/audio canary proof;
   the updater test proves the installed-app release loop, not every provider.
+
+## Generalized TV identity fallback repair - 2026-12-26
+
+- Fixed the shared TV route path rather than adding a title-specific Overlord or
+  Snowfall exception. Every non-movie catalog item with a TMDB identity and
+  seasons now receives the approved FlixHQ TV fallback alongside its existing
+  routes, including Anime records that intentionally use the verified TMDB TV
+  route. The player derives playback identity from the actual embed route, so a
+  TMDB TV URL cannot be mislabeled as an Anime identity.
+- The identity-aware resolver now verifies each returned stream candidate with
+  its candidate-level identity and only reports `episode_not_found` when no
+  candidate stream exists. Cookie/auth stripping, route-bound checks, relay
+  allowlists, fail-closed probing, and zero-telemetry behavior were unchanged.
+- A source route audit covered 104 dynamic TMDB TV titles and 8,089 episode
+  routes with zero TV episodes missing the FlixHQ fallback. Snowfall S01E01,
+  Snowfall S01E02, Overlord, and Fate/stay night were checked as representative
+  paths; Fate/stay night correctly remains on its separate anime route chain.
+- `npm run build`, `npx tsc --noEmit`, `cargo check`, `node --check
+  scripts/playback_audit.mjs`, `npm run audit:catalog`, `npm run audit:relay`,
+  and `git diff --check` passed. The web bundle was deployed to
+  `https://4746c2c6.viewmaxxing.pages.dev`; both that deployment URL and
+  `https://view.maxxtopia.com/` returned HTTP 200, and the served bundles
+  contain the generalized FlixHQ route and player failure-category markers.
+- The live provider-health refresh returned HTTP 503 with the existing
+  `provider-network:rate_limited` / `vidnest-resolver-egress` incident and
+  `playbackProof: unverified`. This is an upstream provider-health condition,
+  not a deployment or route-list failure. Native frames, duration, advancing
+  playhead, and audio for the newly deployed build remain unverified.

@@ -2568,7 +2568,12 @@ async function resolveDirectVidNestPlaybackWithIdentity(
           if (probeResult === 'failed') mediaRejected = true;
         }
       } else if (provider === 'videasy' || provider === 'zeta' || provider === 'catflix' || provider === 'delta' || provider === 'filxer' || provider === 'flixhq') {
-        const streamEntries: Array<{ url: string; headers?: Record<string, string>; label?: string }> = [];
+        const streamEntries: Array<{
+          url: string;
+          headers?: Record<string, string>;
+          label?: string;
+          identitySource: unknown;
+        }> = [];
         if (Array.isArray(payload?.streams)) {
           for (const s of payload.streams) {
             const u = s?.url || s?.file;
@@ -2577,6 +2582,7 @@ async function resolveDirectVidNestPlaybackWithIdentity(
                 url: u,
                 headers: s?.headers || payload?.headers,
                 label: s?.label || s?.quality || payload?.label,
+                identitySource: s,
               });
             }
           }
@@ -2591,20 +2597,24 @@ async function resolveDirectVidNestPlaybackWithIdentity(
               url: u,
               headers: payload?.headers,
               label: payload?.label,
+              identitySource: payload,
             });
           }
         }
 
-        if (!verifyIdentity(payload, false)) {
+        if (streamEntries.length === 0) {
           reportRouteFailure(
             route.kind === 'tv' ? 'episode_not_found' : 'upstream_http_error',
-            'Provider payload did not match the requested title or episode.',
+            'Provider returned no candidate stream for this route.',
           );
+          identityRejected = true;
           recordProviderOutcome(provider, false);
           continue;
         }
         for (const entry of streamEntries) {
-          if (provider === 'flixhq' && !hasRouteBoundDirectIdentity(payload, { url: entry.url }, provider)) {
+          const identityCandidate = entry.identitySource || { url: entry.url };
+          if (!verifyIdentity(identityCandidate, true)) continue;
+          if (provider === 'flixhq' && !hasRouteBoundDirectIdentity(payload, identityCandidate, provider)) {
             reportRouteFailure('episode_not_found', 'FlixHQ did not return a route-bound source for this episode.');
             mediaRejected = true;
             continue;
