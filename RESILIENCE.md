@@ -2806,3 +2806,32 @@ proof.
   GitHub Release, push, or deployment was performed. Keep the local
   `latest.json` template unpublished until the installer, rollback path, and
   release authorization are accepted.
+
+## Viewmaxxing v0.1.1 publication and updater verification - 2026-12-26
+
+- The isolated Viewmaxxing source commit `a2aed87` was pushed to
+  `dtman-gif/viewmaxxing` `main`. The isolated Maxxtopia CTA commit `3314054`
+  was pushed to `MaxxTopia/maxxtopia` `main`; deployment run `51875625813`
+  completed successfully.
+- The web app was deployed through the existing Wrangler Pages path. The live
+  `https://view.maxxtopia.com/` page returned HTTP 200 and its bundle contains
+  the web-only Windows beta banner, the canonical v0.1.1 CTA, and the release
+  version marker. The Tauri runtime remains excluded from the banner.
+- Standard non-prerelease GitHub Release `v0.1.1` is live at
+  `https://github.com/dtman-gif/viewmaxxing/releases/tag/v0.1.1` with exactly
+  `Viewmaxxing_0.1.1_x64-setup.exe`, its `.sig`, and `latest.json`. The public
+  manifest returned HTTP 200, declared version `0.1.1`, pointed to the matching
+  installer URL, and contained a non-empty signature; the installer URL also
+  returned HTTP 200.
+- The installed v0.1.0 app was restarted and offered the signed v0.1.1 update.
+  After the user-confirmed install, the app relaunched, loaded the catalog, and
+  the installed executable reported ProductVersion/FileVersion `0.1.1`. The
+  new manual update control returned `Up to date`.
+- The updater private key stayed outside Git and was not opened, printed,
+  copied, hashed, or committed during this pass. Existing relay allowlists,
+  cookie/authorization stripping, identity checks, fail-closed behavior, and
+  zero-telemetry boundaries were not relaxed.
+- The full playback audit is still partial by design: a provider-blocked
+  Re:ZERO row stopped the bounded audit with 32,630 rows pending. The remaining
+  acceptance gate is optional post-update native playback/audio canary proof;
+  the updater test proves the installed-app release loop, not every provider.

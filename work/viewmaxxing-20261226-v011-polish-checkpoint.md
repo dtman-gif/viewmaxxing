@@ -44,19 +44,38 @@ dirty-state preservation is mandatory.
 - Full playback audit intentionally paused on one provider-blocked title with
   32,630 rows pending; it is not being called a complete catalog pass.
 
-## Still to do
+## Completed and current state
 
-- Review the staged file list and commit only the intended Viewmaxxing files.
-- Commit and push Viewmaxxing main, then publish the web `dist` through the
-  existing Wrangler Pages path.
-- Commit and push only the Maxxtopia release-registry/banner changes and verify
-  its main-branch deployment.
-- Create standard GitHub Release `v0.1.1` with the NSIS installer, `.sig`, and
-  `latest.json`; verify the public latest manifest and installer URL.
-- Run the installed v0.1.0 -> v0.1.1 updater canary if the installed v0.1.0
-  executable can be located without disturbing another running build.
-- Append final live URLs, commit IDs, deployment evidence, and any remaining
-  user-owned playback/audio gate to `RESILIENCE.md`.
+- Viewmaxxing source commit `a2aed87` was pushed to `dtman-gif/viewmaxxing`
+  `main`.
+- The isolated web build was deployed through the existing Wrangler Pages path;
+  `https://view.maxxtopia.com/` returned HTTP 200 and its live bundle contains
+  the beta-banner marker, canonical download CTA, and v0.1.1 release version.
+- Maxxtopia CTA commit `3314054` was pushed to `MaxxTopia/maxxtopia` `main`.
+  GitHub Actions deployment run `51875625813` completed successfully, and the
+  live `/viewmaxxing/` page points to the v0.1.1 installer without the old
+  v0.1.0 URL.
+- Standard, non-prerelease GitHub Release `v0.1.1` is live at
+  `https://github.com/dtman-gif/viewmaxxing/releases/tag/v0.1.1` with exactly
+  the NSIS installer, its `.sig`, and `latest.json` assets. The public manifest
+  returned HTTP 200 with version `0.1.1`, a matching installer URL, and a
+  non-empty updater signature; the installer URL returned HTTP 200.
+- The installed v0.1.0 app was restarted, offered the signed v0.1.1 update, and
+  completed the user-confirmed install. The relaunched installed executable
+  reports ProductVersion/FileVersion `0.1.1`, loaded the catalog, and the
+  manual updater check returned `Up to date`.
+- `RESILIENCE.md` has the final publication and updater evidence, including the
+  remaining playback acceptance boundary.
+
+## Remaining acceptance boundary
+
+- The full playback audit remains fail-closed on a provider-blocked Re:ZERO
+  row with 32,630 rows pending. This is not a source or packaging failure, but
+  it means the audit is not a complete catalog proof.
+- Post-update native playback/audio proof for Bad Boys, Snowfall, and Black
+  Clover remains a user-owned canary when desired. The prior v0.1.0 canary
+  evidence is recorded in `RESILIENCE.md`; the updater test itself proved the
+  installed-app release loop, not every media route.
 
 ## Security boundary
 
