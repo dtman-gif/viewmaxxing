@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
-import { checkForDesktopUpdate, DesktopUpdateNotice } from '../services/desktopUpdater';
+import {
+  checkForDesktopUpdate,
+  DESKTOP_UPDATE_READY_EVENT,
+  DesktopUpdateNotice,
+} from '../services/desktopUpdater';
 
 type InstallState = 'ready' | 'installing' | 'failed';
 
@@ -9,11 +13,22 @@ export function DesktopUpdatePrompt() {
 
   useEffect(() => {
     let cancelled = false;
+    const handleManualUpdate = (event: Event) => {
+      const detail = event instanceof CustomEvent
+        ? event.detail as DesktopUpdateNotice | undefined
+        : undefined;
+      if (detail) {
+        setInstallState('ready');
+        setUpdate(detail);
+      }
+    };
+    window.addEventListener(DESKTOP_UPDATE_READY_EVENT, handleManualUpdate);
     checkForDesktopUpdate().then(nextUpdate => {
       if (!cancelled && nextUpdate) setUpdate(nextUpdate);
     });
     return () => {
       cancelled = true;
+      window.removeEventListener(DESKTOP_UPDATE_READY_EVENT, handleManualUpdate);
     };
   }, []);
 

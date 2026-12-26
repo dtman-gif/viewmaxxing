@@ -1,6 +1,6 @@
 {
   "name": "viewmaxxing-web",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -27,6 +27,7 @@
     "audit:playback:edges:strict": "node scripts/playback_audit.mjs --mode edges --strict --require-duration",
     "audit:playback:admission": "node scripts/playback_admission_gate.mjs",
     "release:manifest": "node scripts/release_manifest.mjs",
+    "release:updater-manifest": "node scripts/tauri_updater_manifest.mjs",
     "release:check": "node scripts/playback_admission_gate.mjs",
     "build": "npm run audit:catalog:admission && npm run audit:featured && npm run audit:relay && npm run audit:anime && npm run audit:provider-health && npm run audit:safeguards && npm run audit:canary:contract && npm run audit:catalog:policy && npm run audit:api-boundary && npm run audit:watch-providers && tsc && vite build",
     "preview": "vite preview"

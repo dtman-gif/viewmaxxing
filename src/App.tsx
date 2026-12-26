@@ -15,6 +15,7 @@ import {
   getPlaybackStatusEventName,
 } from './services/playbackStatusService';
 import { DesktopUpdatePrompt } from './components/DesktopUpdatePrompt';
+import { DesktopBetaBanner } from './components/DesktopBetaBanner';
 import {
   AccountState,
   AccountUser,
@@ -772,6 +773,7 @@ export default function App() {
 
   return (
     <div className="flex flex-col min-h-screen ambient-bg text-gray-100 selection:bg-magenta selection:text-white">
+      <DesktopBetaBanner />
       {/* Top Navbar */}
       <Navbar
         searchQuery={searchQuery}

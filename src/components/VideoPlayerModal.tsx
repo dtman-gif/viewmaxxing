@@ -30,6 +30,7 @@ import {
   getSubtitleCssValues,
 } from '../services/playbackPreferences';
 import { SubtitleSettingsModal } from './SubtitleSettingsModal';
+import { PlaybackDiagnosticsPanel } from './PlaybackDiagnosticsPanel';
 
 interface DirectVideoPlayerProps {
   playback: DirectPlayback;
@@ -1153,29 +1154,32 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                   {directPlaybackError || 'Resolving a popup-free English stream...'}
                 </p>
                 {directPlaybackError && (
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    {availableServers.length > 1 && visibleServers.some(server => server.id !== activeServer.id) && (() => {
-                      const nextServer = availableServers.find(server =>
-                        server.id !== activeServer.id && !failedServerIds.includes(server.id)
-                      );
-                      return (
-                        <button
-                          type="button"
-                          onClick={handleNextServer}
-                          className="rounded-xl bg-magenta px-4 py-2 text-xs font-bold text-white transition hover:brightness-110"
-                        >
-                          Switch to {nextServer?.name || 'next route'} ▶
-                        </button>
-                      );
-                    })()}
-                    <button
-                      type="button"
-                      onClick={handleReconnect}
-                      className="rounded-xl border border-border bg-panel px-4 py-2 text-xs font-bold text-gray-200 transition hover:border-magenta/50 hover:text-white"
-                    >
-                      Retry direct playback
-                    </button>
-                  </div>
+                  <>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {availableServers.length > 1 && visibleServers.some(server => server.id !== activeServer.id) && (() => {
+                        const nextServer = availableServers.find(server =>
+                          server.id !== activeServer.id && !failedServerIds.includes(server.id)
+                        );
+                        return (
+                          <button
+                            type="button"
+                            onClick={handleNextServer}
+                            className="rounded-xl bg-magenta px-4 py-2 text-xs font-bold text-white transition hover:brightness-110"
+                          >
+                            Switch to {nextServer?.name || 'next route'} ▶
+                          </button>
+                        );
+                      })()}
+                      <button
+                        type="button"
+                        onClick={handleReconnect}
+                        className="rounded-xl border border-border bg-panel px-4 py-2 text-xs font-bold text-gray-200 transition hover:border-magenta/50 hover:text-white"
+                      >
+                        Retry direct playback
+                      </button>
+                    </div>
+                    <PlaybackDiagnosticsPanel />
+                  </>
                 )}
               </div>
             </div>

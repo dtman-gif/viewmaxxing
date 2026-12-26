@@ -1,6 +1,6 @@
 [package]
 name = "viewmaxxing"
-version = "0.1.0"
+version = "0.1.1"
 description = "Viewmaxxing native Windows client"
 authors = ["Maxxtopia"]
 edition = "2021"

@@ -334,6 +334,8 @@ export type PlaybackFailureCategory =
   | 'upstream_http_error'
   | 'hls_manifest_error';
 
+export const PLAYBACK_DIAGNOSTICS_EVENT = 'viewmaxxing:playback-diagnostics';
+
 export interface PlaybackRouteAttemptDiagnostic {
   provider: string;
   route: string;
@@ -376,6 +378,9 @@ function publishPlaybackDiagnostics(diagnostics: PlaybackDiagnostics): void {
   const snapshot = JSON.parse(JSON.stringify(diagnostics)) as PlaybackDiagnostics;
   lastPlaybackDiagnostics = snapshot;
   (globalThis as PlaybackDiagnosticsTarget).__VIEWMAXXING_PLAYBACK_DIAGNOSTICS__ = snapshot;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PLAYBACK_DIAGNOSTICS_EVENT, { detail: snapshot }));
+  }
 }
 
 export function getLastPlaybackDiagnostics(): PlaybackDiagnostics | null {

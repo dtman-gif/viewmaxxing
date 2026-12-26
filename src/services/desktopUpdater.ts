@@ -1,5 +1,8 @@
 import { isTauriRuntime } from './desktopBridge';
 
+export const DESKTOP_RELEASE_VERSION = '0.1.1';
+export const DESKTOP_UPDATE_READY_EVENT = 'viewmaxxing:desktop-update-ready';
+
 export interface DesktopUpdateNotice {
   version: string;
   notes: string;
@@ -13,7 +16,7 @@ function errorDetail(error: unknown): string {
 /**
  * Check the signed GitHub Releases manifest only inside the native shell.
  * Browser/Pages builds never contact the updater endpoint and a missing
- * release manifest is intentionally treated as a quiet no-op for v0.1.0.
+ * release manifest is intentionally treated as a quiet no-op for the beta.
  */
 export async function checkForDesktopUpdate(): Promise<DesktopUpdateNotice | null> {
   if (!isTauriRuntime()) return null;

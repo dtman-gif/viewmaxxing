@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Viewmaxxing",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.maxxtopia.viewmaxxing",
   "build": {
     "beforeDevCommand": "npm run dev -- --host 127.0.0.1",
@@ -37,7 +37,9 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "startMenuFolder": "Viewmaxxing",
+        "installerHooks": "./windows/hooks.nsh"
       }
     }
   },

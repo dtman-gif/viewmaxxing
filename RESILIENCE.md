@@ -2756,6 +2756,27 @@ payload, relay admission, DNS/transport, native frame, playhead, and audio as
 separate gates. A green resolver or allowlist check alone is not native playback
 proof.
 
+## Viewmaxxing v0.1.1 Windows beta polish - 2026-12-26
+
+- Added a collapsed local Diagnostics panel to the desktop and web player error
+  overlay. It exposes only sanitized route-attempt metadata and the existing
+  five-category failure vocabulary; copying debug info stays on-device.
+- Added a native-only version badge and manual signed update check, plus a
+  dismissible web-only Windows beta banner that is hidden in the Tauri runtime.
+- Bumped all release versions to 0.1.1 and added explicit current-user NSIS
+  Desktop/Start Menu shortcut creation and uninstall cleanup hooks using the
+  packaged executable icon.
+- The isolated v0.1.1 build passed the web build, TypeScript check, Rust check,
+  safeguard/contract suite, and signed Tauri NSIS packaging. The generated
+  installer, updater signature, and `latest.json` remain local until the
+  standard GitHub Release is published.
+- The full playback audit remains partial by design: one provider-blocked row
+  stopped the bounded audit with 32,630 rows pending. This does not replace
+  native frame, duration, advancing-playhead, and user audio proof.
+- The updater private key remains outside Git and was not opened, printed,
+  copied, hashed, or committed. The remaining acceptance gate is the live
+  `v0.1.0 -> v0.1.1` installed-app update and post-update playback canary.
+
 ## Dynamic TV routing and Tauri updater pre-release check - 2026-12-24
 
 - Generalized the TV fallback helper so every non-upcoming TV episode with a

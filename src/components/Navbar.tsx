@@ -1,6 +1,7 @@
 import React from 'react';
 import { AccountUser } from '../services/accountService';
 import { PlaybackState } from '../services/playbackStatusService';
+import { DesktopUpdateControl } from './DesktopUpdateControl';
 
 interface NavbarProps {
   searchQuery: string;
@@ -128,6 +129,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             </kbd>
           )}
         </div>
+
+        <DesktopUpdateControl />
 
         {/* Watch History Drawer Trigger */}
         <button
