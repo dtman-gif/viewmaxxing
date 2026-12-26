@@ -4,15 +4,6 @@ const SUPAH_NINJAS_DIRECT_VAULT: Record<string, string> = {
   's1e1': 'https://ia600407.us.archive.org/24/items/nicktoons-airings-2014-2018/Nicktoons%20Airing%20Supah%20Ninjas%20June%208%2C%202014%20at%20402am%20%28SD%20X2%20Version%29%20%28RECREATION%29.mp4',
 };
 
-// These records still use the verified TMDB route while their AniList/Hianime
-// identity is being reviewed. Titles with a valid AniList identity now use the
-// native Hianime -> MegaVid fallback chain instead of being forced through a
-// separate TV lookup.
-const ANIME_TMDB_FALLBACK_IDS = new Set([
-  'overlord-anime',
-  'slime-isekai-anime',
-]);
-
 export function normalizeSearchText(value: string): string {
   return value
     .toLowerCase()
@@ -336,10 +327,6 @@ export function getServersForItem(item: MediaItem, season = 1, episode = 1): Str
   // contains episodes 1-11, so do not expose a dead Dub button for 12-22.
   if (item.id === 'sakamoto-days') {
     return appendTvProviderFallbacks(item, [byId('vidnest-english')].filter(Boolean) as StreamServer[]);
-  }
-
-  if (ANIME_TMDB_FALLBACK_IDS.has(item.id)) {
-    return appendTvProviderFallbacks(item, [byId('vidnest-standard')].filter(Boolean) as StreamServer[]);
   }
 
   if (isAnimeSeries) {
@@ -7633,6 +7620,7 @@ const SEARCH_ALIASES: Record<string, string[]> = {
   'joker-folie-a-deux': ['Joker 2', 'Joker Folie a Deux'],
   'jujutsu-kaisen-series': ['Jujutsu Kaisen', 'JJK', 'Shibuya Incident'],
   'dragon-ball-super': ['Dragon Ball Super', 'DBS'],
+  'black-clover-series': ['Black Clover', 'Black Clover Season 5', 'Black Clover S5'],
   'the-office': ['The Office US', 'The Office'],
   'succession': ['Succession'],
   'the-wire': ['The Wire'],

@@ -2992,3 +2992,69 @@ proof.
   blocked during the provider incident, capture the in-app/local route
   diagnostic and the provider-health result rather than treating it as a
   packaging failure.
+
+## Shared playback-pause and anime identity repair - 2026-12-26
+
+- The latest installed-app evidence separated three issues: Snowfall S01E02
+  reached the shared provider rate-limit pause after fanning out across routes;
+  Overlord S01E11 was still entering the legacy TMDB/FlixHQ TV fallback even
+  though it has verified AniList anime identities; and Black Clover's unified
+  card was difficult to find when searching for its newest season.
+- Removed the title-specific anime-to-TMDB exception. Any admitted anime with
+  its AniList season identities now uses the generic verified anime dub/sub
+  route policy, so Overlord and future anime records receive the same behavior
+  without a title-name special case. The safeguard contract now verifies
+  Overlord S01E11 resolves to AniList identity `20832` and does not silently
+  cross into FlixHQ TV playback.
+- Structured `provider_playback_paused` responses, and the older
+  `provider_rate_limited` envelope after the shared resolver-egress cooldown
+  is recorded, now stop route fan-out and healthy-route retry immediately.
+  The player keeps the local diagnostic and shows that the approved provider
+  set is paused, instead of spending the user's cooldown window on every
+  neighboring route. Normal transient network/socket retry behavior and all
+  existing allowlists, identity checks, cookie/auth stripping, and
+  zero-telemetry behavior remain unchanged.
+- Added Black Clover search aliases for `Black Clover Season 5` and `Black
+  Clover S5`, plus a multi-season card label showing the latest season and
+  episode count. The safeguard contract covers the season-search alias.
+- Verification passed in this isolated worktree: `npm run build` (all catalog,
+  relay, anime, provider-health, safeguard, canary, policy, API-boundary, and
+  watch-provider contracts plus Vite production build), `npx tsc --noEmit`,
+  `cargo check --manifest-path src-tauri/Cargo.toml`,
+  `node --check scripts/playback_audit.mjs`, and `git diff --check`.
+- Public state is unchanged: v0.1.3 remains the live release and this repair
+  has not been committed, pushed, deployed, or packaged. The refreshed public
+  provider-health endpoint still reports HTTP 503, zero of six approved routes
+  healthy, and a shared `provider-network` / `rate_limited` incident with the
+  VidNest resolver egress. That is why source/contract success cannot yet be
+  reported as native playback success.
+- Remaining acceptance gates, after provider recovery, are installed-app
+  canaries for Snowfall S01E02, Overlord S01E11 (dub and/or sub), Black Clover
+  S05E01/S05E02, and a Blue Lock regression, with frames/audio/advancing
+  playhead and the in-app route diagnostics captured for any failure. Bad Boys
+  Ride or Die twice plus a mid-movie seek remains outstanding from the prior
+  release gate.
+
+## v0.1.4 updater and diagnostics review
+
+- The desktop updater version fallback now reads the package version. Manual
+  checks distinguish an unavailable update service from a confirmed current
+  installation. Startup and manual checks share one bounded request, and the
+  update prompt rejects duplicate install actions while installation is active.
+- The local diagnostics copy button reports clipboard failure and expands the
+  trace so the user can read it. The outer resolution retry now respects the
+  shared provider pause even when the error otherwise looks retryable.
+- `node scripts/desktop_updater_contract_test.mjs` verifies desktop-only
+  checks, confirmed-current/offline states, shared requests, installed-version
+  fallback, and mocked install/relaunch. Run it alongside `npm run build`,
+  `npx tsc --noEmit`, `cargo check --manifest-path src-tauri/Cargo.toml`,
+  and the documented catalog/relay checks before publishing.
+- This review uses the isolated `_viewmaxxing-identity-live` worktree. The
+  public release was confirmed as v0.1.3 before packaging v0.1.4. The
+  actual signed update and installed-app acceptance still require verification.
+- The v0.1.4 signed NSIS build succeeded using the existing external updater
+  signing key. The updater manifest generator now also copies the signed
+  installer to `Viewmaxxing_latest_x64-setup.exe` for a stable public download
+  link. Upload this alias alongside the versioned installer, its `.sig`, and
+  `latest.json` in each future desktop release. The manifest must continue
+  pointing at the versioned installer; the alias is byte-identical.

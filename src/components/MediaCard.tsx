@@ -15,6 +15,9 @@ const optimizePosterUrl = (url: string) =>
 export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick, isHidden, onToggleHidden, priority = false }) => {
   const [imageSrc, setImageSrc] = useState<string>(optimizePosterUrl(item.poster));
   const [hasError, setHasError] = useState<boolean>(false);
+  const latestSeason = item.seasons?.reduce((latest, season) =>
+    !latest || season.seasonNumber > latest.seasonNumber ? season : latest,
+  );
 
   const handleImageError = () => {
     setImageSrc('');
@@ -143,6 +146,14 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick, isHidden, o
             <>
               <span className="text-gray-600">•</span>
               <span className="text-gray-300">{item.seasonsCount} {item.seasonsCount === 1 ? 'Season' : 'Seasons'}</span>
+            </>
+          )}
+          {latestSeason && item.seasonsCount && item.seasonsCount > 1 && (
+            <>
+              <span className="text-gray-600">•</span>
+              <span className="text-magenta-200" title={`Season ${latestSeason.seasonNumber} has ${latestSeason.episodeCount} episodes`}>
+                Latest S{latestSeason.seasonNumber} · {latestSeason.episodeCount} eps
+              </span>
             </>
           )}
         </div>

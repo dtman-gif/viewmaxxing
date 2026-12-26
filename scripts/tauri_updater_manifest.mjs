@@ -18,6 +18,8 @@ if (!version || !bundleDirectory || !outputPath) {
 }
 
 const installerName = `Viewmaxxing_${version}_x64-setup.exe`;
+const installerPath = path.join(bundleDirectory, installerName);
+const latestInstallerPath = path.join(bundleDirectory, 'Viewmaxxing_latest_x64-setup.exe');
 const signaturePath = path.join(bundleDirectory, `${installerName}.sig`);
 const signature = fs.readFileSync(signaturePath, 'utf8').trim();
 if (!signature) throw new Error(`Updater signature is empty: ${signaturePath}`);
@@ -35,5 +37,7 @@ const manifest = {
 };
 
 fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+fs.copyFileSync(installerPath, latestInstallerPath);
 fs.writeFileSync(outputPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 console.log(`Wrote updater manifest: ${outputPath}`);
+console.log(`Wrote stable Windows download: ${latestInstallerPath}`);

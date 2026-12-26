@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   checkForDesktopUpdate,
   DESKTOP_UPDATE_READY_EVENT,
@@ -10,6 +10,7 @@ type InstallState = 'ready' | 'installing' | 'failed';
 export function DesktopUpdatePrompt() {
   const [update, setUpdate] = useState<DesktopUpdateNotice | null>(null);
   const [installState, setInstallState] = useState<InstallState>('ready');
+  const installing = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -17,14 +18,14 @@ export function DesktopUpdatePrompt() {
       const detail = event instanceof CustomEvent
         ? event.detail as DesktopUpdateNotice | undefined
         : undefined;
-      if (detail) {
+      if (detail && !installing.current) {
         setInstallState('ready');
         setUpdate(detail);
       }
     };
     window.addEventListener(DESKTOP_UPDATE_READY_EVENT, handleManualUpdate);
-    checkForDesktopUpdate().then(nextUpdate => {
-      if (!cancelled && nextUpdate) setUpdate(nextUpdate);
+    checkForDesktopUpdate().then(result => {
+      if (!cancelled && !installing.current && result.status === 'ready') setUpdate(result.update);
     });
     return () => {
       cancelled = true;
@@ -35,10 +36,13 @@ export function DesktopUpdatePrompt() {
   if (!update) return null;
 
   const installUpdate = async () => {
+    if (installing.current) return;
+    installing.current = true;
     setInstallState('installing');
     try {
       await update.install();
     } catch (error) {
+      installing.current = false;
       console.debug('[ViewMaxxing][updater] install failed', {
         detail: error instanceof Error ? error.message : String(error),
       });

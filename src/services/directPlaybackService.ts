@@ -578,6 +578,24 @@ class ProviderRequestError extends Error {
   }
 }
 
+/**
+ * The Pages resolver uses this response for a shared, short-lived provider
+ * incident. The current edge can report that incident either as the newer
+ * provider_playback_paused envelope or as provider_rate_limited before the
+ * shared resolver-egress cooldown has been recorded. Trying every neighboring
+ * route after either form only burns the user's cooldown window and produces
+ * a misleading cascade.
+ */
+export function isSharedProviderPlaybackPaused(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : '';
+  const providerCode = error instanceof ProviderRequestError ? error.code : '';
+  const sharedRateLimitEnvelope = providerCode === 'provider_playback_paused'
+    || (providerCode === 'provider_rate_limited' && isResolverEgressBlocked());
+  return sharedRateLimitEnvelope
+    || /provider_playback_paused|approved provider routes recover|new playback is temporarily unavailable/i.test(message)
+    || (isResolverEgressBlocked() && /provider_rate_limited|rate.?limit|cooling down/i.test(message));
+}
+
 type PlaybackProbeReporter = (
   failureCategory: PlaybackFailureCategory,
   detail?: string,
@@ -2079,6 +2097,7 @@ export async function resolveDirectVidNestPlayback(
       lastError = error;
       const diagnosticCategory = lastPlaybackFailureCategory(diagnostics);
       const retryableHealthyRouteFailure = canRetryHealthyExplicitRoute
+        && !isSharedProviderPlaybackPaused(error)
         && diagnosticCategory !== 'episode_not_found'
         && diagnosticCategory !== 'relay_allowlist_blocked'
         && (diagnosticCategory === 'timeout'
@@ -2088,7 +2107,7 @@ export async function resolveDirectVidNestPlayback(
         ? error.retryable || retryableHealthyRouteFailure
         : (error instanceof Error && /timed out|temporarily|unavailable|upstream|network|provider request failed/i.test(error.message))
           || retryableHealthyRouteFailure;
-      if (!retryable || attempt === maxAttempts - 1) {
+      if (isSharedProviderPlaybackPaused(error) || !retryable || attempt === maxAttempts - 1) {
         finishPlaybackDiagnostics(diagnostics, 'failed', lastPlaybackFailureCategory(diagnostics));
         throw error;
       }
@@ -2303,6 +2322,7 @@ async function resolveAnimePlayback(
       lastProviderError = error;
       rememberProviderFailure(providerRoute.id, error, scope);
       recordProviderOutcome(providerRoute.id, false);
+      if (isSharedProviderPlaybackPaused(error)) throw error;
       // A shared resolver edge can burn most of the anime budget before the
       // independent MegaVid/Gogo lane is reached. Promote that lane after a
       // bounded upstream failure; its own identity and HLS canary checks still
@@ -2675,6 +2695,7 @@ async function resolveDirectVidNestPlaybackWithIdentity(
       lastProviderError = error;
       rememberProviderFailure(provider, error, providerScope);
       recordProviderOutcome(provider, false);
+      if (isSharedProviderPlaybackPaused(error)) throw error;
     } finally {
       finishPlaybackRouteAttempt(
         diagnostics,

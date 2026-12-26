@@ -179,7 +179,7 @@ try {
       }],
     }],
   };
-  const { CATALOG, getAutomaticFallbackServer, getServersForItem } = mediaModule;
+  const { CATALOG, getAutomaticFallbackServer, getServersForItem, searchCatalog } = mediaModule;
   const providerPolicySource = await readFile(
     path.join(repoRoot, 'functions/_shared/providerPolicy.ts'),
     'utf8',
@@ -203,7 +203,16 @@ try {
   const theOriginals = CATALOG.find(item => item.id === 'the-originals');
   assertDynamicTvFlixRoute(theOriginals, 2, 7, '46896', 'The Originals S02E07');
   const overlord = CATALOG.find(item => item.id === 'overlord-anime');
-  assertDynamicTvFlixRoute(overlord, 1, 11, '64196', 'Overlord S01E11');
+  const overlordServers = overlord ? getServersForItem(overlord, 1, 11) : [];
+  assert(
+    overlordServers.map(server => server.id).join(',') === 'vidnest-dub,vidnest-sub',
+    'Overlord must use its verified anime audio routes instead of the legacy TMDB TV fallback',
+  );
+  assert(
+    overlordServers[0]?.getEmbedUrl(overlord, 1, 11).includes('/anime/20832/11/dub'),
+    'Overlord S01E11 must retain its AniList episode identity',
+  );
+  assert(!overlordServers.some(server => server.id === 'vidnest-flixhq'), 'Overlord must not silently cross from anime audio into FlixHQ TV playback');
   const subOnlyServers = getServersForItem(contractAnime, 1, 1);
   assert(subOnlyServers.length === 1 && subOnlyServers[0].audio === 'sub', 'episode-level audio certification must hide an unverified dub route');
   contractAnime.seasons[0].episodes[0].verifiedAudio = ['dub', 'sub'];
@@ -235,6 +244,7 @@ try {
   assert(blackCloverServers.map(server => server.audio).join(',') === 'dub,sub', 'Black Clover Season 5 must keep dub-first route ordering when admitted');
   assert(blackCloverServers[0].getEmbedUrl(blackClover, 5, 1).includes('/anime/195604/1/dub'), 'Black Clover Season 5 must use the new AniList identity');
   blackCloverEpisode.playbackAvailable = false;
+  assert(searchCatalog('Black Clover Season 5').some(item => item.id === 'black-clover-series'), 'Black Clover Season 5 search must resolve to the unified franchise card');
 
   const fallTwo = CATALOG.find(item => item.id === 'fall-2-deadpoint-2026');
   assert(fallTwo?.tmdbId === '1101412', 'Fall 2: Deadpoint must be admitted with its canonical TMDB identity');

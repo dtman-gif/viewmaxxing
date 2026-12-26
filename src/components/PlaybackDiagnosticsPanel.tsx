@@ -73,9 +73,13 @@ async function copyText(value: string): Promise<boolean> {
   textarea.style.left = '-9999px';
   document.body.appendChild(textarea);
   textarea.select();
-  const copied = document.execCommand('copy');
-  textarea.remove();
-  return copied;
+  try {
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
 }
 
 export function PlaybackDiagnosticsPanel() {
@@ -83,7 +87,7 @@ export function PlaybackDiagnosticsPanel() {
     sanitizeDiagnostics(getLastPlaybackDiagnostics()),
   );
   const [expanded, setExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   useEffect(() => {
     const handleDiagnostics = (event: Event) => {
@@ -105,8 +109,9 @@ export function PlaybackDiagnosticsPanel() {
 
   const handleCopy = async () => {
     const didCopy = await copyText(debugInfo);
-    setCopied(didCopy);
-    window.setTimeout(() => setCopied(false), 1800);
+    setCopyStatus(didCopy ? 'copied' : 'failed');
+    if (!didCopy) setExpanded(true);
+    window.setTimeout(() => setCopyStatus('idle'), 3000);
   };
 
   return (
@@ -130,7 +135,7 @@ export function PlaybackDiagnosticsPanel() {
           onClick={() => void handleCopy()}
           className="shrink-0 rounded-lg border border-white/10 px-2.5 py-1.5 text-[10px] font-bold text-gray-300 transition hover:border-magenta/50 hover:text-white focus:outline-none focus:ring-2 focus:ring-magenta/60"
         >
-          {copied ? 'Copied' : 'Copy debug info'}
+          {copyStatus === 'copied' ? 'Copied' : copyStatus === 'failed' ? 'Copy failed · Retry' : 'Copy debug info'}
         </button>
       </div>
 

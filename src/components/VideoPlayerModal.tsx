@@ -13,6 +13,7 @@ import {
   recordDirectPlaybackOutcome,
   resolveDirectVidNestPlayback,
   recordPlaybackRouteFailure,
+  isSharedProviderPlaybackPaused,
 } from '../services/directPlaybackService';
 import { clearPlaybackQuarantine } from '../services/playbackQuarantine';
 import { recordPlaybackEvidence } from '../services/playbackStatusService';
@@ -53,6 +54,9 @@ function playbackErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : '';
   if (/temporarily quarantined|failed verification/i.test(message)) {
     return 'This title is temporarily paused after a failed playback check. Try again after the safety window or use another title.';
+  }
+  if (isSharedProviderPlaybackPaused(error)) {
+    return 'Approved playback routes are temporarily paused after a provider rate limit. Retry in a few seconds; automatic failover stopped to avoid burning every route.';
   }
   if (/rate.?limit|cooling down|provider_(?:rate_limited|circuit_open)/i.test(message)) {
     return 'Playback routes are cooling down after a provider rate limit. Try again in a few seconds.';
@@ -727,9 +731,11 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setReloadNonce(value => value + 1);
   };
 
-  const markActiveServerFailed = (showTimeout = true): boolean => {
+  const markActiveServerFailed = (showTimeout = true, allowAutomaticFallback = true): boolean => {
     if (!activeServer) return false;
-    const nextServer = getAutomaticFallbackServer(availableServers, activeServer, failedServerIds);
+    const nextServer = allowAutomaticFallback
+      ? getAutomaticFallbackServer(availableServers, activeServer, failedServerIds)
+      : undefined;
     setFailedServerIds(previous => previous.includes(activeServer.id)
       ? previous
       : [...previous, activeServer.id]
@@ -859,7 +865,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
         const reason = playbackErrorMessage(error);
         recordCurrentPlaybackEvidence('failed', activeServer?.id, undefined, reason);
         setDirectPlaybackError(reason);
-        const movedToNextServer = markActiveServerFailed(false);
+        const movedToNextServer = markActiveServerFailed(false, !isSharedProviderPlaybackPaused(error));
         if (!movedToNextServer) setIsLoading(false);
       });
 

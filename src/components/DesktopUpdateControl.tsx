@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   checkForDesktopUpdate,
   DESKTOP_RELEASE_VERSION,
@@ -7,11 +7,14 @@ import {
 } from '../services/desktopUpdater';
 import { isTauriRuntime } from '../services/desktopBridge';
 
-type CheckState = 'idle' | 'checking' | 'ready' | 'current';
+type CheckState = 'idle' | 'checking' | 'ready' | 'current' | 'unavailable';
 
 export function DesktopUpdateControl({ className = '' }: { className?: string }) {
   const [version, setVersion] = useState(DESKTOP_RELEASE_VERSION);
   const [state, setState] = useState<CheckState>('idle');
+  const resetTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
 
   useEffect(() => {
     if (!isTauriRuntime()) return undefined;
@@ -30,14 +33,15 @@ export function DesktopUpdateControl({ className = '' }: { className?: string })
   if (!isTauriRuntime()) return null;
 
   const checkUpdates = async () => {
+    window.clearTimeout(resetTimer.current);
     setState('checking');
-    const update: DesktopUpdateNotice | null = await checkForDesktopUpdate();
-    if (update) {
-      window.dispatchEvent(new CustomEvent<DesktopUpdateNotice>(DESKTOP_UPDATE_READY_EVENT, { detail: update }));
+    const result = await checkForDesktopUpdate();
+    if (result.status === 'ready') {
+      window.dispatchEvent(new CustomEvent<DesktopUpdateNotice>(DESKTOP_UPDATE_READY_EVENT, { detail: result.update }));
       setState('ready');
     } else {
-      setState('current');
-      window.setTimeout(() => setState('idle'), 2200);
+      setState(result.status);
+      resetTimer.current = window.setTimeout(() => setState('idle'), 4000);
     }
   };
 
@@ -54,7 +58,7 @@ export function DesktopUpdateControl({ className = '' }: { className?: string })
         title="Check for Viewmaxxing updates"
         aria-label="Check for Viewmaxxing updates"
       >
-        {state === 'checking' ? 'Checking…' : state === 'ready' ? 'Update ready' : state === 'current' ? 'Up to date' : 'Check for updates'}
+        <span role="status">{state === 'checking' ? 'Checking…' : state === 'ready' ? 'Update ready' : state === 'current' ? 'Up to date' : state === 'unavailable' ? 'Check failed · Retry' : 'Check for updates'}</span>
       </button>
     </div>
   );
