@@ -2948,3 +2948,47 @@ proof.
   to deploy/publish the matching source only after explicit release direction,
   then run the installed-app canary for those cases plus Black Clover S01E01 to
   S01E02.
+
+## Viewmaxxing v0.1.3 live publication - 2026-12-26
+
+- The playback failover, FlixHQ policy, dynamic TV identity, lower-left updater
+  control, and local search debounce repair was versioned to `0.1.3` across
+  `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and
+  `src-tauri/tauri.conf.json`. The release source commit is `c7437cd`.
+- The source commit was pushed to `origin/main`, and the matching `dist` was
+  deployed to Cloudflare Pages at
+  `https://535f4d05.viewmaxxing.pages.dev`. The custom domain
+  `https://view.maxxtopia.com` returned HTTP 200 after deployment. The live
+  FlixHQ TV endpoint now passes provider policy and reaches the shared provider
+  health gate; it no longer returns the former `provider_disabled` response.
+- Signed NSIS artifacts were built from the isolated worktree with the
+  protected updater key referenced outside the repository and never printed,
+  copied, or committed. Because the system C: volume was full, the clean Rust
+  target was relocated to E:. The artifact paths are:
+  `E:\viewmaxxing-v0.1.3-target\release\bundle\nsis\Viewmaxxing_0.1.3_x64-setup.exe`,
+  `E:\viewmaxxing-v0.1.3-target\release\bundle\nsis\Viewmaxxing_0.1.3_x64-setup.exe.sig`,
+  and
+  `E:\viewmaxxing-v0.1.3-target\release\bundle\nsis\latest.json`.
+- Standard non-prerelease GitHub Release `v0.1.3` is live at
+  `https://github.com/dtman-gif/viewmaxxing/releases/tag/v0.1.3` with exactly
+  the NSIS installer, updater signature, and `latest.json`. The public latest
+  manifest returned HTTP 200, declared version `0.1.3`, pointed to the v0.1.3
+  installer, contained a non-empty updater signature, and both the installer
+  and `.sig` endpoints returned HTTP 200.
+- The release/build gates passed: `npm run build`, `npx tsc --noEmit`,
+  `cargo check`, `node --check scripts/playback_audit.mjs`,
+  `npm run audit:catalog`, `npm run audit:relay`, `git diff --check`, and the
+  signed `npm run desktop:build`. This proves source/build/publication
+  readiness, not native playback success.
+- A live upstream provider incident remains separate from the release: the
+  refreshed provider-health endpoint currently reports HTTP 503, zero of six
+  approved routes healthy, and a shared `provider-network` / `rate_limited`
+  failure domain. The app is fail-closed while that incident is active.
+- Remaining user-owned acceptance gates are to install or update to v0.1.3,
+  open the app, confirm catalog load and manual update-check behavior, then
+  test Bad Boys Ride or Die twice plus a mid-movie seek, Snowfall S01E01 and
+  S01E02 with FlixHQ visible and advancing frames/audio, Overlord S01E11, and
+  Black Clover S01E01 English dub followed by S01E02. If a route is still
+  blocked during the provider incident, capture the in-app/local route
+  diagnostic and the provider-health result rather than treating it as a
+  packaging failure.
