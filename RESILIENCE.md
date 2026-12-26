@@ -2863,3 +2863,22 @@ proof.
   `playbackProof: unverified`. This is an upstream provider-health condition,
   not a deployment or route-list failure. Native frames, duration, advancing
   playhead, and audio for the newly deployed build remain unverified.
+
+## Web and desktop release coupling - 2026-12-26
+
+- Locked release expectation from Diggy: a Viewmaxxing web deployment is not a
+  complete release handoff by itself. The matching desktop build must be built
+  from the same source commit, signed and published when the protected updater
+  key is authorized, and opened locally for acceptance.
+- For commit `471fc337`, the web deployment is live and the fresh local desktop
+  executable was built from the same source with `tauri build --no-bundle
+  --no-sign` and opened successfully. The executable reports version `0.1.1`
+  and remains at the isolated worktree target path; the installed Start Menu
+  `0.1.1` application was not overwritten.
+- A public desktop update is still pending because this pass did not access the
+  protected updater private key and therefore did not create a signed NSIS
+  installer, `.sig`, or `latest.json`. Do not claim desktop-live until those
+  artifacts are published and the installed app self-update is verified.
+- The next desktop release action is an explicitly authorized signed version
+  bump (normally `0.1.2`) from the same source commit, followed by opening the
+  installed result and running the movie, TV, and dubbed-anime canaries.
