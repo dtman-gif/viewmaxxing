@@ -138,6 +138,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             >
               <option value="popular">🔥 Popular / Featured</option>
               <option value="diggys-favorites">⭐ Diggy's Favorites</option>
+              <option value="recently-added">Recently Added</option>
               <option value="newest">✨ Newest Release</option>
               <option value="oldest">📜 Oldest / Classic</option>
               <option value="rating">★ Highest Rated</option>

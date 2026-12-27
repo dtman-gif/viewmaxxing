@@ -105,5 +105,6 @@ export interface WatchProgress {
   seasonNumber?: number;
   episodeNumber?: number;
   episodeTitle?: string;
+  positionSeconds?: number;
   timestamp: number;
 }

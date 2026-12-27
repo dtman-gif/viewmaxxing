@@ -41,6 +41,7 @@ type SyncState = {
     seasonNumber?: number;
     episodeNumber?: number;
     episodeTitle?: string;
+    positionSeconds?: number;
     timestamp: number;
   }>;
   watchedKeys: string[];
@@ -192,6 +193,8 @@ function sanitizeState(input: Record<string, unknown>): SyncState {
       ...(typeof entry.seasonNumber === 'number' && Number.isInteger(entry.seasonNumber) ? { seasonNumber: entry.seasonNumber } : {}),
       ...(typeof entry.episodeNumber === 'number' && Number.isInteger(entry.episodeNumber) ? { episodeNumber: entry.episodeNumber } : {}),
       ...(safeString(entry.episodeTitle, 240) ? { episodeTitle: safeString(entry.episodeTitle, 240) } : {}),
+      ...(typeof entry.positionSeconds === 'number' && Number.isFinite(entry.positionSeconds) && entry.positionSeconds >= 0 && entry.positionSeconds <= 86400
+        ? { positionSeconds: Math.floor(entry.positionSeconds) } : {}),
       timestamp,
     }];
   });

@@ -35,6 +35,39 @@ try {
 
   const healthModule = await import(pathToFileURL(bundlePath).href);
   const mediaModule = await import(pathToFileURL(mediaBundlePath).href);
+  const statusBundlePath = path.join(tempRoot, 'playbackStatusService.mjs');
+  await build({
+    absWorkingDir: repoRoot,
+    entryPoints: ['src/services/playbackStatusService.ts'],
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    outfile: statusBundlePath,
+    logLevel: 'silent',
+  });
+  const status = await import(pathToFileURL(statusBundlePath).href);
+  let storageReads = 0;
+  const savedStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem() { storageReads++; return '{}'; } },
+  });
+  try {
+    const report = status.getPlaybackReport(mediaModule.CATALOG);
+    assert(report.titleCount === mediaModule.CATALOG.length, 'catalog playback report must contain every title');
+    assert(storageReads <= 2, 'catalog playback report must parse local evidence once, not once per episode');
+  } finally {
+    if (savedStorage) Object.defineProperty(globalThis, 'localStorage', savedStorage);
+    else delete globalThis.localStorage;
+  }
+  for (const [query, id] of [
+    ['Black Clover Season 5', 'black-clover-series'],
+    ['Snowfall Season 2', 'snowfall'],
+    ['Blue Lock S2', 'blue-lock'],
+  ]) {
+    assert(mediaModule.searchCatalog(query).some(item => item.id === id), `Season search failed: ${query}`);
+  }
+
   const {
     getProviderHealthReason,
     getProviderHealthState,

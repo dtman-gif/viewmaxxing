@@ -75,6 +75,9 @@ export const WatchHistoryModal: React.FC<WatchHistoryModalProps> = ({
                       ? 'Movie'
                       : `Season ${h.seasonNumber || 1} · Ep ${h.episodeNumber || 1}${h.episodeTitle ? ` · ${h.episodeTitle}` : ''}`}
                   </p>
+                  {Number.isFinite(h.positionSeconds) && (h.positionSeconds || 0) > 0 && (
+                    <p className="mt-1 text-xs text-gray-500">Resume at {Math.floor(h.positionSeconds! / 60)}:{String(h.positionSeconds! % 60).padStart(2, '0')}</p>
+                  )}
                 </div>
                 <div className="flex items-center space-x-1.5 shrink-0">
                   <button

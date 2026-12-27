@@ -55,7 +55,13 @@ try {
     return {
       version: '9.0.0',
       body: 'Test release',
-      async downloadAndInstall() { calls.install++; },
+      async downloadAndInstall(progress) {
+        calls.install++;
+        progress({ event: 'Started', data: { contentLength: 100 } });
+        progress({ event: 'Progress', data: { chunkLength: 25 } });
+        progress({ event: 'Finished' });
+      },
+      async close() { calls.close = (calls.close || 0) + 1; },
     };
   };
   const before = calls.check;
@@ -66,7 +72,12 @@ try {
   assert.equal(calls.check, before + 1);
   assert.equal(result.status, 'ready');
   assert.equal(result.update.version, '9.0.0');
-  await result.update.install();
+  const progress = [];
+  await Promise.all([result.update.install(value => progress.push(value)), result.update.install()]);
+  assert.deepEqual(progress, [{ phase: 'downloading' }, { phase: 'downloading', percent: 25 }, { phase: 'installing' }]);
+  assert.equal((await updater.checkForDesktopUpdate()).update, result.update, 'ready notice is shared');
+  await result.update.dismiss();
+  assert.equal(calls.close, 1);
   assert.deepEqual({ install: calls.install, relaunch: calls.relaunch }, { install: 1, relaunch: 1 });
   console.log('Desktop updater contract passed: runtime-only checks, current/offline status, shared check, and install/relaunch.');
 } finally {

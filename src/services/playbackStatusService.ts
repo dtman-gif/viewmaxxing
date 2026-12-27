@@ -332,8 +332,8 @@ function isRecentFailure(evidence: PlaybackEvidence | undefined, now: number): b
   );
 }
 
-function episodeReport(item: MediaItem, seasonNumber: number, episode: Episode, now: number): PlaybackEpisodeReport {
-  const evidence = getPlaybackEvidence(item.id, item.kind, seasonNumber, episode.episodeNumber);
+function episodeReport(item: MediaItem, seasonNumber: number, episode: Episode, now: number, evidenceMap: Record<string, PlaybackEvidence>): PlaybackEpisodeReport {
+  const evidence = evidenceMap[getPlaybackEvidenceKey(item.id, item.kind, seasonNumber, episode.episodeNumber)];
   const catalogBlock = catalogReason(item, episode);
   if (catalogBlock) {
     return {
@@ -385,13 +385,17 @@ function episodeReport(item: MediaItem, seasonNumber: number, episode: Episode, 
 }
 
 export function getTitlePlaybackReport(item: MediaItem, now = Date.now()): PlaybackTitleReport {
+  return buildTitlePlaybackReport(item, now, readEvidenceMap());
+}
+
+function buildTitlePlaybackReport(item: MediaItem, now: number, evidenceMap: Record<string, PlaybackEvidence>): PlaybackTitleReport {
   const seasons = item.kind === 'Movie' ? [] : item.seasons || [];
   const episodes = seasons.flatMap(season => season.episodes.map(episode =>
-    episodeReport(item, season.seasonNumber, episode, now),
+    episodeReport(item, season.seasonNumber, episode, now, evidenceMap),
   ));
 
   if (item.kind === 'Movie' || episodes.length === 0) {
-    const evidence = getPlaybackEvidence(item.id, item.kind);
+    const evidence = evidenceMap[getPlaybackEvidenceKey(item.id, item.kind)];
     const catalogBlock = catalogReason(item);
     const evidenceProofState = getPlaybackEvidenceProofState(evidence, now);
     const state: PlaybackState = catalogBlock
@@ -462,8 +466,9 @@ export function getTitlePlaybackReport(item: MediaItem, now = Date.now()): Playb
 }
 
 export function getPlaybackReport(items: MediaItem[], now = Date.now()): PlaybackReport {
+  const evidenceMap = readEvidenceMap();
   const titles = items
-    .map(item => getTitlePlaybackReport(item, now))
+    .map(item => buildTitlePlaybackReport(item, now, evidenceMap))
     .sort((a, b) => {
       const stateRank: Record<PlaybackState, number> = { down: 0, limited: 1, clear: 2 };
       return stateRank[a.state] - stateRank[b.state] || a.item.title.localeCompare(b.item.title);

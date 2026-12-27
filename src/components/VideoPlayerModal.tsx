@@ -40,6 +40,8 @@ interface DirectVideoPlayerProps {
   onReady: () => void;
   onVisualReady?: () => void;
   onPlaybackEvidence?: (durationSeconds: number) => void;
+  resumeSeconds?: number;
+  onProgress?: (seconds: number) => void;
   onError: (reason?: string) => void;
   onEnded?: () => void;
   minimumDurationSeconds: number;
@@ -100,6 +102,8 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
   onReady,
   onVisualReady,
   onPlaybackEvidence,
+  resumeSeconds = 0,
+  onProgress,
   onError,
   onEnded,
   minimumDurationSeconds,
@@ -113,6 +117,8 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
   const onReadyRef = useRef(onReady);
   const onVisualReadyRef = useRef(onVisualReady);
   const onPlaybackEvidenceRef = useRef(onPlaybackEvidence);
+  const onProgressRef = useRef(onProgress);
+  const resumeSecondsRef = useRef(resumeSeconds);
   const onErrorRef = useRef(onError);
   const onNeedUserGestureRef = useRef(onNeedUserGesture);
   const minimumDurationRef = useRef(minimumDurationSeconds);
@@ -133,6 +139,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     onReadyRef.current = onReady;
     onVisualReadyRef.current = onVisualReady;
     onPlaybackEvidenceRef.current = onPlaybackEvidence;
+    onProgressRef.current = onProgress;
     onErrorRef.current = onError;
     onNeedUserGestureRef.current = onNeedUserGesture;
     minimumDurationRef.current = minimumDurationSeconds;
@@ -140,7 +147,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     onVolumeChangeRef.current = onVolumeChange;
     initialVolumeRef.current = initialVolume;
     initialMutedRef.current = initialMuted;
-  }, [initialMuted, initialVolume, minimumDurationSeconds, onError, onNeedUserGesture, onPlaybackEvidence, onReady, onVisualReady, onVolumeChange, openingBumperSkipSeconds]);
+  }, [initialMuted, initialVolume, minimumDurationSeconds, onError, onNeedUserGesture, onPlaybackEvidence, onProgress, onReady, onVisualReady, onVolumeChange, openingBumperSkipSeconds]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -166,6 +173,10 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     let loopResetCount = 0;
     let applyingOpeningFloor = false;
     let disposed = false;
+    let lastSavedPosition = -1;
+    let lastSavedAt = 0;
+    let lastAdvanceAt = performance.now();
+    let watchdogPosition = 0;
 
     readyReportedRef.current = false;
     failedRef.current = false;
@@ -230,6 +241,18 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       return true;
     };
 
+    const saveProgress = (force = false) => {
+      if (!readyReportedRef.current || failedRef.current || video.seeking || !Number.isFinite(video.currentTime)) return;
+      const now = Date.now();
+      const position = Math.max(0, Math.floor(video.currentTime));
+      if (position === lastSavedPosition || (!force && now - lastSavedAt < 10_000)) return;
+      lastSavedPosition = position;
+      lastSavedAt = now;
+      onProgressRef.current?.(position);
+    };
+
+    const flushProgress = () => saveProgress(true);
+
     const reportReady = () => {
       if (disposed || failedRef.current || readyReportedRef.current) return;
       if (!markVisualReady()) return;
@@ -239,7 +262,14 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       if (Number.isFinite(video.duration) && video.duration > 0) {
         onPlaybackEvidenceRef.current?.(video.duration);
       }
+      // Seek only after normal media verification. Ignore stale or near-end
+      // positions when the replacement media has a different duration.
+      const savedPosition = resumeSecondsRef.current;
+      if (Number.isFinite(savedPosition) && savedPosition > video.currentTime + 5 && savedPosition < video.duration - 20) {
+        video.currentTime = savedPosition;
+      }
       onReadyRef.current();
+      saveProgress(true);
     };
 
     const scheduleFrameObservation = () => {
@@ -349,12 +379,32 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     const handleError = () => fail('The media element reported a playback error before the episode became ready.');
     const handleSeeking = () => {
       lastSeekAt = performance.now();
+      lastAdvanceAt = lastSeekAt;
+      watchdogPosition = video.currentTime;
       lastObservedTime = null;
       loopResetCount = 0;
       if (!applyingOpeningFloor) enforceOpeningFloor();
     };
+    // A decoder can stop progressing without an error or ended event.
+    // User pauses, seeks and hidden windows do not count as a stalled stream.
+    const watchdog = window.setInterval(() => {
+      if (disposed || failedRef.current) return;
+      const now = performance.now();
+      if (
+        !visualReadyRef.current || video.paused || video.ended || video.seeking
+        || document.visibilityState === 'hidden' || Math.abs(video.currentTime - watchdogPosition) > 0.2
+      ) {
+        watchdogPosition = video.currentTime;
+        lastAdvanceAt = now;
+        return;
+      }
+      if (now - lastAdvanceAt >= 20_000) {
+        fail('Playback timeout: the media clock stopped advancing for 20 seconds.');
+      }
+    }, 1000);
     const handleTimeUpdate = () => {
       if (!applyingOpeningFloor && !enforceOpeningFloor()) return;
+      saveProgress();
       if (performance.now() - lastSeekAt < 1500) {
         lastObservedTime = video.currentTime;
         return;
@@ -376,6 +426,9 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     video.addEventListener('volumechange', handleVolumeChange);
     video.addEventListener('seeking', handleSeeking);
     video.addEventListener('timeupdate', handleTimeUpdate);
+    video.addEventListener('pause', flushProgress);
+    video.addEventListener('seeked', flushProgress);
+    window.addEventListener('pagehide', flushProgress);
 
     const attachPlayback = async () => {
       // Prefer hls.js whenever MediaSource is available. Chromium can report
@@ -416,8 +469,10 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     }, 150);
 
     return () => {
+      flushProgress();
       disposed = true;
       window.clearTimeout(playTimer);
+      window.clearInterval(watchdog);
       clearHealthTimer();
       if (openingSeekTimer !== null) window.clearTimeout(openingSeekTimer);
       if (frameCallbackId !== null) frameVideo.cancelVideoFrameCallback?.(frameCallbackId);
@@ -429,6 +484,9 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       video.removeEventListener('volumechange', handleVolumeChange);
       video.removeEventListener('seeking', handleSeeking);
       video.removeEventListener('timeupdate', handleTimeUpdate);
+      video.removeEventListener('pause', flushProgress);
+      video.removeEventListener('seeked', flushProgress);
+      window.removeEventListener('pagehide', flushProgress);
       hls?.destroy();
       video.removeAttribute('src');
       video.load();
@@ -523,6 +581,8 @@ interface VideoPlayerModalProps {
   seasonNumber?: number;
   episodeNumber?: number;
   episode?: Episode;
+  resumeSeconds?: number;
+  onPlaybackProgress?: (seconds: number) => void;
   relatedItems?: MediaItem[];
   watchedKeys?: ReadonlySet<string>;
   onClose: () => void;
@@ -541,6 +601,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   seasonNumber = 1,
   episodeNumber = 1,
   episode,
+  resumeSeconds = 0,
+  onPlaybackProgress,
   relatedItems = [],
   watchedKeys = new Set<string>(),
   onClose,
@@ -554,6 +616,11 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   playbackBlockMessage = 'New playback is temporarily unavailable while approved provider routes recover.',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const lastPosition = useRef(resumeSeconds);
+  const handleProgress = (seconds: number) => {
+    lastPosition.current = seconds;
+    onPlaybackProgress?.(seconds);
+  };
   const availableServers = getServersForItem(item, seasonNumber, episodeNumber);
   const [activeServer, setActiveServer] = useState<StreamServer | null>(availableServers[0] ?? null);
   const [isLoading, setIsLoading] = useState(true);
@@ -636,8 +703,12 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     const timer = setTimeout(() => {
       if (isLoading) {
         // Automatically attempt the next available verified server instead of leaving the user stalled
+        const reason = 'Playback timeout: the route did not become ready in time.';
+        if (directPlayback) recordPlaybackRouteFailure(directPlayback.provider, 'timeout', reason);
         const movedToNextServer = markActiveServerFailed(true);
         if (!movedToNextServer) {
+          setDirectPlaybackError(reason);
+          setIsLoading(false);
           setHasTimeout(true);
         }
       }
@@ -746,7 +817,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       setHasTimeout(false);
       return true;
     }
-    setIsLoading(showTimeout);
+    setIsLoading(false);
     setHasTimeout(showTimeout);
     return false;
   };
@@ -1183,7 +1254,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               onNeedUserGesture={() => setIsLoading(false)}
               minimumDurationSeconds={minimumPlayableDurationSeconds}
               openingBumperSkipSeconds={openingBumperSkipSeconds}
-              onEnded={onToggleWatched}
+              resumeSeconds={lastPosition.current}
+              onProgress={handleProgress}
+              onEnded={isMarkedWatched ? undefined : onToggleWatched}
               initialVolume={playbackPreferences.volume}
               initialMuted={playbackPreferences.muted}
               onVolumeChange={handlePlaybackVolumeChange}
@@ -1252,7 +1325,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               onNeedUserGesture={() => setIsLoading(false)}
               minimumDurationSeconds={minimumPlayableDurationSeconds}
               openingBumperSkipSeconds={openingBumperSkipSeconds}
-              onEnded={onToggleWatched}
+              resumeSeconds={lastPosition.current}
+              onProgress={handleProgress}
+              onEnded={isMarkedWatched ? undefined : onToggleWatched}
               initialVolume={playbackPreferences.volume}
               initialMuted={playbackPreferences.muted}
               onVolumeChange={handlePlaybackVolumeChange}

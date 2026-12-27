@@ -7628,6 +7628,21 @@ const SEARCH_ALIASES: Record<string, string[]> = {
   'black-mirror': ['Black Mirror'],
 };
 
+// Search normalized fields once, including real catalog season numbers.
+const catalogSearchIndex = new Map(CATALOG.map(item => [
+  item.id,
+  [
+    item.title,
+    ...(SEARCH_ALIASES[item.id] || []),
+    ...(item.seasons || []).flatMap(season => [
+      `${item.title} season ${season.seasonNumber}`,
+      `${item.title} s${season.seasonNumber}`,
+    ]),
+    ...item.genres,
+    String(item.year),
+  ].map(normalizeSearchText),
+]));
+
 export function searchCatalog(query: string, category: string = 'All'): MediaItem[] {
   const q = normalizeSearchText(query);
 
@@ -7641,15 +7656,7 @@ export function searchCatalog(query: string, category: string = 'All'): MediaIte
     if (!matchesCategory) return false;
     if (!q) return true;
 
-    const searchableTitles = [item.title, ...(SEARCH_ALIASES[item.id] || [])]
-      .map(normalizeSearchText);
-    const searchableGenres = item.genres.map(normalizeSearchText);
-
-    return (
-      searchableTitles.some(title => title.includes(q)) ||
-      searchableGenres.some(genre => genre.includes(q)) ||
-      item.year.toString().includes(q)
-    );
+    return catalogSearchIndex.get(item.id)?.some(value => value.includes(q)) ?? false;
   });
 
   return filtered;

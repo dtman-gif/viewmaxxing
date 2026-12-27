@@ -3,6 +3,7 @@ import {
   checkForDesktopUpdate,
   DESKTOP_UPDATE_READY_EVENT,
   DesktopUpdateNotice,
+  DesktopUpdateProgress,
 } from '../services/desktopUpdater';
 
 type InstallState = 'ready' | 'installing' | 'failed';
@@ -11,6 +12,7 @@ export function DesktopUpdatePrompt() {
   const [update, setUpdate] = useState<DesktopUpdateNotice | null>(null);
   const [installState, setInstallState] = useState<InstallState>('ready');
   const installing = useRef(false);
+  const [progress, setProgress] = useState<DesktopUpdateProgress | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,7 +42,8 @@ export function DesktopUpdatePrompt() {
     installing.current = true;
     setInstallState('installing');
     try {
-      await update.install();
+      setProgress(null);
+      await update.install(setProgress);
     } catch (error) {
       installing.current = false;
       console.debug('[ViewMaxxing][updater] install failed', {
@@ -58,13 +61,21 @@ export function DesktopUpdatePrompt() {
           {update.notes}
         </p>
       )}
+      {installState === 'installing' && (
+        <div className="mt-3" role="status" aria-live="polite">
+          <p className="mb-1 text-xs text-gray-300">
+            {progress?.phase === 'installing' ? 'Installing and restarting…' : `Downloading update${progress?.percent === undefined ? '…' : ` · ${progress.percent}%`}`}
+          </p>
+          <progress className="h-2 w-full accent-magenta" max={100} value={progress?.percent} aria-label="Update download progress" />
+        </div>
+      )}
       {installState === 'failed' && (
         <p className="mt-2 text-xs text-yellow-300">The update could not be installed. Try again later.</p>
       )}
       <div className="mt-3 flex justify-end gap-2">
         <button
           type="button"
-          onClick={() => setUpdate(null)}
+          onClick={() => { void update.dismiss(); setUpdate(null); }}
           disabled={installState === 'installing'}
           className="rounded-xl border border-border px-3 py-2 text-xs font-bold text-gray-300 transition hover:border-magenta/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
         >

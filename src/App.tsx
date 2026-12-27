@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef, useMemo, useCallback, useDeferredValue } from 'react';
+import catalogAddedDates from './services/catalogAddedDates.json';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { MediaCard } from './components/MediaCard';
@@ -47,6 +48,15 @@ import {
 } from './services/mediaService';
 
 const GUEST_STORAGE_PREFIX = 'vm_pc_guest_';
+const STATUS_CATALOG_ITEMS = searchCatalog('', 'All');
+const CATALOG_COUNTS = {
+  total: STATUS_CATALOG_ITEMS.length,
+  movies: searchCatalog('', 'Movies').length,
+  series: searchCatalog('', 'TV Shows').length,
+  anime: searchCatalog('', 'Anime').length,
+};
+const CATALOG_ADDED_DATE = new Map(Object.entries(catalogAddedDates)
+  .flatMap(([date, ids]) => ids.map(id => [id, date] as const)));
 
 // Keep player and account surfaces out of the initial catalog bundle. These
 // components are only needed after an explicit user action, and the player
@@ -74,7 +84,9 @@ function ModalLoadingState({ label }: { label: string }) {
 function readStored<T>(key: string, fallbackKey: string | null, fallback: T): T {
   try {
     const saved = localStorage.getItem(key) ?? (fallbackKey ? localStorage.getItem(fallbackKey) : null);
-    return saved ? JSON.parse(saved) as T : fallback;
+    if (!saved) return fallback;
+    const parsed = JSON.parse(saved) as T;
+    return Array.isArray(fallback) && !Array.isArray(parsed) ? fallback : parsed;
   } catch {
     return fallback;
   }
@@ -86,6 +98,15 @@ function writeStored(key: string, value: unknown): void {
   } catch {
     // Keep playback usable when storage is disabled or full.
   }
+}
+
+function readAccountCache(userId: string): AccountState {
+  const prefix = `vm_pc_account_${userId}_`;
+  return stateFromValues(
+    readStored<WatchProgress[]>(`${prefix}history`, null, []),
+    readStored<string[]>(`${prefix}watched_episodes`, null, []),
+    readStored<string[]>(`${prefix}hidden_media`, null, []),
+  );
 }
 
 function clearStoredPrefix(prefix: string): void {
@@ -102,6 +123,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>('home');
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const isSearching = searchQuery !== deferredSearchQuery;
   const [sortBy, setSortBy] = useState<string>('popular');
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
 
@@ -130,16 +153,21 @@ export default function App() {
   const providerHealthInFlightRef = useRef(false);
   const [isStatusOpen, setIsStatusOpen] = useState<boolean>(false);
   const [playbackStatusRevision, setPlaybackStatusRevision] = useState(0);
+  const searchActive = !!searchQuery;
 
   useEffect(() => {
     const handleStatusUpdate = () => setPlaybackStatusRevision(value => value + 1);
     const eventName = getPlaybackStatusEventName();
     window.addEventListener(eventName, handleStatusUpdate);
-    return () => window.removeEventListener(eventName, handleStatusUpdate);
+    const expiryTimer = window.setInterval(handleStatusUpdate, 60_000);
+    return () => {
+      window.removeEventListener(eventName, handleStatusUpdate);
+      window.clearInterval(expiryTimer);
+    };
   }, []);
 
   useEffect(() => {
-    const enabled = !searchQuery && activeCategory !== 'Anime';
+    const enabled = !searchActive && activeCategory !== 'Anime';
     if (!enabled) {
       setLiveCatalogItems([]);
       return;
@@ -162,7 +190,7 @@ export default function App() {
       cancelled = true;
       window.clearInterval(refreshTimer);
     };
-  }, [activeCategory, liveCatalogSourceKey, searchQuery]);
+  }, [activeCategory, liveCatalogSourceKey, searchActive]);
 
   useEffect(() => {
     let cancelled = false;
@@ -223,12 +251,15 @@ export default function App() {
     seasonNumber: number;
     episodeNumber: number;
     episode?: Episode;
+    resumeSeconds: number;
   } | null>(null);
 
   // Watch History
   const [history, setHistory] = useState<WatchProgress[]>(() => {
     return readStored<WatchProgress[]>(`${GUEST_STORAGE_PREFIX}history`, 'vm_pc_history', []);
   });
+  const historyRef = useRef(history);
+  historyRef.current = history;
   const [watchedKeys, setWatchedKeys] = useState<string[]>(() => {
     return readStored<string[]>(`${GUEST_STORAGE_PREFIX}watched_episodes`, 'vm_pc_watched_episodes', []);
   });
@@ -254,8 +285,6 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    const localState = stateFromValues(history, watchedKeys, hiddenMediaIds);
-
     const restoreSession = async () => {
       try {
         const user = await getCurrentAccount();
@@ -266,15 +295,16 @@ export default function App() {
           return;
         }
 
-        let merged = localState;
+        let merged = mergeAccountState(stateFromValues(historyRef.current, watchedKeys, hiddenMediaIds), readAccountCache(user.id));
         try {
-          merged = mergeAccountState(localState, await loadAccountState());
+          merged = mergeAccountState(merged, await loadAccountState());
           setAccountStatus('Synced');
         } catch {
           setAccountStatus('Local copy');
           setAccountServiceError('You are signed in, but sync is temporarily unavailable. Playback and your local copy still work.');
         }
         if (cancelled) return;
+        merged = mergeAccountState(merged, stateFromValues(historyRef.current, watchedKeys, hiddenMediaIds));
         setAccountUser(user);
         setHistory(merged.history);
         setWatchedKeys(merged.watchedKeys);
@@ -314,27 +344,22 @@ export default function App() {
     };
   }, [accountUser, accountHydrated, history, watchedKeys, hiddenMediaIds]);
 
-  const catalogCounts = {
-    total: searchCatalog('', 'All').length,
-    movies: searchCatalog('', 'Movies').length,
-    series: searchCatalog('', 'TV Shows').length,
-    anime: searchCatalog('', 'Anime').length,
-  };
-  const statusCatalogItems = searchCatalog('', 'All');
-  const playbackReport = getPlaybackReport(statusCatalogItems);
+  const catalogCounts = CATALOG_COUNTS;
+  const statusCatalogItems = STATUS_CATALOG_ITEMS;
+  const playbackReport = useMemo(() => getPlaybackReport(statusCatalogItems), [playbackStatusRevision]);
   const playbackStatusState = playbackReport.downCount > 0
     ? 'down'
     : playbackReport.limitedCount > 0
     ? 'limited'
     : 'clear';
-  const hiddenIdSet = new Set(hiddenMediaIds);
-  const playbackById = new Map(playbackReport.titles.map(report => [report.item.id, report]));
-  const featuredItems = getFeaturedItems(activeCategory)
+  const hiddenIdSet = useMemo(() => new Set(hiddenMediaIds), [hiddenMediaIds]);
+  const playbackById = useMemo(() => new Map(playbackReport.titles.map(report => [report.item.id, report])), [playbackReport]);
+  const featuredItems = useMemo(() => getFeaturedItems(activeCategory)
     // A route-shaped server is not enough for a Featured promise. If this
     // browser has recently confirmed every episode down, fail closed until a
     // later playback check clears the quarantine.
     .filter(item => playbackById.get(item.id)?.state !== 'down')
-    .filter(item => showHidden || !hiddenIdSet.has(item.id));
+    .filter(item => showHidden || !hiddenIdSet.has(item.id)), [activeCategory, playbackById, showHidden, hiddenIdSet]);
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
 
   // Reset featured index when category changes
@@ -397,154 +422,162 @@ export default function App() {
   };
 
   // Filtered and Sorted media items
-  let mediaItems = searchCatalog(searchQuery, activeCategory);
-  const liveCatalogPriorityEnabled = !searchQuery && selectedGenre === 'All' && sortBy === 'popular';
-  const liveDiscoveryItems = liveCatalogItems.filter(item =>
-    item.catalogOrigin === 'live'
-      && (activeCategory === 'All' || activeCategory === 'Movies')
-      && item.kind === 'Movie'
-  );
-  // Live discovery resolves known identities back to the curated catalog.
-  // Keep those results as ranking input without rendering a second card.
-  mediaItems = deduplicateMediaItems([...mediaItems, ...liveDiscoveryItems]);
-  mediaItems = mediaItems.filter(item => showHidden || !hiddenIdSet.has(item.id));
+  const mediaItems = useMemo(() => {
+    let mediaItems = searchCatalog(deferredSearchQuery, activeCategory);
+    const liveCatalogPriorityEnabled = !deferredSearchQuery && selectedGenre === 'All' && sortBy === 'popular';
+    const liveDiscoveryItems = (deferredSearchQuery ? [] : liveCatalogItems).filter(item =>
+      item.catalogOrigin === 'live'
+        && (activeCategory === 'All' || activeCategory === 'Movies')
+        && item.kind === 'Movie'
+    );
+    // Live discovery resolves known identities back to the curated catalog.
+    // Keep those results as ranking input without rendering a second card.
+    mediaItems = deduplicateMediaItems([...mediaItems, ...liveDiscoveryItems]);
+    mediaItems = mediaItems.filter(item => showHidden || !hiddenIdSet.has(item.id));
 
-  // Enforce strict category boundary
-  if (activeCategory === 'Movies') {
-    mediaItems = mediaItems.filter(item => item.kind === 'Movie' || isAnimeMovie(item));
-  } else if (activeCategory === 'TV Shows') {
-    mediaItems = mediaItems.filter(item => item.kind === 'Series');
-  } else if (activeCategory === 'Anime') {
-    mediaItems = mediaItems.filter(item => item.kind === 'Anime');
-  }
+    // Enforce strict category boundary
+    if (activeCategory === 'Movies') {
+      mediaItems = mediaItems.filter(item => item.kind === 'Movie' || isAnimeMovie(item));
+    } else if (activeCategory === 'TV Shows') {
+      mediaItems = mediaItems.filter(item => item.kind === 'Series');
+    } else if (activeCategory === 'Anime') {
+      mediaItems = mediaItems.filter(item => item.kind === 'Anime');
+    }
 
-  const getActiveFavoritesOrder = () => {
-    if (activeCategory === 'Anime') return DIGGYS_ANIME_FAVORITES_ORDER;
-    if (activeCategory === 'TV Shows') return DIGGYS_TV_FAVORITES_ORDER;
-    if (activeCategory === 'Movies') return DIGGYS_MOVIES_FAVORITES_ORDER;
-    return DIGGYS_FAVORITES_ORDER;
-  };
+    const getActiveFavoritesOrder = () => {
+      if (activeCategory === 'Anime') return DIGGYS_ANIME_FAVORITES_ORDER;
+      if (activeCategory === 'TV Shows') return DIGGYS_TV_FAVORITES_ORDER;
+      if (activeCategory === 'Movies') return DIGGYS_MOVIES_FAVORITES_ORDER;
+      return DIGGYS_FAVORITES_ORDER;
+    };
 
-  const activeFavoritesOrder = getActiveFavoritesOrder();
+    const activeFavoritesOrder = getActiveFavoritesOrder();
 
-  if (selectedGenre !== 'All') {
-    if (selectedGenre.includes("Diggy's Favorites")) {
+    if (selectedGenre !== 'All') {
+      if (selectedGenre.includes("Diggy's Favorites")) {
+        mediaItems = mediaItems.filter(item =>
+          activeFavoritesOrder.includes(item.id)
+        );
+      } else {
+        const g = selectedGenre.toLowerCase();
+        if (g === 'new releases') {
+          mediaItems = mediaItems.filter(item => item.year >= new Date().getFullYear() - 1);
+        } else {
+          mediaItems = mediaItems.filter(item =>
+            item.genres.some(genre => {
+              const gen = genre.toLowerCase();
+              if (g.includes('marvel') || g.includes('mcu')) {
+                return gen.includes('marvel') || gen.includes('mcu');
+              }
+              if (g === 'anime movies') {
+                return isAnimeMovie(item);
+              }
+              return gen.includes(g);
+            })
+          );
+        }
+      }
+    } else if (sortBy === 'diggys-favorites') {
       mediaItems = mediaItems.filter(item =>
         activeFavoritesOrder.includes(item.id)
       );
-    } else {
-      const g = selectedGenre.toLowerCase();
-      if (g === 'new releases') {
-        mediaItems = mediaItems.filter(item => item.year >= new Date().getFullYear() - 1);
-      } else {
-        mediaItems = mediaItems.filter(item =>
-          item.genres.some(genre => {
-            const gen = genre.toLowerCase();
-            if (g.includes('marvel') || g.includes('mcu')) {
-              return gen.includes('marvel') || gen.includes('mcu');
-            }
-            if (g === 'anime movies') {
-              return isAnimeMovie(item);
-            }
-            return gen.includes(g);
-          })
-        );
-      }
     }
-  } else if (sortBy === 'diggys-favorites') {
-    mediaItems = mediaItems.filter(item =>
-      activeFavoritesOrder.includes(item.id)
-    );
-  }
 
-  const compareMediaItems = (a: MediaItem, b: MediaItem) => {
-    if (sortBy === 'diggys-favorites' || selectedGenre.includes("Diggy's Favorites")) {
-      const indexA = activeFavoritesOrder.indexOf(a.id);
-      const indexB = activeFavoritesOrder.indexOf(b.id);
-      if (indexA !== -1 && indexB !== -1) {
-        return indexA - indexB;
-      }
-      if (indexA !== -1) return -1;
-      if (indexB !== -1) return 1;
-    }
-    if (sortBy === 'newest') {
-      const yearDiff = b.year - a.year;
-      if (yearDiff !== 0) return yearDiff;
-      if (getRelatedMediaKey(a) === getRelatedMediaKey(b)) {
-        const partDiff = getRelatedMediaPart(b) - getRelatedMediaPart(a);
-        if (partDiff !== 0) return partDiff;
-      }
-      return getPopularityScore(b) - getPopularityScore(a);
-    } else if (sortBy === 'oldest') {
-      const yearDiff = a.year - b.year;
-      if (yearDiff !== 0) return yearDiff;
-      if (getRelatedMediaKey(a) === getRelatedMediaKey(b)) {
-        const partDiff = getRelatedMediaPart(a) - getRelatedMediaPart(b);
-        if (partDiff !== 0) return partDiff;
-      }
-      return getPopularityScore(b) - getPopularityScore(a);
-    } else if (sortBy === 'rating') {
-      return ((b.rating || 0) - (a.rating || 0)) || (getPopularityScore(b) - getPopularityScore(a));
-    } else if (sortBy === 'title') {
-      return a.title.localeCompare(b.title);
-    } else if (sortBy === 'popular') {
-      return getPopularityScore(b) - getPopularityScore(a);
-    }
-    return getPopularityScore(b) - getPopularityScore(a);
-  };
-
-  // Keep explicit parts/seasons together while preserving the selected sort.
-  // They remain separate MediaItems because each can have its own cover and
-  // provider identity (for example, Solo Leveling Season 2).
-  const relatedGroups = new Map<string, MediaItem[]>();
-  mediaItems.forEach(item => {
-    const key = getRelatedMediaKey(item);
-    const group = relatedGroups.get(key) || [];
-    group.push(item);
-    relatedGroups.set(key, group);
-  });
-
-  // Keep the live catalog service as a ranking signal inside the main shelf.
-  // An explicit search, genre, or sort choice always takes precedence.
-  const liveCatalogRank = new Map<string, number>();
-  if (liveCatalogPriorityEnabled) {
-    liveCatalogItems
-      .filter(item => {
-        if (!showHidden && hiddenIdSet.has(item.id)) return false;
-        if (activeCategory === 'Movies') return item.kind === 'Movie' || isAnimeMovie(item);
-        if (activeCategory === 'TV Shows') return item.kind === 'Series';
-        if (activeCategory === 'Anime') return item.kind === 'Anime';
-        return true;
-      })
-      .forEach((item, index) => {
-        const key = getRelatedMediaKey(item);
-        if (!liveCatalogRank.has(key)) liveCatalogRank.set(key, index);
-      });
-  }
-
-  if (sortBy === 'popular' || sortBy === 'diggys-favorites') {
-    mediaItems = Array.from(relatedGroups.values())
-      .sort((groupA, groupB) => {
-        if (liveCatalogPriorityEnabled) {
-          const rankA = liveCatalogRank.get(getRelatedMediaKey(groupA[0]));
-          const rankB = liveCatalogRank.get(getRelatedMediaKey(groupB[0]));
-          if (rankA !== rankB) {
-            if (rankA === undefined) return 1;
-            if (rankB === undefined) return -1;
-            return rankA - rankB;
-          }
+    const compareMediaItems = (a: MediaItem, b: MediaItem) => {
+      if (sortBy === 'diggys-favorites' || selectedGenre.includes("Diggy's Favorites")) {
+        const indexA = activeFavoritesOrder.indexOf(a.id);
+        const indexB = activeFavoritesOrder.indexOf(b.id);
+        if (indexA !== -1 && indexB !== -1) {
+          return indexA - indexB;
         }
-        const representativeA = [...groupA].sort(compareMediaItems)[0];
-        const representativeB = [...groupB].sort(compareMediaItems)[0];
-        return compareMediaItems(representativeA, representativeB);
-      })
-      .flatMap(group => [...group].sort((a, b) => {
-        const partOrder = getRelatedMediaPart(a) - getRelatedMediaPart(b);
-        return partOrder || compareMediaItems(a, b);
-      }));
-  } else {
-    mediaItems = [...mediaItems].sort(compareMediaItems);
-  }
+        if (indexA !== -1) return -1;
+        if (indexB !== -1) return 1;
+      }
+      if (sortBy === 'recently-added') {
+        const dateOrder = (CATALOG_ADDED_DATE.get(b.id) || '').localeCompare(CATALOG_ADDED_DATE.get(a.id) || '');
+        return dateOrder || getPopularityScore(b) - getPopularityScore(a);
+      }
+      if (sortBy === 'newest') {
+        const yearDiff = b.year - a.year;
+        if (yearDiff !== 0) return yearDiff;
+        if (getRelatedMediaKey(a) === getRelatedMediaKey(b)) {
+          const partDiff = getRelatedMediaPart(b) - getRelatedMediaPart(a);
+          if (partDiff !== 0) return partDiff;
+        }
+        return getPopularityScore(b) - getPopularityScore(a);
+      } else if (sortBy === 'oldest') {
+        const yearDiff = a.year - b.year;
+        if (yearDiff !== 0) return yearDiff;
+        if (getRelatedMediaKey(a) === getRelatedMediaKey(b)) {
+          const partDiff = getRelatedMediaPart(a) - getRelatedMediaPart(b);
+          if (partDiff !== 0) return partDiff;
+        }
+        return getPopularityScore(b) - getPopularityScore(a);
+      } else if (sortBy === 'rating') {
+        return ((b.rating || 0) - (a.rating || 0)) || (getPopularityScore(b) - getPopularityScore(a));
+      } else if (sortBy === 'title') {
+        return a.title.localeCompare(b.title);
+      } else if (sortBy === 'popular') {
+        return getPopularityScore(b) - getPopularityScore(a);
+      }
+      return getPopularityScore(b) - getPopularityScore(a);
+    };
+
+    // Keep explicit parts/seasons together while preserving the selected sort.
+    // They remain separate MediaItems because each can have its own cover and
+    // provider identity (for example, Solo Leveling Season 2).
+    const relatedGroups = new Map<string, MediaItem[]>();
+    mediaItems.forEach(item => {
+      const key = getRelatedMediaKey(item);
+      const group = relatedGroups.get(key) || [];
+      group.push(item);
+      relatedGroups.set(key, group);
+    });
+
+    // Keep the live catalog service as a ranking signal inside the main shelf.
+    // An explicit search, genre, or sort choice always takes precedence.
+    const liveCatalogRank = new Map<string, number>();
+    if (liveCatalogPriorityEnabled) {
+      liveCatalogItems
+        .filter(item => {
+          if (!showHidden && hiddenIdSet.has(item.id)) return false;
+          if (activeCategory === 'Movies') return item.kind === 'Movie' || isAnimeMovie(item);
+          if (activeCategory === 'TV Shows') return item.kind === 'Series';
+          if (activeCategory === 'Anime') return item.kind === 'Anime';
+          return true;
+        })
+        .forEach((item, index) => {
+          const key = getRelatedMediaKey(item);
+          if (!liveCatalogRank.has(key)) liveCatalogRank.set(key, index);
+        });
+    }
+
+    if (sortBy === 'popular' || sortBy === 'diggys-favorites') {
+      mediaItems = Array.from(relatedGroups.values())
+        .sort((groupA, groupB) => {
+          if (liveCatalogPriorityEnabled) {
+            const rankA = liveCatalogRank.get(getRelatedMediaKey(groupA[0]));
+            const rankB = liveCatalogRank.get(getRelatedMediaKey(groupB[0]));
+            if (rankA !== rankB) {
+              if (rankA === undefined) return 1;
+              if (rankB === undefined) return -1;
+              return rankA - rankB;
+            }
+          }
+          const representativeA = [...groupA].sort(compareMediaItems)[0];
+          const representativeB = [...groupB].sort(compareMediaItems)[0];
+          return compareMediaItems(representativeA, representativeB);
+        })
+        .flatMap(group => [...group].sort((a, b) => {
+          const partOrder = getRelatedMediaPart(a) - getRelatedMediaPart(b);
+          return partOrder || compareMediaItems(a, b);
+        }));
+    } else {
+      mediaItems = [...mediaItems].sort(compareMediaItems);
+    }
+
+    return mediaItems;
+  }, [deferredSearchQuery, activeCategory, selectedGenre, sortBy, liveCatalogItems, showHidden, hiddenIdSet]);
 
   // Play Media Trigger
   const handlePlayMedia = (
@@ -564,30 +597,40 @@ export default function App() {
     const resolvedEpisode = episode || item.seasons
       ?.find(season => season.seasonNumber === seasonNumber)
       ?.episodes.find(candidate => candidate.episodeNumber === episodeNumber);
+    if (resolvedEpisode?.playbackAvailable === false) {
+      setSelectedMedia(item);
+      return;
+    }
+
+    const previous = historyRef.current.find(entry => entry.mediaId === item.id
+      && (item.kind === 'Movie' || (entry.seasonNumber === seasonNumber && entry.episodeNumber === episodeNumber)));
+    const resumeSeconds = previous?.positionSeconds;
     setPlayingState({
       item,
       seasonNumber,
       episodeNumber,
       episode: resolvedEpisode,
+      resumeSeconds: typeof resumeSeconds === 'number' && Number.isFinite(resumeSeconds) ? Math.max(0, resumeSeconds) : 0,
     });
+  };
 
-    // Save to Watch History
-    setHistory(prev => {
-      const filtered = prev.filter(h => h.mediaId !== item.id);
-      return [
-        {
-          mediaId: item.id,
-          title: item.title,
-          poster: item.poster,
-          kind: item.kind,
-          seasonNumber,
-          episodeNumber,
-          episodeTitle: resolvedEpisode?.title || `Episode ${episodeNumber}`,
-          timestamp: Date.now(),
-        },
-        ...filtered,
-      ];
-    });
+  // A failed attempt must not replace the last successfully watched episode.
+  const savePlaybackProgress = (item: MediaItem, seasonNumber: number, episodeNumber: number, episode: Episode | undefined, positionSeconds: number) => {
+    const entry: WatchProgress = {
+      mediaId: item.id,
+      title: item.title,
+      poster: item.poster,
+      kind: item.kind,
+      seasonNumber,
+      episodeNumber,
+      episodeTitle: episode?.title || `Episode ${episodeNumber}`,
+      positionSeconds,
+      timestamp: Date.now(),
+    };
+    const next = [entry, ...historyRef.current.filter(previous => previous.mediaId !== item.id)].slice(0, 500);
+    historyRef.current = next;
+    writeStored(`${accountStoragePrefix}history`, next);
+    setHistory(next);
   };
 
   const getWatchedKey = (item: MediaItem, seasonNumber = 1, episodeNumber = 1) =>
@@ -611,7 +654,7 @@ export default function App() {
     );
   };
 
-  const handleToggleHidden = (item: MediaItem) => {
+  const handleToggleHidden = useCallback((item: MediaItem) => {
     const isCurrentlyHidden = hiddenIdSet.has(item.id);
     setHiddenMediaIds(previous => isCurrentlyHidden
       ? previous.filter(id => id !== item.id)
@@ -620,7 +663,7 @@ export default function App() {
     if (!isCurrentlyHidden && !showHidden && selectedMedia?.id === item.id) {
       setSelectedMedia(null);
     }
-  };
+  }, [hiddenIdSet, showHidden, selectedMedia?.id]);
 
   // Handle Next Episode
   const handleNextEpisode = () => {
@@ -666,7 +709,7 @@ export default function App() {
   };
 
   const activateAccount = async (user: AccountUser, recoveryCode: string | null = null) => {
-    const localState = stateFromValues(history, watchedKeys, hiddenMediaIds);
+    const localState = mergeAccountState(stateFromValues(historyRef.current, watchedKeys, hiddenMediaIds), readAccountCache(user.id));
     let remoteState = emptyAccountState();
     let remoteAvailable = true;
     try {
@@ -984,13 +1027,13 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5 md:gap-6">
+              <div aria-busy={isSearching} className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5 md:gap-6">
                 {mediaItems.map((item, index) => (
                   <MediaCard
                     key={item.id}
                     item={item}
                     priority={index < 6}
-                    onClick={selected => setSelectedMedia(selected)}
+                    onClick={setSelectedMedia}
                     isHidden={hiddenIdSet.has(item.id)}
                     onToggleHidden={handleToggleHidden}
                   />
@@ -1024,7 +1067,10 @@ export default function App() {
       {playingState && (
         <Suspense fallback={<ModalLoadingState label="Loading player..." />}>
           <VideoPlayerModal
+            key={`${playingState.item.id}:${playingState.seasonNumber}:${playingState.episodeNumber}`}
             item={playingState.item}
+            resumeSeconds={playingState.resumeSeconds}
+            onPlaybackProgress={seconds => savePlaybackProgress(playingState.item, playingState.seasonNumber, playingState.episodeNumber, playingState.episode, seconds)}
             seasonNumber={playingState.seasonNumber}
             episodeNumber={playingState.episodeNumber}
             episode={playingState.episode}
@@ -1059,7 +1105,13 @@ export default function App() {
               const media = getMediaById(h.mediaId);
               if (media) {
                 setIsHistoryOpen(false);
-                setSelectedMedia(media);
+                const season = media.seasons?.find(value => value.seasonNumber === (h.seasonNumber || 1));
+                const episode = season?.episodes.find(value => value.episodeNumber === (h.episodeNumber || 1));
+                if (media.kind !== 'Movie' && (!episode || episode.playbackAvailable === false)) {
+                  setSelectedMedia(media);
+                  return;
+                }
+                handlePlayMedia(media, h.seasonNumber || 1, h.episodeNumber || 1, episode);
               }
             }}
           />

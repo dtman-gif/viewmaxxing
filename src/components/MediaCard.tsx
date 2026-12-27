@@ -12,7 +12,7 @@ interface MediaCardProps {
 const optimizePosterUrl = (url: string) =>
   url.replace('https://image.tmdb.org/t/p/w500/', 'https://image.tmdb.org/t/p/w342/');
 
-export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick, isHidden, onToggleHidden, priority = false }) => {
+export const MediaCard = React.memo(function MediaCard({ item, onClick, isHidden, onToggleHidden, priority = false }: MediaCardProps) {
   const [imageSrc, setImageSrc] = useState<string>(optimizePosterUrl(item.poster));
   const [hasError, setHasError] = useState<boolean>(false);
   const latestSeason = item.seasons?.reduce((latest, season) =>
@@ -160,4 +160,4 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, onClick, isHidden, o
       </div>
     </div>
   );
-};
+});

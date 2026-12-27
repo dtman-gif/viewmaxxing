@@ -17,12 +17,23 @@ if (!version || !bundleDirectory || !outputPath) {
   throw new Error('Usage: node scripts/tauri_updater_manifest.mjs --version <version> --bundle-dir <dir> --output <file>');
 }
 
+const repoRoot = path.resolve(import.meta.dirname, '..');
+const packageVersion = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).version;
+const tauriVersion = JSON.parse(fs.readFileSync(path.join(repoRoot, 'src-tauri', 'tauri.conf.json'), 'utf8')).version;
+const cargoVersion = fs.readFileSync(path.join(repoRoot, 'src-tauri', 'Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+if (!/^\d+\.\d+\.\d+$/.test(version) || [packageVersion, tauriVersion, cargoVersion].some(value => value !== version)) {
+  throw new Error('Release manifest version must match package.json, Tauri configuration and Cargo.toml.');
+}
+
 const installerName = `Viewmaxxing_${version}_x64-setup.exe`;
 const installerPath = path.join(bundleDirectory, installerName);
 const latestInstallerPath = path.join(bundleDirectory, 'Viewmaxxing_latest_x64-setup.exe');
 const signaturePath = path.join(bundleDirectory, `${installerName}.sig`);
 const signature = fs.readFileSync(signaturePath, 'utf8').trim();
-if (!signature) throw new Error(`Updater signature is empty: ${signaturePath}`);
+if (!signature || !/^[A-Za-z0-9+/]+={0,2}$/.test(signature)) throw new Error(`Invalid updater signature: ${signaturePath}`);
+if (!fs.statSync(installerPath).isFile() || fs.statSync(installerPath).size < 1024) {
+  throw new Error(`Missing or incomplete installer: ${installerPath}`);
+}
 
 const manifest = {
   version,
