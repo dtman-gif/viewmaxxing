@@ -63,9 +63,40 @@ const FLIXHQ_CDN_MEDIA_HOSTS = new Set(['fastzebra.top']);
 // Authorization headers remain excluded below.
 const FLIXHQ_ROTATING_CDN_HOST_PATTERN = /^(?:sun\d+|moon)\.[a-z0-9-]+\.top$/i;
 const FLIXHQ_CDN_MEDIA_EXTENSION_PATTERN = /\.(?:m3u8|m4s|mp4|ts|aac|m4a|mp3|vtt|webvtt|html|css|js|pdf|webp)$/i;
+// FlixHQ's ss-cf wrapper can point at a second, title-bound Workers host for
+// the actual playlist/segment. This is intentionally narrower than a generic
+// `.workers.dev` allowlist: exactly two generated labels, a signed `q`
+// parameter, a small media path, and no arbitrary query keys are required.
+const FLIXHQ_SEGMENT_WORKER_HOST_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\.workers\.dev$/i;
+const FLIXHQ_SEGMENT_WORKER_PATH_PATTERN = /^\/(?:|[a-z0-9_.-]{1,128}\.(?:m3u8|m4s|mp4|ts|aac|m4a|mp3|vtt|webvtt))$/i;
 
 export function isFlixHqWorkerMediaHost(hostname) {
   return FLIXHQ_MEDIA_HOST_PATTERN.test(hostname.trim().toLowerCase());
+}
+
+export function isFlixHqSegmentWorkerTarget(source) {
+  if (!source || source.protocol !== 'https:' || source.username || source.password || source.port) return false;
+  const normalizedHost = source.hostname.trim().toLowerCase();
+  if (normalizedHost.split('.')[0] === 'ss-cf' || !FLIXHQ_SEGMENT_WORKER_HOST_PATTERN.test(normalizedHost)) return false;
+  if (!FLIXHQ_SEGMENT_WORKER_PATH_PATTERN.test(source.pathname)) return false;
+  const queryKeys = [...source.searchParams.keys()];
+  if (!queryKeys.every(key => key === 'q' || key === 'type') || !source.searchParams.has('q')) return false;
+  const token = source.searchParams.get('q') || '';
+  const type = source.searchParams.get('type');
+  return token.length >= 16
+    && token.length <= 8192
+    && !/[\u0000-\u001f\u007f]/.test(token)
+    && (!type || type === 'hls');
+}
+
+export function filterSafeProviderHeaders(value) {
+  const headers = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return headers;
+  for (const key of ['Accept', 'Origin', 'Referer', 'User-Agent']) {
+    const headerValue = value[key];
+    if (typeof headerValue === 'string' && headerValue.length <= 2048) headers[key] = headerValue;
+  }
+  return headers;
 }
 
 export function isFlixHqDirectMediaSource(source) {
@@ -76,7 +107,7 @@ export function isFlixHqDirectMediaSource(source) {
 }
 
 export function isFlixHqCdnMediaSource(source) {
-  if (source.protocol !== 'https:') return false;
+  if (source.protocol !== 'https:' || source.username || source.password || source.port) return false;
   const hostname = source.hostname.toLowerCase();
   if (FLIXHQ_CDN_MEDIA_HOSTS.has(hostname)) {
     return source.pathname.startsWith('/vd/')
@@ -148,19 +179,45 @@ export function decodeFlixHqWorkerSource(sourceUrl) {
   } catch {
     return null;
   }
-  if (target.protocol !== 'https:' || !FLIXHQ_DIRECT_MEDIA_HOSTS.has(target.hostname.toLowerCase())) return null;
-  if (kind === 'hls' && (target.hostname !== 'promox.vidnest.fun' || !target.pathname.startsWith('/movy/'))) return null;
-  if (kind === 'seg' && (
-    target.hostname !== 'plainspark.top'
-    || !isFlixHqDirectMediaSource(target)
-  )) return null;
+  if (target.protocol !== 'https:') return null;
 
-  const headers = {};
-  if (payload.h && typeof payload.h === 'object' && !Array.isArray(payload.h)) {
-    for (const key of ['Accept', 'Origin', 'Referer', 'User-Agent']) {
-      const value = payload.h[key];
-      if (typeof value === 'string' && value.length <= 2048) headers[key] = value;
+  const headers = filterSafeProviderHeaders(payload.h);
+  // The outer HLS token is title-bound to promox, which then emits a second
+  // token for a rotating worker. Decode that one extra hop only when it has
+  // the narrow signed-worker shape above. If an older promox playlist is
+  // returned directly, retain the existing /movy/ admission path.
+  // When the nested target is a signed FlixHQ CDN URL, keep the title-bound
+  // promox wrapper as the upstream: rotating CDN hosts can return 403 while
+  // the wrapper still emits the matching fastzebra media segments. This does
+  // not broaden the host allowlist or change safe-header filtering.
+  if (kind === 'hls' && target.hostname.toLowerCase() === 'promox.vidnest.fun') {
+    const targetParts = target.pathname.split('/').filter(Boolean);
+    if (targetParts.length === 3 && targetParts[0] === 'movy' && targetParts[1] === 'pl') {
+      const nestedPayload = decodeBase64UrlJson(targetParts[2]);
+      if (nestedPayload && typeof nestedPayload.u === 'string') {
+        try {
+          const nestedTarget = new URL(nestedPayload.u);
+          if (!isFlixHqSegmentWorkerTarget(nestedTarget) && !isFlixHqCdnMediaSource(nestedTarget)) return null;
+          if (!isFlixHqCdnMediaSource(nestedTarget)) target = nestedTarget;
+          Object.assign(headers, filterSafeProviderHeaders(nestedPayload.h));
+        } catch {
+          return null;
+        }
+      }
     }
+  }
+  if (kind === 'hls') {
+    const isPromoxPlaylist = target.hostname.toLowerCase() === 'promox.vidnest.fun'
+      && target.pathname.startsWith('/movy/');
+    if (!isPromoxPlaylist
+      && !isFlixHqSegmentWorkerTarget(target)
+      && !isFlixHqCdnMediaSource(target)) return null;
+  } else if (kind === 'seg') {
+    if (!isFlixHqDirectMediaSource(target)
+      && !isFlixHqSegmentWorkerTarget(target)
+      && !isFlixHqCdnMediaSource(target)) return null;
+  } else {
+    return null;
   }
   return { url: target.toString(), headers };
 }

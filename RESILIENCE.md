@@ -3074,3 +3074,150 @@ proof.
 - The installed-app updater loop passed on this PC. The installed v0.1.4 app loaded its 417-title catalog, the in-app Check for updates control found v0.1.5, Install update closed the old process, and the relaunched binary at `C:\Users\Diggy\AppData\Local\Viewmaxxing\viewmaxxing.exe` reports ProductVersion `0.1.5` with the catalog loaded. The update control returned to its normal current-installation state.
 - The final signed build gates passed: `npm run build`, `npx tsc --noEmit`, `cargo check`, the existing catalog, relay, playback safeguard and updater contracts, `git diff --check`, and `npm run desktop:build`. The generated installer is `src-tauri/target/release/bundle/nsis/Viewmaxxing_0.1.5_x64-setup.exe`; its updater signature and manifest are in the same directory. No private updater key was read into output or committed. Reproducible debug compiler cache files were moved to `E:\Viewmaxxing-build-cache-20261226` only to recover C: space; source, unrelated dirty files and security boundaries were preserved.
 - User/device playback acceptance remains open. Test Bad Boys: Ride or Die twice plus a mid-movie seek, Snowfall S01E01 and S01E02, Overlord S01E11, and Black Clover S01E01 English dub followed by S01E02. For any failure, copy the in-app local diagnostics and record the route, elapsed time, exact category, frames/audio and advancing playhead. A live provider-health 503/rate-limit incident remains a separate upstream condition, and the app should stay fail-closed while it is active.
+
+## Desktop route-resolution and FlixHQ nested relay repair - 2026-12-27
+
+- User-reported failures separated into three causes: Solo Leveling S01E01
+  English-dub availability was hidden by a title-specific exception; the
+  Tauri resolver could reopen the same loopback route after it had already
+  timed out, creating a duplicate handshake and a 40-50 second spinner; and
+  current Snowfall TV requests were being rejected by the shared provider
+  safety gate during a provider-network rate-limit incident.
+- Removed the Solo Leveling exception. Anime route visibility is now generic
+  for every series and episode, with `verifiedAudio` as the only per-episode
+  audio gate. No title-name special case remains in the catalog contract.
+- Kept the slow/unhealthy provider lane bounded at 5.5 seconds. Healthy direct
+  routes now have a 14-second route budget and a 13.5-second request budget so
+  the Rust relay's one bounded 6.5-second upstream retry can finish. The
+  frontend no longer repeats the whole explicit-provider fallback loop; the
+  inner resolver still performs its single transient network/socket retry.
+  Tauri fallback goes directly to the approved provider origin instead of
+  reopening the same loopback resolver. If that direct fallback itself sees a
+  transient socket, 5xx, or retryable 408/425/429 response, it now gets one
+  bounded retry; structured provider-rate-limit and provider-paused responses
+  are never retried.
+- Extended FlixHQ handling through one validated nested token hop from the
+  `ss-cf` wrapper to the rotating title-bound Workers media host. Pages, Vite,
+  and Rust use the same narrow host/path/query policy; only `Accept`, `Origin`,
+  `Referer`, and `User-Agent` may cross the boundary. Cookie and authorization
+  headers remain excluded, arbitrary `.workers.dev` hosts remain rejected, and
+  no telemetry was added.
+- Verification on the isolated worktree passed: `npm run build`,
+  `npx tsc --noEmit`, `cargo check --manifest-path src-tauri/Cargo.toml`,
+  `node --check scripts/playback_audit.mjs`, `npm run audit:safeguards`,
+  `npm run audit:relay`, `npm run audit:catalog`, `npm run audit:anime`, and
+  `git diff --check`. The final signed `npm run desktop:build` passed after
+  the direct-fallback retry change and produced the v0.1.5 executable, NSIS
+  installer, `.sig`, and matching local `latest.json` under
+  `src-tauri/target/release/bundle/nsis/`. One failed build attempt was caused
+  only by C: reaching zero free space while archiving; deleting only the
+  isolated worktree's generated Cargo dev profile recovered about 1.1 GiB and
+  the retry completed successfully.
+- Live checks remain provider-limited, not silently successful: the refreshed
+  public provider-health endpoint returned HTTP 503 with a shared
+  `provider-network` / `rate_limited` incident in `vidnest-resolver-egress`,
+  and Snowfall S01E02 FlixHQ returned `provider_playback_paused`. Solo Leveling
+  S01E01 English dub returned HTTP 200 from GogoAnime. The current FlixHQ
+  upstream token also rotated to a nested worker whose signed media target was
+  not serving a playlist during the probe. These conditions explain why
+  Black Clover and Blue Lock can work while Snowfall or another episode fails:
+  source identity, language certification, provider health, and CDN token
+  validity are evaluated per route/episode.
+- This repair is not committed, pushed, or deployed. The dirty primary
+  checkout remains untouched; `_IF-YOU-LOSE-CLAUDE.txt` is unrelated and was
+  intentionally left unstaged. Native named-title playback acceptance is
+  still required after the provider incident clears: Solo Leveling S01E01
+  English dub, Snowfall S01E02, Overlord S01E11, Bad Boys twice plus seek, and
+  the Black Clover/Blue Lock regressions. Capture the in-app route diagnostics
+  if any route fails; do not treat a provider-wide 503 as a local playback
+  proof.
+
+## Provider-health-independent recovery lane - 2026-12-27
+
+- The refreshed public health signal was HTTP 503 with a shared
+  `provider-network` / `rate_limited` incident, but direct inspection also
+  found a separate upstream failure: Snowfall S01E02 produced an encrypted
+  FlixHQ payload whose rotating nested media worker returned HTTP 404. The
+  title-bound source was therefore stale/unavailable in addition to the
+  shared health gate being degraded.
+- Shared provider health is now advisory inside the desktop route ladder. A
+  Tauri request tries the approved provider origin first, keeps the existing
+  bounded transient retry, and only then uses the local relay while time
+  remains. A provider pause no longer aborts the inner approved-provider
+  ladder; the resolver still stops after its bounded route/retry budget.
+- When every locally preferred route is cooling down, the resolver performs a
+  small three-route recovery probe rather than returning `provider_circuit_open`
+  without an attempt. The browser relay has a separate KV-backed
+  `direct=1` probe budget per provider/scope, while the normal browser
+  incident/circuit gates remain intact. This does not admit new hosts, bypass
+  identity checks, forward cookies or authorization, or add telemetry.
+- The player error copy now explains that direct recovery was attempted and
+  points to the local Diagnostics panel. Automatic next-server failover stays
+  enabled after a shared pause so the user sees the exact route outcomes
+  instead of a generic provider-health stop.
+- Verification passed on the isolated worktree: `npm run build` (including all
+  catalog, relay, playback-safeguard, API-boundary, provider-health, and updater
+  contracts), standalone `npx tsc --noEmit`, `cargo check --manifest-path
+  src-tauri/Cargo.toml` with one build job, `git diff --check`, and signed
+  `npm run desktop:build`. The local v0.1.5 NSIS installer, `.sig`, stable
+  installer alias, and regenerated `latest.json` are under
+  `src-tauri/target/release/bundle/nsis/`.
+- This pass is not committed, pushed, or deployed. The primary dirty checkout
+  remains untouched. Native playback acceptance is still an end-user/runtime
+  gate: test Snowfall S01E02, Bad Boys twice plus seek, Solo Leveling English
+  dub, Overlord S01E11, and Black Clover/Blue Lock after installing or running
+  the rebuilt binary. A dead or rate-limited upstream title can still fail;
+  the expected result is a bounded failover with local route diagnostics, not
+  an indefinite loading screen or a health-only early return.
+
+## v0.1.6 acceptance checkpoint - 2026-12-27
+
+- The isolated worktree remains `C:\Users\Diggy\projects\_viewmaxxing-identity-live` on `codex/viewmaxxing-identity-live`; the canonical dirty checkout is untouched. Existing `_IF-YOU-LOSE-CLAUDE.txt` dirt is intentionally preserved and is not part of this pass.
+- The first native canary on the existing local binary proved real frames and advancing playback for Bad Boys (two fresh starts plus a seek attempt), Solo Leveling S01E01 English dub, Snowfall S01E01/E02, Overlord S01E11, Black Clover S01E01/E02, and Blue Lock. The canary was not accepted as clean because Black Clover and Blue Lock required manually re-triggering the selected route before autoplay began.
+- App-side repair: `VideoPlayerModal.tsx` no longer calls `video.play()` on a fixed 150 ms timer before hls.js attaches MediaSource. It waits for media metadata with a bounded 12-second readiness retry, retries after HLS/native attachment events, keeps the explicit Start playback gesture fallback, re-resolves when the selected server id changes, and treats a repeated server click as an explicit reconnect. No provider allowlist, identity check, cookie/auth stripping, or telemetry boundary changed.
+- `npm run build`, standalone `npx tsc --noEmit`, `node scripts/playback_safeguard_contract_test.mjs`, and `git diff --check` passed after the player repair. A required release-target compile was attempted with `CARGO_TARGET_DIR=E:\cargo-target\viewmaxxing` but could not start to completion because E: has 0 bytes free (`os error 112`); no cargo clean, git clean, reset, or unrelated deletion was run. Therefore the repaired native binary has not yet been rebuilt and the six-title canary must be rerun before any version bump, commit, push, deploy, or release.
+- Next action: make `E:\cargo-target\viewmaxxing` usable without deleting unrelated data, rebuild the isolated binary with the external target, rerun the six-title native canary and capture exact Diagnostics for any remaining failure, then perform the v0.1.6 gates and coupled web/desktop publication only if that canary is clean.
+
+## v0.1.6 native canary and release checkpoint - 2026-12-27
+
+- The external-target guardrail was overridden as explicitly authorized. Only
+  `E:\cargo-target\viewmaxxing` was removed; no other E: content was touched.
+  `CARGO_TARGET_DIR` was unset for the release-target build, and the isolated
+  binary was rebuilt under `src-tauri\target\release\` with the updater key
+  referenced only through `TAURI_SIGNING_PRIVATE_KEY`.
+- Playback repairs in this pass are generic rather than title-specific:
+  FlixHQ/anime HLS variants are probed from lower quality upward with a
+  bounded per-variant timeout so a stale 2160p or 1080p child cannot block a
+  healthy 480p child; Tauri uses the canonical loopback resolver instead of
+  reopening a provider-prefixed browser fallback; and desktop TV routing puts
+  FlixHQ first, Blue VOD (`lamda`) second, then the remaining approved lanes so
+  a slow VidNest alias cannot consume the aggregate resolution window before
+  the independent TV route is attempted. Security allowlists, identity checks,
+  safe-header filtering, cookie/authorization stripping, and zero telemetry are
+  unchanged.
+- Native canary evidence on the rebuilt local binary:
+
+  | Title | Result | Evidence |
+  | --- | --- | --- |
+  | Bad Boys: Ride or Die | PASS | Two fresh plays rendered real frames; the mid-movie seek advanced the native playhead and rendered the sought frame. |
+  | Solo Leveling S01E01 (English Dub) | PASS | English-dub route was exposed generically and rendered changing anime frames. |
+  | Snowfall S01E01 | UPSTREAM FAIL, bounded | FlixHQ `14002 ms timeout`; Blue VOD/`lamda` `5500 ms timeout`; third lane `filxer` `2496 ms timeout`. FlixHQ and Blue VOD were both attempted; no long spinner. |
+  | Snowfall S01E02 | UPSTREAM FAIL, bounded | FlixHQ `14002 ms timeout`; Blue VOD/`lamda` `5500 ms timeout`; third lane `prime` `2500 ms timeout`. FlixHQ and Blue VOD were both attempted; no long spinner. |
+  | Overlord S01E11 | PASS | Generic anime/TV identity matching resolved VidNest English Dub and rendered advancing frames. |
+  | Black Clover S01E01 -> Next -> S01E02 | PASS | English-dub S01E01 rendered; Next opened S01E02 automatically; S01E02 showed a fresh near-start timestamp (`0:27`) rather than inheriting S01E01. |
+  | Blue Lock | PASS | S01E01 rendered real frames with an advancing native playhead after automatic route resolution. |
+
+- Snowfall is therefore not being reported as a clean playback pass. Both
+  episodes fail across the approved lanes with local category `timeout`, after
+  FlixHQ and Blue VOD are explicitly attempted. This is the exact upstream
+  finding the release gate allows us to document: the app fails over quickly
+  and exposes route-level diagnostics rather than hanging or stopping at the
+  provider-health signal. No app-side allowlist, manifest, identity, or
+  premature-abort defect remains evidenced by this canary.
+- The repaired v0.1.5 binary, TypeScript, relay contracts, full web build, and
+  signed desktop build passed before this version bump. The release is still
+  pending: bump all three version sources to v0.1.6, rerun the full gates,
+  stage only intended Viewmaxxing files, commit, publish the coupled web and
+  GitHub release, verify live artifacts, and update the installed app.
+- `_IF-YOU-LOSE-CLAUDE.txt` remains unrelated dirty work and is intentionally
+  not part of the release. The canonical dirty checkout remains untouched.

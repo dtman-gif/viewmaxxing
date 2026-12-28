@@ -555,6 +555,85 @@ fn is_flix_worker_media_host(hostname: &str) -> bool {
         && parts[3] == "dev"
 }
 
+fn is_flix_hq_segment_worker_target(url: &Url) -> bool {
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        return false;
+    }
+
+    let hostname = host_of(url);
+    let parts = hostname.split('.').collect::<Vec<_>>();
+    let valid_label = |value: &str| {
+        (1..=64).contains(&value.len())
+            && value.starts_with(|character: char| character.is_ascii_alphanumeric())
+            && value.ends_with(|character: char| character.is_ascii_alphanumeric())
+            && value
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || character == '-')
+    };
+    if parts.len() != 4
+        || parts[0].eq_ignore_ascii_case("ss-cf")
+        || !valid_label(parts[0])
+        || !valid_label(parts[1])
+        || parts[2] != "workers"
+        || parts[3] != "dev"
+    {
+        return false;
+    }
+
+    let path = url.path();
+    if path != "/" {
+        let Some(filename) = path.strip_prefix('/') else {
+            return false;
+        };
+        if filename.is_empty()
+            || filename.len() > 128
+            || filename.contains('/')
+            || !filename
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.'))
+        {
+            return false;
+        }
+        let Some((_, extension)) = filename.rsplit_once('.') else {
+            return false;
+        };
+        if ![
+            "m3u8", "m4s", "mp4", "ts", "aac", "m4a", "mp3", "vtt", "webvtt",
+        ]
+        .iter()
+        .any(|allowed| extension.eq_ignore_ascii_case(allowed))
+        {
+            return false;
+        }
+    }
+
+    let mut q_count = 0usize;
+    let mut type_count = 0usize;
+    let mut type_is_hls = true;
+    for (key, value) in url.query_pairs() {
+        match key.as_ref() {
+            "q" => {
+                q_count += 1;
+                if !(16..=8192).contains(&value.len())
+                    || value.chars().any(|character| character.is_control())
+                {
+                    return false;
+                }
+            }
+            "type" => {
+                type_count += 1;
+                type_is_hls = value == "hls";
+            }
+            _ => return false,
+        }
+    }
+    q_count == 1 && type_count <= 1 && type_is_hls
+}
+
 fn is_flix_hq_direct_media_source(url: &Url) -> bool {
     let hostname = host_of(url);
     if hostname != "plainspark.top" || !url.path().starts_with("/vdb/") {
@@ -568,6 +647,13 @@ fn is_flix_hq_direct_media_source(url: &Url) -> bool {
 }
 
 fn is_flix_hq_cdn_media_source(url: &Url) -> bool {
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        return false;
+    }
     let hostname = host_of(url);
     let path = url.path();
     if hostname == "fastzebra.top" {
@@ -634,6 +720,18 @@ fn is_provider_proxy_host(hostname: &str) -> bool {
         || is_flix_worker_media_host(hostname)
 }
 
+fn append_safe_provider_headers(headers: &mut HashMap<String, String>, value: Option<&Value>) {
+    if let Some(object) = value.and_then(Value::as_object) {
+        for key in SAFE_PROVIDER_HEADERS {
+            if let Some(value) = object.get(*key).and_then(Value::as_str) {
+                if value.len() <= MAX_HEADER_VALUE_LENGTH {
+                    headers.insert((*key).to_owned(), value.to_owned());
+                }
+            }
+        }
+    }
+}
+
 fn decode_flix_worker_source(source: &Url) -> Option<(Url, HashMap<String, String>)> {
     let hostname = host_of(source);
     if !is_flix_worker_media_host(&hostname) {
@@ -651,30 +749,66 @@ fn decode_flix_worker_source(source: &Url) -> Option<(Url, HashMap<String, Strin
         .decode(token.trim_end_matches('=').as_bytes())
         .ok()?;
     let payload: Value = serde_json::from_slice(&bytes).ok()?;
-    let target = Url::parse(payload.get("u")?.as_str()?).ok()?;
-    let target_host = host_of(&target);
-    if target.scheme() != "https"
-        || !["promox.vidnest.fun", "plainspark.top"].contains(&target_host.as_str())
-    {
-        return None;
-    }
-    if *kind == "hls"
-        && (target_host != "promox.vidnest.fun" || !target.path().starts_with("/movy/"))
-    {
-        return None;
-    }
-    if *kind == "seg" && !is_flix_hq_direct_media_source(&target) {
+    let mut target = Url::parse(payload.get("u")?.as_str()?).ok()?;
+    if target.scheme() != "https" {
         return None;
     }
     let mut headers = HashMap::new();
-    if let Some(object) = payload.get("h").and_then(Value::as_object) {
-        for key in SAFE_PROVIDER_HEADERS {
-            if let Some(value) = object.get(*key).and_then(Value::as_str) {
-                if value.len() <= MAX_HEADER_VALUE_LENGTH {
-                    headers.insert((*key).to_owned(), value.to_owned());
+    append_safe_provider_headers(&mut headers, payload.get("h"));
+
+    // The outer HLS token can point at a title-bound promox token which emits
+    // a second, rotating Workers host for the actual playlist. Decode exactly
+    // that one extra hop; never turn arbitrary .workers.dev into a proxy.
+    // When the nested target is a signed FlixHQ CDN URL, retain the
+    // title-bound promox playlist as the upstream: rotating CDN hosts can
+    // return 403 while promox still emits the matching fastzebra segments.
+    // This keeps the source boundary narrow and preserves safe-header
+    // filtering and cookie/auth stripping.
+    if *kind == "hls" && host_of(&target) == "promox.vidnest.fun" {
+        let target_parts = target
+            .path_segments()
+            .map(|segments| segments.collect::<Vec<_>>())
+            .unwrap_or_default();
+        if target_parts.len() == 3 && target_parts[0] == "movy" && target_parts[1] == "pl" {
+            let nested_token = target_parts[2];
+            if let Ok(nested_bytes) = URL_SAFE_NO_PAD.decode(nested_token.trim_end_matches('=')) {
+                if let Ok(nested_payload) = serde_json::from_slice::<Value>(&nested_bytes) {
+                    if let Some(nested_raw_url) = nested_payload.get("u").and_then(Value::as_str) {
+                        let nested_target = Url::parse(nested_raw_url).ok()?;
+                        if !is_flix_hq_segment_worker_target(&nested_target)
+                            && !is_flix_hq_cdn_media_source(&nested_target)
+                        {
+                            return None;
+                        }
+                        if !is_flix_hq_cdn_media_source(&nested_target) {
+                            target = nested_target;
+                        }
+                        append_safe_provider_headers(&mut headers, nested_payload.get("h"));
+                    }
                 }
             }
         }
+    }
+
+    let target_host = host_of(&target);
+    if *kind == "hls" {
+        let is_promox_playlist = target_host == "promox.vidnest.fun"
+            && target.path().starts_with("/movy/");
+        if !is_promox_playlist
+            && !is_flix_hq_segment_worker_target(&target)
+            && !is_flix_hq_cdn_media_source(&target)
+        {
+            return None;
+        }
+    } else if *kind == "seg" {
+        if !is_flix_hq_direct_media_source(&target)
+            && !is_flix_hq_segment_worker_target(&target)
+            && !is_flix_hq_cdn_media_source(&target)
+        {
+            return None;
+        }
+    } else {
+        return None;
     }
     Some((target, headers))
 }
@@ -702,6 +836,7 @@ fn parse_source(raw_source: &str) -> Result<ParsedSource, String> {
         || is_direct_media_host(&hostname)
         || is_flix_hq_direct_media_source(&source_url)
         || is_flix_hq_cdn_media_source(&source_url)
+        || is_flix_hq_segment_worker_target(&source_url)
         || is_hls_media_host(&hostname);
     if !allowed {
         return Err("Stream source is not on the approved media relay.".to_owned());
@@ -807,7 +942,9 @@ fn is_safe_flix_hq_dns_address(address: IpAddr) -> bool {
 }
 
 fn is_flix_hq_media_request(url: &Url) -> bool {
-    is_flix_hq_direct_media_source(url) || is_flix_hq_cdn_media_source(url)
+    is_flix_hq_direct_media_source(url)
+        || is_flix_hq_cdn_media_source(url)
+        || is_flix_hq_segment_worker_target(url)
 }
 
 async fn cached_flix_hq_dns_addresses(

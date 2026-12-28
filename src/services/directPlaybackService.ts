@@ -250,6 +250,11 @@ function getDirectResolverBase(): string {
 }
 
 function getDirectProviderBase(): string {
+  // Desktop recovery must stay on the local Rust resolver first. The provider
+  // origin rejects browser-origin requests with 403 even when the same route
+  // succeeds through the native resolver, which supplies the narrow upstream
+  // headers and preserves the relay/identity boundary. Browser builds may use
+  // the configured same-origin resolver or the approved direct origin.
   return getDesktopResolverBaseUrl() || DIRECT_PROVIDER_BASE;
 }
 // Keep browser fallback paths coupled to the worker's approved route map.
@@ -302,6 +307,8 @@ const MOVIEBOX_REQUEST_HEADERS = {
 };
 const LOW_QUALITY_MARKERS = /\b(?:cam|hdcam|camrip|telesync|telecine|hdts|tsrip|watermark)\b/i;
 const TRANSIENT_PROVIDER_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+const DIRECT_PROVIDER_MAX_ATTEMPTS = 2;
+const DIRECT_PROVIDER_RETRY_DELAY_MS = 180;
 
 /**
  * Some resolver responses identify themselves as clean HLS while delivering
@@ -494,7 +501,10 @@ function finishPlaybackDiagnostics(
 }
 
 const HEALTHY_DIRECT_ROUTE_TIMEOUT_MS = 14_000;
-const HEALTHY_DIRECT_REQUEST_TIMEOUT_MS = 6_500;
+// Rust owns one bounded upstream retry at 6.5s. Let the frontend request live
+// long enough to receive that result, while the 14s provider-route deadline
+// still prevents a healthy lane from starving the rest of resolution.
+const HEALTHY_DIRECT_REQUEST_TIMEOUT_MS = 13_500;
 // A single slow provider must not consume the complete multi-provider
 // resolution window. The per-provider deadline below is intentionally kept in
 // the 5-6 second range so a desktop Catflix timeout still leaves time for the
@@ -518,12 +528,20 @@ const MEDIA_DURATION_PROBE_TIMEOUT_MS = 7000;
 const HLS_CANARY_MAX_PLAYLIST_DEPTH = 2;
 const HLS_CANARY_READ_BYTES = 1024;
 const HLS_CANARY_VARIANT_SAMPLES = 3;
+// A stale high-bitrate variant must not consume the complete media-canary
+// budget before a lower, healthy rendition gets a chance. The parent probe
+// signal still bounds the whole route; this child budget only advances to the
+// next approved variant promptly.
+const HLS_CANARY_VARIANT_TIMEOUT_MS = 4_000;
 const HLS_CANARY_SEGMENT_SAMPLES = 2;
 // A route may need one healthy 14-second lane plus a bounded slow-provider
 // fallback. Keep this aggregate budget separate from each provider's deadline
-// so a failed FlixHQ handshake does not cancel the next approved route.
-const RESOLUTION_DEADLINE_MS = 30_000;
-const RESOLUTION_MAX_ATTEMPTS = 2;
+// so a failed FlixHQ handshake does not cancel the next approved route, but do
+// not replay the entire provider ladder after the inner per-route retries have
+// already run. Replaying the ladder was the source of 40-50s dead-episode
+// spinners on desktop.
+const RESOLUTION_DEADLINE_MS = 22_000;
+const RESOLUTION_MAX_ATTEMPTS = 1;
 const RESOLUTION_RETRY_DELAY_MS = 650;
 const RESOLVER_EGRESS_COOLDOWN_FALLBACK_MS = 10 * 60 * 1000;
 // The worker can return a short, structured retry window while a shared
@@ -533,6 +551,10 @@ const RESOLVER_EGRESS_COOLDOWN_FALLBACK_MS = 10 * 60 * 1000;
 const PROVIDER_RETRY_AFTER_MIN_MS = 60_000;
 const PROVIDER_RETRY_AFTER_MAX_MS = 30 * 60 * 1000;
 const PROVIDER_COOLDOWN_MS = 45_000;
+// A stale local cooldown must not turn into a hard playback denial. When every
+// candidate is cooling down, make a small, ordered recovery probe instead of
+// hammering all providers or returning before an approved route is attempted.
+const RECOVERY_PROBE_PROVIDER_COUNT = 3;
 const providerCooldowns = new Map<string, number>();
 let resolverEgressBlockedUntil = 0;
 const PROVIDER_STATS_KEY = 'vm_direct_provider_stats_v1';
@@ -582,9 +604,11 @@ class ProviderRequestError extends Error {
  * The Pages resolver uses this response for a shared, short-lived provider
  * incident. The current edge can report that incident either as the newer
  * provider_playback_paused envelope or as provider_rate_limited before the
- * shared resolver-egress cooldown has been recorded. Trying every neighboring
- * route after either form only burns the user's cooldown window and produces
- * a misleading cascade.
+ * shared resolver-egress cooldown has been recorded. Route selection treats
+ * this as advisory: it still tries the bounded provider-origin recovery lane
+ * and every approved fallback that fits the resolution budget. This helper
+ * remains useful for the outer retry loop and for explaining the final
+ * failure without starting a second full ladder.
  */
 export function isSharedProviderPlaybackPaused(error: unknown): boolean {
   const message = error instanceof Error ? error.message : '';
@@ -734,7 +758,16 @@ function orderMovieTvProviders(
 ): string[] {
   const ranked = rankProviders(healthyProviders);
   if (isTauriRuntime() && healthyProviders.includes('flixhq')) {
-    return ['flixhq', ...ranked.filter(provider => provider !== 'flixhq')];
+    // TV recovery must give the independent Blue VOD/Ophim lane its next
+    // opportunity after FlixHQ. Learned provider scores are still useful for
+    // the remaining aliases, but allowing them to move several slow VidNest
+    // lanes ahead of Blue VOD can consume the aggregate resolution budget
+    // before a legitimate second route is attempted.
+    const preferredDesktopOrder = ['flixhq', 'lamda'];
+    return [
+      ...preferredDesktopOrder.filter(provider => healthyProviders.includes(provider)),
+      ...ranked.filter(provider => !preferredDesktopOrder.includes(provider)),
+    ];
   }
 
   if (defaultProviderOrder.includes(requestedProvider) && healthyProviders.includes(requestedProvider)) {
@@ -1171,7 +1204,7 @@ async function fetchDirectProviderPayload(
     // CORS for these JSON routes, but this remains a bounded recovery attempt;
     // the payload still has to pass every downstream identity/audio/media gate.
     { url: directOriginUrl.toString(), label: 'provider-origin' },
-    ...(resolverEndpoint
+    ...(!isTauriRuntime() && resolverEndpoint
       ? [{
         url: (() => {
           const relayUrl = new URL(
@@ -1193,55 +1226,66 @@ async function fetchDirectProviderPayload(
   };
 
   for (const target of targets) {
-    const remainingTargetMs = deadline - Date.now();
-    if (remainingTargetMs <= 0) break;
-    const controller = new AbortController();
-    const timeout = globalThis.setTimeout(
-      () => controller.abort(),
-      Math.min(getProviderRequestTimeoutMs(provider, directResolutionKind), remainingTargetMs),
-    );
-    try {
-      const response = await fetch(target.url, {
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      const rawBody = await response.text();
-      let body: any = null;
+    for (let targetAttempt = 0; targetAttempt < DIRECT_PROVIDER_MAX_ATTEMPTS; targetAttempt += 1) {
+      const remainingTargetMs = deadline - Date.now();
+      if (remainingTargetMs <= 0) break;
+      const controller = new AbortController();
+      const timeout = globalThis.setTimeout(
+        () => controller.abort(),
+        Math.min(getProviderRequestTimeoutMs(provider, directResolutionKind), remainingTargetMs),
+      );
+      let retryTarget = false;
       try {
-        body = JSON.parse(rawBody);
-      } catch {
-        body = null;
-      }
+        const response = await fetch(target.url, {
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        const rawBody = await response.text();
+        let body: any = null;
+        try {
+          body = JSON.parse(rawBody);
+        } catch {
+          body = null;
+        }
 
-      if (!response.ok) {
+        if (!response.ok) {
+          const code = typeof body?.code === 'string' ? body.code : '';
+          lastFailure = {
+            ok: false,
+            status: response.status,
+            detail: `${target.label}: ${getProviderErrorDetail(body) || `HTTP ${response.status}`}`,
+          };
+          retryTarget = TRANSIENT_PROVIDER_STATUSES.has(response.status)
+            && !NON_RETRYABLE_PROVIDER_CODES.has(code);
+        } else {
+          try {
+            return { ok: true, payload: await decryptVidNestPayload(body) };
+          } catch {
+            lastFailure = {
+              ok: false,
+              status: response.status,
+              detail: `${target.label}: Provider response could not be decoded.`,
+            };
+          }
+        }
+      } catch (error) {
         lastFailure = {
           ok: false,
-          status: response.status,
-          detail: `${target.label}: ${getProviderErrorDetail(body) || `HTTP ${response.status}`}`,
+          status: null,
+          detail: `${target.label}: ${error instanceof Error && error.name === 'AbortError'
+            ? `Provider ${provider} direct request timed out.`
+            : `Provider ${provider} direct request was unavailable.`}`,
         };
-        continue;
+        retryTarget = true;
+      } finally {
+        globalThis.clearTimeout(timeout);
       }
 
-      try {
-        return { ok: true, payload: await decryptVidNestPayload(body) };
-      } catch {
-        lastFailure = {
-          ok: false,
-          status: response.status,
-          detail: `${target.label}: Provider response could not be decoded.`,
-        };
-      }
-    } catch (error) {
-      lastFailure = {
-        ok: false,
-        status: null,
-        detail: `${target.label}: ${error instanceof Error && error.name === 'AbortError'
-          ? `Provider ${provider} direct request timed out.`
-          : `Provider ${provider} direct request was unavailable.`}`,
-      };
-    } finally {
-      globalThis.clearTimeout(timeout);
+      if (!retryTarget || targetAttempt === DIRECT_PROVIDER_MAX_ATTEMPTS - 1) break;
+      const retryDelay = Math.min(DIRECT_PROVIDER_RETRY_DELAY_MS, Math.max(0, deadline - Date.now()));
+      if (retryDelay <= 0) break;
+      await new Promise(resolve => globalThis.setTimeout(resolve, retryDelay));
     }
   }
 
@@ -1566,8 +1610,15 @@ function hlsSupportedVariantUris(
   allowUnsupportedVideoCodec = false,
 ): string[] {
   const lines = manifest.split(/\r?\n/).map(line => line.trim());
-  const uris: string[] = [];
+  const variants: Array<{
+    uri: string;
+    width: number;
+    height: number;
+    bandwidth: number;
+    order: number;
+  }> = [];
   let lastStreamInf = '';
+  let order = 0;
   for (const line of lines) {
     if (line.startsWith('#EXT-X-STREAM-INF:')) {
       lastStreamInf = line;
@@ -1580,14 +1631,40 @@ function hlsSupportedVariantUris(
           continue;
         }
       }
-      if (!uris.includes(line)) {
-        uris.push(line);
-        if (uris.length >= limit) break;
+      if (!variants.some(variant => variant.uri === line)) {
+        const resolution = lastStreamInf.match(/(?:^|,)RESOLUTION=(\d+)x(\d+)/i);
+        const bandwidth = lastStreamInf.match(/(?:^|,)AVERAGE-BANDWIDTH=(\d+)(?:,|$)/i)
+          || lastStreamInf.match(/(?:^|,)BANDWIDTH=(\d+)(?:,|$)/i);
+        variants.push({
+          uri: line,
+          width: resolution ? Number(resolution[1]) : 0,
+          height: resolution ? Number(resolution[2]) : 0,
+          bandwidth: bandwidth ? Number(bandwidth[1]) : 0,
+          order: order++,
+        });
       }
       lastStreamInf = '';
     }
   }
-  return uris;
+  // Some FlixHQ masters rotate a dead 2160p/1080p rendition ahead of a
+  // healthy 480p rendition. Prefer the smallest explicitly described video
+  // first so recovery reaches a real media lane before spending the route
+  // budget on stale high-bitrate URLs. Keep the original order as the final
+  // tie-breaker and never admit more than the existing bounded sample count.
+  return variants
+    .sort((left, right) => {
+      const leftPixels = left.width > 0 && left.height > 0
+        ? left.width * left.height
+        : Number.POSITIVE_INFINITY;
+      const rightPixels = right.width > 0 && right.height > 0
+        ? right.width * right.height
+        : Number.POSITIVE_INFINITY;
+      return leftPixels - rightPixels
+        || (left.bandwidth || Number.POSITIVE_INFINITY) - (right.bandwidth || Number.POSITIVE_INFINITY)
+        || left.order - right.order;
+    })
+    .slice(0, limit)
+    .map(variant => variant.uri);
 }
 
 async function probeHlsPlaylist(
@@ -1642,41 +1719,60 @@ async function probeHlsPlaylist(
       continue;
     }
 
-    const response = await fetch(variantUrl, {
-      cache: 'no-store',
-      headers: { Accept: 'application/vnd.apple.mpegurl,*/*' },
-      signal,
-    });
-    if (!response.ok) {
-      reportFailure?.(await classifyPlaybackResponseFailure(response), `HLS variant HTTP ${response.status}.`);
-      continue;
-    }
-
-    const contentType = response.headers.get('content-type') || '';
-    if (!/mpegurl/i.test(contentType) && !isHlsPlaylistUrl(variantUrl)) {
-      reportFailure?.('hls_manifest_error', 'HLS variant response was not a playlist.');
-      continue;
-    }
-    const childManifest = await response.text();
-    if (
-      !childManifest.trimStart().startsWith('#EXTM3U')
-      || hasUnsafeMediaMarker(childManifest)
-      || (rejectAdMedia && hasKnownAdMediaReference(childManifest))
-    ) {
-      reportFailure?.('hls_manifest_error', 'HLS variant body was not an admissible manifest.');
-      continue;
-    }
-    const playableUrl = await probeHlsPlaylist(
-      childManifest,
-      variantUrl,
-      signal,
-      depth + 1,
-      minimumDurationSeconds,
-      rejectAdMedia,
-      allowUnsupportedVideoCodec,
-      reportFailure,
+    const variantController = new AbortController();
+    const abortVariant = () => variantController.abort();
+    const variantTimeout = globalThis.setTimeout(
+      abortVariant,
+      HLS_CANARY_VARIANT_TIMEOUT_MS,
     );
-    if (playableUrl) return playableUrl;
+    signal.addEventListener('abort', abortVariant, { once: true });
+    try {
+      const response = await fetch(variantUrl, {
+        cache: 'no-store',
+        headers: { Accept: 'application/vnd.apple.mpegurl,*/*' },
+        signal: variantController.signal,
+      });
+      if (!response.ok) {
+        reportFailure?.(await classifyPlaybackResponseFailure(response), `HLS variant HTTP ${response.status}.`);
+        continue;
+      }
+
+      const contentType = response.headers.get('content-type') || '';
+      if (!/mpegurl/i.test(contentType) && !isHlsPlaylistUrl(variantUrl)) {
+        reportFailure?.('hls_manifest_error', 'HLS variant response was not a playlist.');
+        continue;
+      }
+      const childManifest = await response.text();
+      if (
+        !childManifest.trimStart().startsWith('#EXTM3U')
+        || hasUnsafeMediaMarker(childManifest)
+        || (rejectAdMedia && hasKnownAdMediaReference(childManifest))
+      ) {
+        reportFailure?.('hls_manifest_error', 'HLS variant body was not an admissible manifest.');
+        continue;
+      }
+      const playableUrl = await probeHlsPlaylist(
+        childManifest,
+        variantUrl,
+        variantController.signal,
+        depth + 1,
+        minimumDurationSeconds,
+        rejectAdMedia,
+        allowUnsupportedVideoCodec,
+        reportFailure,
+      );
+      if (playableUrl) return playableUrl;
+    } catch (error) {
+      if (!signal.aborted) {
+        reportFailure?.(
+          classifyPlaybackError(error, 'hls_manifest_error'),
+          error instanceof Error ? error.message : 'HLS variant probe failed.',
+        );
+      }
+    } finally {
+      globalThis.clearTimeout(variantTimeout);
+      signal.removeEventListener('abort', abortVariant);
+    }
   }
 
   reportFailure?.('hls_manifest_error', 'No HLS variant passed the bounded media canary.');
@@ -1796,18 +1892,30 @@ async function fetchProviderPayload(
   directPath?: string,
   resolutionKind: 'movie' | 'tv' | 'anime' = 'tv',
 ): Promise<any> {
-  if (directPath && isResolverEgressBlocked()) {
+  let lastError: Error | null = null;
+  let directFallbackAttempted = false;
+
+  // Tauri has a local loopback resolver for normal operation, but it must not
+  // become a second copy of the shared provider-health gate. Start recovery at
+  // the approved provider origin, then use the loopback lane only if there is
+  // still time left. Browser builds keep their same-origin route first unless
+  // the resolver has already signalled an egress incident.
+  // The provider-prefixed direct path is a browser recovery lane. Tauri's
+  // loopback resolver already exposes the canonical /movie or /tv route and
+  // must remain the only desktop egress path so its relay policy and header
+  // stripping stay in force.
+  if (directPath && !getDesktopResolverBaseUrl() && isResolverEgressBlocked()) {
+    directFallbackAttempted = true;
     const direct = await fetchDirectProviderPayload(directPath, provider, deadline, endpoint);
     if (direct.ok) return direct.payload;
-    throw new ProviderRequestError(
+    lastError = new ProviderRequestError(
       `Direct provider request failed (${direct.status ?? 'network'}). ${direct.detail}`,
       direct.status,
       direct.status === null || TRANSIENT_PROVIDER_STATUSES.has(direct.status),
     );
+    if (isResolverEgressBlocked() && !isTauriRuntime()) throw lastError;
+    if (deadline - Date.now() <= 0) throw lastError;
   }
-
-  let lastError: Error | null = null;
-  let directFallbackAttempted = false;
 
   for (let attempt = 0; attempt < PROVIDER_MAX_ATTEMPTS; attempt += 1) {
     const remainingMs = deadline - Date.now();
@@ -1849,7 +1957,12 @@ async function fetchProviderPayload(
       );
       const resolverTransient = TRANSIENT_PROVIDER_STATUSES.has(response.status)
         || (response.status >= 500 && response.status <= 599);
-      if (directPath && !directFallbackAttempted && (resolverBlocked || resolverTransient)) {
+      if (
+        directPath
+        && !directFallbackAttempted
+        && !getDesktopResolverBaseUrl()
+        && (resolverBlocked || resolverTransient)
+      ) {
         directFallbackAttempted = true;
         if (resolverBlocked) rememberResolverEgressBlock(detailText, retryAfterMs);
         const direct = await fetchDirectProviderPayload(directPath, provider, deadline, endpoint);
@@ -1890,7 +2003,12 @@ async function fetchProviderPayload(
           true,
         );
       lastError = requestError;
-      if (directPath && !directFallbackAttempted && requestError.retryable) {
+      if (
+        directPath
+        && !directFallbackAttempted
+        && !getDesktopResolverBaseUrl()
+        && requestError.retryable
+      ) {
         directFallbackAttempted = true;
         const direct = await fetchDirectProviderPayload(directPath, provider, deadline, endpoint);
         if (direct.ok) {
@@ -2056,16 +2174,11 @@ export async function resolveDirectVidNestPlayback(
       return false;
     }
   })();
-  // Desktop movie/TV routes deliberately start with FlixHQ even when the
-  // catalog button says VidNest. Give that healthy direct lane one complete
-  // fresh-token retry; keep slow/unhealthy explicit routes single-pass.
-  const canRetryHealthyExplicitRoute = hasExplicitProviderRoute
-    && (route.provider === 'flixhq'
-      || route.kind === 'anime'
-      || (isTauriRuntime() && (route.kind === 'movie' || route.kind === 'tv')));
-  const maxAttempts = canRetryHealthyExplicitRoute
-    ? RESOLUTION_MAX_ATTEMPTS
-    : hasExplicitProviderRoute ? 1 : RESOLUTION_MAX_ATTEMPTS;
+  // The inner resolver loop already gives healthy direct routes one automatic
+  // transient retry and the media canary has its own bounded second pass. Do
+  // not repeat the entire provider-fallback loop: it reopens cooled-down
+  // providers and was the source of the long desktop spinner.
+  const maxAttempts = hasExplicitProviderRoute ? 1 : RESOLUTION_MAX_ATTEMPTS;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       const playback = identity
@@ -2095,18 +2208,10 @@ export async function resolveDirectVidNestPlayback(
       await new Promise(resolve => globalThis.setTimeout(resolve, RESOLUTION_RETRY_DELAY_MS));
     } catch (error) {
       lastError = error;
-      const diagnosticCategory = lastPlaybackFailureCategory(diagnostics);
-      const retryableHealthyRouteFailure = canRetryHealthyExplicitRoute
-        && !isSharedProviderPlaybackPaused(error)
-        && diagnosticCategory !== 'episode_not_found'
-        && diagnosticCategory !== 'relay_allowlist_blocked'
-        && (diagnosticCategory === 'timeout'
-          || diagnosticCategory === 'upstream_http_error'
-          || diagnosticCategory === 'hls_manifest_error');
       const retryable = error instanceof ProviderRequestError
-        ? error.retryable || retryableHealthyRouteFailure
-        : (error instanceof Error && /timed out|temporarily|unavailable|upstream|network|provider request failed/i.test(error.message))
-          || retryableHealthyRouteFailure;
+        ? error.retryable
+        : error instanceof Error
+          && /timed out|temporarily|unavailable|upstream|network|provider request failed/i.test(error.message);
       if (isSharedProviderPlaybackPaused(error) || !retryable || attempt === maxAttempts - 1) {
         finishPlaybackDiagnostics(diagnostics, 'failed', lastPlaybackFailureCategory(diagnostics));
         throw error;
@@ -2213,15 +2318,18 @@ async function resolveAnimePlayback(
     : providerRoutes;
   const scope = `anime:${route.id}:${route.episode}:${route.audio}`;
   const healthyRoutes = orderedProviderRoutes.filter(({ id }) => !isProviderCoolingDown(id, scope));
-  if (healthyRoutes.length === 0) {
+  const recoveryRoutes = healthyRoutes.length > 0
+    ? healthyRoutes
+    : orderedProviderRoutes.slice(0, RECOVERY_PROBE_PROVIDER_COUNT);
+  if (recoveryRoutes.length === 0) {
     throw new ProviderRequestError(
-      'All approved anime routes are cooling down; retry shortly.',
+      'No approved anime recovery route is configured.',
       503,
       false,
       'provider_circuit_open',
     );
   }
-  const pendingRoutes = [...healthyRoutes];
+  const pendingRoutes = [...recoveryRoutes];
   const deadline = Date.now() + RESOLUTION_DEADLINE_MS;
   let lastProviderError: unknown = null;
 
@@ -2322,7 +2430,9 @@ async function resolveAnimePlayback(
       lastProviderError = error;
       rememberProviderFailure(providerRoute.id, error, scope);
       recordProviderOutcome(providerRoute.id, false);
-      if (isSharedProviderPlaybackPaused(error)) throw error;
+      // A shared health pause is advisory. Continue to the next approved
+      // anime route while retaining the exact local diagnostics for the one
+      // that failed.
       // A shared resolver edge can burn most of the anime budget before the
       // independent MegaVid/Gogo lane is reached. Promote that lane after a
       // bounded upstream failure; its own identity and HLS canary checks still
@@ -2392,9 +2502,12 @@ async function resolveDirectVidNestPlaybackWithIdentity(
   // requested route so neighboring episodes can still use a healthy edge.
   const providerScope = `${route.kind}:${route.id}:${route.season || ''}:${route.episode || ''}`;
   const healthyProviders = preferredProviders.filter(provider => !isProviderCoolingDown(provider, providerScope));
-  if (healthyProviders.length === 0) {
+  const recoveryProviders = healthyProviders.length > 0
+    ? healthyProviders
+    : preferredProviders.slice(0, RECOVERY_PROBE_PROVIDER_COUNT);
+  if (recoveryProviders.length === 0) {
     throw new ProviderRequestError(
-      'All approved movie and TV routes are cooling down; retry shortly.',
+      'No approved movie or TV recovery route is configured.',
       503,
       false,
       'provider_circuit_open',
@@ -2403,7 +2516,7 @@ async function resolveDirectVidNestPlaybackWithIdentity(
   // Browser builds honor the explicit catalog/server choice. Desktop builds
   // intentionally override that stale choice with the local FlixHQ lane
   // first, then continue through the bounded approved fallbacks.
-  const providerOrder = orderMovieTvProviders(route.provider, defaultProviderOrder, healthyProviders);
+  const providerOrder = orderMovieTvProviders(route.provider, defaultProviderOrder, recoveryProviders);
   const deadline = Date.now() + RESOLUTION_DEADLINE_MS;
   let lastProviderError: unknown = null;
   let identityRejected = false;
@@ -2695,7 +2808,8 @@ async function resolveDirectVidNestPlaybackWithIdentity(
       lastProviderError = error;
       rememberProviderFailure(provider, error, providerScope);
       recordProviderOutcome(provider, false);
-      if (isSharedProviderPlaybackPaused(error)) throw error;
+      // A shared health pause is advisory. Continue the bounded provider
+      // ladder; fail closed only if identity or native media admission fails.
     } finally {
       finishPlaybackRouteAttempt(
         diagnostics,
@@ -2772,15 +2886,20 @@ async function resolveDirectVidNestPlaybackUncached(
   // popups. The fallback only accepts an explicitly English stream, a
   // provider-labelled English-original MAIN stream, or an allow-listed HLS
   // source for this already-English catalog. It never guesses at Sub.
-  const defaultProviderOrder = ['flixhq', 'catflix', 'filxer', 'delta', 'videasy', 'moviebox', 'prime', 'zeta', 'lamda'];
+  const defaultProviderOrder = route.kind === 'tv'
+    ? ['flixhq', 'lamda', 'catflix', 'filxer', 'delta', 'videasy', 'moviebox', 'prime', 'zeta']
+    : ['flixhq', 'catflix', 'filxer', 'delta', 'videasy', 'moviebox', 'prime', 'zeta', 'lamda'];
   const preferredProviders = route.provider && defaultProviderOrder.includes(route.provider)
     ? [route.provider, ...defaultProviderOrder.filter(provider => provider !== route.provider)]
     : defaultProviderOrder;
   const providerScope = `${route.kind}:${route.id}:${route.season || ''}:${route.episode || ''}`;
   const healthyProviders = preferredProviders.filter(provider => !isProviderCoolingDown(provider, providerScope));
-  if (healthyProviders.length === 0) {
+  const recoveryProviders = healthyProviders.length > 0
+    ? healthyProviders
+    : preferredProviders.slice(0, RECOVERY_PROBE_PROVIDER_COUNT);
+  if (recoveryProviders.length === 0) {
     throw new ProviderRequestError(
-      'All approved movie and TV routes are cooling down; retry shortly.',
+      'No approved movie or TV recovery route is configured.',
       503,
       false,
       'provider_circuit_open',
@@ -2789,7 +2908,7 @@ async function resolveDirectVidNestPlaybackUncached(
   // Browser builds preserve an explicit route as the first attempt. Desktop
   // builds use the local FlixHQ-first order from orderMovieTvProviders, while
   // local success/failure scores still rank the remaining silent fallbacks.
-  const providerOrder = orderMovieTvProviders(route.provider, defaultProviderOrder, healthyProviders);
+  const providerOrder = orderMovieTvProviders(route.provider, defaultProviderOrder, recoveryProviders);
   const deadline = Date.now() + RESOLUTION_DEADLINE_MS;
   let lastProviderError: unknown = null;
   let hevcFallbackCandidate: { playback: DirectPlayback; provider: string } | null = null;

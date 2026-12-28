@@ -58,7 +58,7 @@ function playbackErrorMessage(error: unknown): string {
     return 'This title is temporarily paused after a failed playback check. Try again after the safety window or use another title.';
   }
   if (isSharedProviderPlaybackPaused(error)) {
-    return 'Approved playback routes are temporarily paused after a provider rate limit. Retry in a few seconds; automatic failover stopped to avoid burning every route.';
+    return 'The shared provider health signal is degraded. Direct recovery was attempted; retry shortly or open Diagnostics for the exact route failures.';
   }
   if (/rate.?limit|cooling down|provider_(?:rate_limited|circuit_open)/i.test(message)) {
     return 'Playback routes are cooling down after a provider rate limit. Try again in a few seconds.';
@@ -166,6 +166,8 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     let openingSeekTimer: number | null = null;
     let frameCallbackId: number | null = null;
     let healthStartedAt: number | null = null;
+    let autoplayTimer: number | null = null;
+    const autoplayDeadline = performance.now() + 12_000;
     let startingPosition = 0;
     let renderedFrameCount = 0;
     let lastObservedTime: number | null = null;
@@ -194,6 +196,29 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
         window.clearTimeout(healthTimer);
         healthTimer = null;
       }
+    };
+
+    const attemptAutoplay = () => {
+      if (disposed || failedRef.current || !video.paused) return;
+      // The video element mounts before hls.js attaches MediaSource. A fixed
+      // delay can call play() against an empty element, then strand a valid
+      // route behind the gesture prompt. Wait for media metadata instead and
+      // keep the retry bounded so a genuinely blocked autoplay still gets an
+      // explicit, accessible Start playback action.
+      if (video.readyState < HTMLMediaElement.HAVE_METADATA) {
+        if (performance.now() < autoplayDeadline && autoplayTimer === null) {
+          autoplayTimer = window.setTimeout(() => {
+            autoplayTimer = null;
+            attemptAutoplay();
+          }, 250);
+        }
+        return;
+      }
+      video.play().catch(() => {
+        if (disposed || failedRef.current || !video.paused) return;
+        setNeedsUserGesture(true);
+        onNeedUserGestureRef.current?.();
+      });
     };
 
     const fail = (reason: string) => {
@@ -364,12 +389,19 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       if (applyingVolumeRef.current || !visualReadyRef.current) return;
       onVolumeChangeRef.current(video.volume, video.muted);
     };
-    const handleCanPlay = beginHealthCheck;
-    const handlePlaying = beginHealthCheck;
+    const handleCanPlay = () => {
+      beginHealthCheck();
+      attemptAutoplay();
+    };
+    const handlePlaying = () => {
+      setNeedsUserGesture(false);
+      beginHealthCheck();
+    };
     const handleLoadedMetadata = () => {
       applyCaptionPreferences();
       applyVolume();
       beginHealthCheck();
+      attemptAutoplay();
     };
     const handleLoadedData = () => {
       // requestVideoFrameCallback gives the strongest visual signal. The
@@ -448,6 +480,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
           });
           hls.on(HlsRuntime.Events.MEDIA_ATTACHED, () => {
             hls?.loadSource(playback.url);
+            attemptAutoplay();
           });
           hls.attachMedia(video);
           return;
@@ -455,23 +488,17 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       }
       video.src = playback.url;
       video.load();
+      attemptAutoplay();
     };
     void attachPlayback().catch(() => {
       if (!disposed) fail('The HLS player runtime could not be loaded.');
     });
     scheduleFrameObservation();
 
-    const playTimer = window.setTimeout(() => {
-      video.play().catch(() => {
-        setNeedsUserGesture(true);
-        onNeedUserGestureRef.current?.();
-      });
-    }, 150);
-
     return () => {
       flushProgress();
       disposed = true;
-      window.clearTimeout(playTimer);
+      if (autoplayTimer !== null) window.clearTimeout(autoplayTimer);
       window.clearInterval(watchdog);
       clearHealthTimer();
       if (openingSeekTimer !== null) window.clearTimeout(openingSeekTimer);
@@ -693,17 +720,27 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     // that second phase takes longer than the route-resolution budget.
     // Direct resolution can legitimately spend 14 seconds on a healthy
     // FlixHQ/anime handshake and still need a bounded fallback route. Keep the
-    // UI deadline above the resolver's 30-second aggregate budget; once media
+    // UI deadline above the resolver's 22-second aggregate budget; once media
     // is selected, the native startup phase retains its shorter 15-second cap.
     const timeoutMs = directPlayback
       ? 15000
       : isDirectVidNestRoute(embedUrl)
-        ? 32000
+        ? 24000
         : 8500;
     const timer = setTimeout(() => {
       if (isLoading) {
-        // Automatically attempt the next available verified server instead of leaving the user stalled
         const reason = 'Playback timeout: the route did not become ready in time.';
+        // The direct resolver already exhausted its approved provider ladder
+        // inside one bounded pass. Starting the same ladder again through the
+        // visible server buttons created the old 40-50s Snowfall spinner.
+        // Keep failover for a stream that actually mounted and later stopped,
+        // but end unresolved direct playback once with its diagnostics intact.
+        if (!directPlayback && isDirectVidNestRoute(embedUrl)) {
+          setDirectPlaybackError(reason);
+          setIsLoading(false);
+          setHasTimeout(true);
+          return;
+        }
         if (directPlayback) recordPlaybackRouteFailure(directPlayback.provider, 'timeout', reason);
         const movedToNextServer = markActiveServerFailed(true);
         if (!movedToNextServer) {
@@ -715,7 +752,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     }, timeoutMs);
 
     return () => clearTimeout(timer);
-  }, [activeServer?.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading, failedServerIds, directPlayback]);
+  }, [activeServer?.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading, failedServerIds, directPlayback, embedUrl]);
 
   useEffect(() => subscribePlaybackPreferences(setPlaybackPreferences), []);
   useEffect(() => subscribeSubtitlePreferences(setSubtitlePreferences), []);
@@ -924,8 +961,11 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
           );
           recordCurrentPlaybackEvidence('failed', activeServer?.id, undefined, reason);
           setDirectPlaybackError(reason);
-          const movedToNextServer = markActiveServerFailed(false);
-          if (!movedToNextServer) setIsLoading(false);
+          // The resolver already tried the approved provider ladder and
+          // published every route attempt locally. Do not repeat it through
+          // Blue VOD/FlixHQ UI routes; those embeds resolve through the same
+          // ladder and only add another long spinner.
+          setIsLoading(false);
           return;
         }
         setDirectPlayback(playback);
@@ -936,12 +976,16 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
         const reason = playbackErrorMessage(error);
         recordCurrentPlaybackEvidence('failed', activeServer?.id, undefined, reason);
         setDirectPlaybackError(reason);
-        const movedToNextServer = markActiveServerFailed(false, !isSharedProviderPlaybackPaused(error));
-        if (!movedToNextServer) setIsLoading(false);
+        // The resolver already uses a bounded direct-origin recovery lane. If
+        // that lane still fails, surface the exact local diagnostics once.
+        // A real post-start decode failure is handled by
+        // handleDirectPlaybackFailure and may still fail over.
+        setIsLoading(false);
       });
 
     return () => { cancelled = true; };
   }, [
+    activeServer?.id,
     directRoute,
     embedUrl,
     item.kind,
@@ -1418,6 +1462,12 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                         setActiveServer(server);
                         setIsLoading(true);
                         setHasTimeout(false);
+                      } else {
+                        // A repeated click is an explicit retry for the
+                        // selected route. This is useful after a transient
+                        // decoder/autoplay failure without changing provider
+                        // order or bypassing identity checks.
+                        handleReconnect();
                       }
                     }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition shrink-0 ${

@@ -2,9 +2,13 @@ import { readEdgeJson, writeEdgeJson } from '../../_shared/edgeCache';
 import {
   ANIME_MEDIA_HOST,
   ANIME_PROXY_HOST,
+  decodeFlixHqWorkerSource,
+  filterSafeProviderHeaders,
   isAnimeMediaHost,
   isApprovedMediaHost,
   isDirectMediaHost,
+  isFlixHqSegmentWorkerTarget,
+  isFlixHqWorkerMediaHost,
   isHlsMediaHost,
   LEGACY_ANIME_MEDIA_HOST,
   MEDIA_PROXY_HOST,
@@ -422,6 +426,18 @@ async function allowCircuitFallbackProbe(provider: string, scope: CircuitScope):
   return true;
 }
 
+// Keep the direct recovery lane independent from the normal circuit probe.
+// It is still one probe per provider/media scope per global TTL, so `direct=1`
+// cannot become an unbounded circuit bypass. All route and media allowlists
+// remain in force below.
+async function allowDirectFallbackProbe(provider: string, scope: CircuitScope): Promise<boolean> {
+  if (!CIRCUIT_FALLBACK_PROVIDERS.has(provider)) return false;
+  const key = scopedCircuitKey(scope, `direct-fallback-probe:${provider}`);
+  if (await readEdgeJson<boolean>('provider-circuit', key)) return false;
+  await writeEdgeJson('provider-circuit', key, true, GLOBAL_CIRCUIT_TTL_MS);
+  return true;
+}
+
 function retryAfterSeconds(until: number): number {
   return Math.max(1, Math.ceil((until - Date.now()) / 1000));
 }
@@ -490,9 +506,15 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
     sourceUrl.hostname = ANIME_MEDIA_HOST;
   }
 
+  const isFlixHqOuterWorker = isFlixHqWorkerMediaHost(sourceUrl.hostname);
+  const isFlixHqSegmentWorker = isFlixHqSegmentWorkerTarget(sourceUrl);
+  const decodedFlixSource = isFlixHqOuterWorker
+    ? decodeFlixHqWorkerSource(sourceUrl)
+    : null;
   const isProviderProxy = sourceUrl.hostname === MEDIA_PROXY_HOST
     || sourceUrl.hostname === ANIME_PROXY_HOST
-    || sourceUrl.hostname.endsWith('.workers.dev');
+    || isFlixHqOuterWorker
+    || isFlixHqSegmentWorker;
   const isKnownMediaHost = isApprovedMediaHost(sourceUrl.hostname);
   const isAnimeSource = isAnimeMediaHost(sourceUrl.hostname);
   const isMegavidSource = isMegavidMediaSourceHostname(sourceUrl.hostname);
@@ -513,15 +535,16 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
   try {
     const parsed = JSON.parse(url.searchParams.get('headers') || '{}');
     if (parsed && typeof parsed === 'object') {
-      providerHeaders = Object.fromEntries(
-        Object.entries(parsed).filter(([key, value]) => typeof key === 'string' && typeof value === 'string'),
-      ) as Record<string, string>;
+      providerHeaders = filterSafeProviderHeaders(parsed);
     }
   } catch {
     return json({ error: 'Invalid stream request.' }, 400);
   }
 
-  let upstreamUrl = sourceUrl.toString();
+  if (decodedFlixSource) {
+    providerHeaders = { ...providerHeaders, ...decodedFlixSource.headers };
+  }
+  let upstreamUrl = decodedFlixSource?.url || sourceUrl.toString();
   if (isMegavidSource) {
     // HLS rewrites can expose a MegaVid segment URL after the first playlist
     // request. Keep that second hop on the same approved media proxy and
@@ -552,6 +575,7 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
   // URL those relative paths belong to. Preserve that source as the base so a
   // successful manifest response cannot turn into a dead native player.
   const playlistBaseUrl = (() => {
+    if (decodedFlixSource || isFlixHqSegmentWorker) return upstreamUrl;
     if (!isProviderProxy) return sourceUrl.toString();
     try {
       return new URL(upstreamUrl).searchParams.get('url') || upstreamUrl;
@@ -566,7 +590,7 @@ async function relayStream(request: Request, url: URL): Promise<Response> {
     // proxy response from an HLS manifest into a bare nested URL for some routes.
     // Keep the outer request's Accept/Range headers, but let the proxy own its
     // provider headers.
-    const forwardProviderHeaders = !isProviderProxy;
+    const forwardProviderHeaders = !isProviderProxy || !!decodedFlixSource || isFlixHqSegmentWorker;
     const upstreamHeaders: Record<string, string> = {
       Accept: request.headers.get('accept') || (forwardProviderHeaders ? providerHeaders.Accept : '*/*'),
     };
@@ -795,7 +819,12 @@ export const onRequest = async ({ request, env, params }: PagesRequestContext): 
     }, { directFallbackAllowed: true });
   }
   const circuitUntil = await readScopedCircuit(circuitScope);
-  if (circuitUntil && !(await allowCircuitFallbackProbe(policyProvider, circuitScope))) {
+  const circuitProbeAllowed = circuitUntil
+    ? (isDirectFallback
+      ? await allowDirectFallbackProbe(policyProvider, circuitScope)
+      : await allowCircuitFallbackProbe(policyProvider, circuitScope))
+    : false;
+  if (circuitUntil && !circuitProbeAllowed) {
     if (isAnimeRoute) {
       const fallback = await resolveGogoAnime(parts[1], parts[2], parts[3] as 'dub' | 'sub', forceAnimeRefresh);
       if (fallback) {

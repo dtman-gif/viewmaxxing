@@ -121,6 +121,11 @@ try {
   const getServersForItem = catalogModule.getServersForItem;
   const deduplicateMediaItems = catalogModule.deduplicateMediaItems;
 
+  const mediaServiceSource = await readFile(path.join(repoRoot, 'src/services/mediaService.ts'), 'utf8');
+  if (/item\.id\s*===\s*['"]solo-leveling['"]\s*&&\s*season\s*===\s*1\s*&&\s*episode\s*===\s*1/.test(mediaServiceSource)) {
+    addIssue('Solo Leveling S1E1 must not use a title-specific playback exception; anime route availability must stay episode-evidence driven');
+  }
+
   if (!Array.isArray(catalog) || catalog.length === 0) {
     addIssue('CATALOG is empty or was not exported as an array');
   }

@@ -3,9 +3,13 @@ import react from '@vitejs/plugin-react';
 import {
   ANIME_MEDIA_HOST,
   ANIME_PROXY_HOST,
+  decodeFlixHqWorkerSource,
+  filterSafeProviderHeaders,
   isAnimeMediaHost,
   isApprovedMediaHost,
   isDirectMediaHost,
+  isFlixHqSegmentWorkerTarget,
+  isFlixHqWorkerMediaHost,
   isHlsMediaHost,
   LEGACY_ANIME_MEDIA_HOST,
   MEDIA_PROXY_HOST,
@@ -36,9 +40,7 @@ function providerApiDevProxy() {
           try {
             const decoded = JSON.parse(headersText);
             if (decoded && typeof decoded === 'object') {
-              providerHeaders = Object.fromEntries(
-                Object.entries(decoded).filter(([key, value]) => typeof key === 'string' && typeof value === 'string'),
-              ) as Record<string, string>;
+              providerHeaders = filterSafeProviderHeaders(decoded);
             }
           } catch {
             response.statusCode = 400;
@@ -64,13 +66,19 @@ function providerApiDevProxy() {
             return;
           }
 
-          const isProviderProxy = sourceUrl.hostname === MEDIA_PROXY_HOST
-            || sourceUrl.hostname === ANIME_PROXY_HOST
-            || sourceUrl.hostname.endsWith('.workers.dev');
-          const isKnownMediaHost = isApprovedMediaHost(sourceUrl.hostname);
           if (sourceUrl.hostname === LEGACY_ANIME_MEDIA_HOST && sourceUrl.pathname.startsWith('/anime/')) {
             sourceUrl.hostname = ANIME_MEDIA_HOST;
           }
+          const isFlixHqOuterWorker = isFlixHqWorkerMediaHost(sourceUrl.hostname);
+          const isFlixHqSegmentWorker = isFlixHqSegmentWorkerTarget(sourceUrl);
+          const decodedFlixSource = isFlixHqOuterWorker
+            ? decodeFlixHqWorkerSource(sourceUrl)
+            : null;
+          const isProviderProxy = sourceUrl.hostname === MEDIA_PROXY_HOST
+            || sourceUrl.hostname === ANIME_PROXY_HOST
+            || isFlixHqOuterWorker
+            || isFlixHqSegmentWorker;
+          const isKnownMediaHost = isApprovedMediaHost(sourceUrl.hostname);
           const isAnimeSource = isAnimeMediaHost(sourceUrl.hostname);
           const isDirectSource = isDirectMediaHost(sourceUrl.hostname);
           const isHlsSource = isHlsMediaHost(sourceUrl.hostname);
@@ -81,7 +89,10 @@ function providerApiDevProxy() {
             return;
           }
 
-          let upstreamUrl = sourceUrl.toString();
+          if (decodedFlixSource) {
+            providerHeaders = { ...providerHeaders, ...decodedFlixSource.headers };
+          }
+          let upstreamUrl = decodedFlixSource?.url || sourceUrl.toString();
           if (isKnownMediaHost) {
             const proxyParams = new URLSearchParams({
               url: upstreamUrl,
@@ -101,7 +112,7 @@ function providerApiDevProxy() {
             // Keep local playback equivalent to the Pages relay. A provider
             // proxy URL already carries its signed provider headers; sending
             // them again can turn a valid manifest into a nested URL.
-            const forwardProviderHeaders = !isProviderProxy;
+            const forwardProviderHeaders = !isProviderProxy || !!decodedFlixSource || isFlixHqSegmentWorker;
             const upstreamHeaders: Record<string, string> = {
               Accept: request.headers.accept || (forwardProviderHeaders ? providerHeaders.Accept || '*/*' : '*/*'),
               ...(request.headers.range ? { Range: request.headers.range } : {}),
