@@ -33,6 +33,8 @@ import {
 } from '../services/playbackPreferences';
 import { SubtitleSettingsModal } from './SubtitleSettingsModal';
 import { PlaybackDiagnosticsPanel } from './PlaybackDiagnosticsPanel';
+import { getLocalLibraryPlaybackUrl } from '../services/localLibraryService';
+import { AddonStream, queryAddonStreams } from '../services/stremioAddonService';
 
 interface DirectVideoPlayerProps {
   playback: DirectPlayback;
@@ -76,6 +78,16 @@ function playbackResolutionFailureMessage(fallback: string): string {
       || [...diagnostics.attempts].reverse().find(attempt => attempt.failureCategory)?.failureCategory
     : undefined;
   return category ? `Direct playback failed (${category}).` : fallback;
+}
+
+function addonStreamToPlayback(stream: AddonStream): DirectPlayback {
+  return {
+    url: stream.url,
+    type: /\.m3u8(?:$|[?#])/i.test(stream.url) ? 'hls' : 'mp4',
+    label: stream.warning ? `${stream.label} · ${stream.warning}` : stream.label,
+    language: 'English',
+    provider: `addon:${stream.addonName}`,
+  };
 }
 
 function inferPlaybackIdentityKind(item: MediaItem, embedUrl: string): DirectPlaybackIdentity['kind'] {
@@ -655,6 +667,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [failedServerIds, setFailedServerIds] = useState<string[]>([]);
   const [directPlayback, setDirectPlayback] = useState<DirectPlayback | null>(null);
+  const [addonStreams, setAddonStreams] = useState<AddonStream[]>([]);
+  const [addonStreamIndex, setAddonStreamIndex] = useState(0);
+  const [localFileUrl, setLocalFileUrl] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTheater, setIsTheater] = useState(false);
   const [playerLayout, setPlayerLayout] = useState<PlayerLayout>(() => readPlayerLayout());
@@ -686,7 +701,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     ? `Season ${seasonNumber} · Episode ${episodeNumber} · ${episodeTitle}`
     : `Anime special (${item.year})`;
   const embedUrl = activeServer?.getEmbedUrl(item, seasonNumber, episodeNumber) || '';
-  const playbackRouteKind = inferPlaybackIdentityKind(item, embedUrl);
+  const effectiveEmbedUrl = item.localFileId ? localFileUrl : embedUrl;
+  const playbackRouteKind = inferPlaybackIdentityKind(item, effectiveEmbedUrl);
   const playbackIdentity: DirectPlaybackIdentity = {
     catalogId: item.id,
     ...(item.tmdbId ? { tmdbId: String(item.tmdbId) } : {}),
@@ -709,6 +725,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setIsLoading(true);
     setHasTimeout(false);
     setFailedServerIds([]);
+    setLocalFileUrl('');
+    setAddonStreams([]);
+    setAddonStreamIndex(0);
     setWorkspaceSeasonNumber(seasonNumber);
   }, [item.id, seasonNumber, episodeNumber]);
 
@@ -724,7 +743,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     // is selected, the native startup phase retains its shorter 15-second cap.
     const timeoutMs = directPlayback
       ? 15000
-      : isDirectVidNestRoute(embedUrl)
+      : isDirectVidNestRoute(effectiveEmbedUrl)
         ? 24000
         : 8500;
     const timer = setTimeout(() => {
@@ -735,7 +754,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
         // visible server buttons created the old 40-50s Snowfall spinner.
         // Keep failover for a stream that actually mounted and later stopped,
         // but end unresolved direct playback once with its diagnostics intact.
-        if (!directPlayback && isDirectVidNestRoute(embedUrl)) {
+        if (!directPlayback && isDirectVidNestRoute(effectiveEmbedUrl)) {
           setDirectPlaybackError(reason);
           setIsLoading(false);
           setHasTimeout(true);
@@ -752,7 +771,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     }, timeoutMs);
 
     return () => clearTimeout(timer);
-  }, [activeServer?.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading, failedServerIds, directPlayback, embedUrl]);
+  }, [activeServer?.id, item.id, seasonNumber, episodeNumber, reloadNonce, isLoading, failedServerIds, directPlayback, effectiveEmbedUrl]);
 
   useEffect(() => subscribePlaybackPreferences(setPlaybackPreferences), []);
   useEffect(() => subscribeSubtitlePreferences(setSubtitlePreferences), []);
@@ -871,12 +890,14 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     writePlayerLayout(layout);
   };
 
-  const directRoute = isDirectVidNestRoute(embedUrl);
-  const normalizedEmbedUrl = embedUrl.toLowerCase();
-  const isNativeFileRoute = normalizedEmbedUrl.endsWith('.mp4')
+  const directRoute = isDirectVidNestRoute(effectiveEmbedUrl);
+  const normalizedEmbedUrl = effectiveEmbedUrl.toLowerCase();
+  const isNativeFileRoute = Boolean(item.localFileId)
+    || normalizedEmbedUrl.endsWith('.mp4')
     || normalizedEmbedUrl.includes('.archive.org/')
     || normalizedEmbedUrl.includes('/download/');
-  const isUnsupportedEmbedRoute = Boolean(embedUrl) && !directRoute && !isNativeFileRoute;
+  const isAddonCandidateRoute = !directRoute && !isNativeFileRoute && !item.localFileId;
+  const isUnsupportedEmbedRoute = Boolean(effectiveEmbedUrl) && !directRoute && !isNativeFileRoute && !isAddonCandidateRoute;
   const [directPlaybackError, setDirectPlaybackError] = useState<string | null>(null);
   // Keep the selected route visible even after a failed attempt so the user
   // can see which audio mode is active and explicitly retry or switch modes.
@@ -935,6 +956,17 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       undefined,
       reason,
     );
+    if (directPlayback?.provider.startsWith('addon:')) {
+      const nextIndex = addonStreamIndex + 1;
+      const nextStream = addonStreams[nextIndex];
+      if (nextStream) {
+        setAddonStreamIndex(nextIndex);
+        setDirectPlayback(addonStreamToPlayback(nextStream));
+        setDirectPlaybackError(null);
+        setIsLoading(true);
+        return;
+      }
+    }
     setDirectPlayback(null);
     setDirectPlaybackError(reason || 'The direct stream failed before the requested episode became ready.');
     const movedToNextServer = markActiveServerFailed(false);
@@ -952,10 +984,24 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     if (!directRoute) return () => { cancelled = true; };
 
     setIsLoading(true);
-    resolveDirectVidNestPlayback(embedUrl, playbackIdentity)
-      .then(playback => {
+    const adoptAddonFallback = async (): Promise<boolean> => {
+      const streams = await queryAddonStreams(item, seasonNumber, episodeNumber);
+      if (cancelled || streams.length === 0) return false;
+      setAddonStreams(streams);
+      setAddonStreamIndex(0);
+      setDirectPlayback(addonStreamToPlayback(streams[0]));
+      setDirectPlaybackError(null);
+      setIsLoading(true);
+      return true;
+    };
+
+    resolveDirectVidNestPlayback(effectiveEmbedUrl, playbackIdentity)
+      .then(async playback => {
         if (cancelled) return;
         if (!playback) {
+          try {
+            if (await adoptAddonFallback()) return;
+          } catch { /* fall through to the local resolver diagnostics */ }
           const reason = playbackResolutionFailureMessage(
             'No approved playback source was returned by this route.',
           );
@@ -971,8 +1017,11 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
         setDirectPlayback(playback);
         setIsLoading(true);
       })
-      .catch(error => {
+      .catch(async error => {
         if (cancelled) return;
+        try {
+          if (await adoptAddonFallback()) return;
+        } catch { /* fall through to the local resolver diagnostics */ }
         const reason = playbackErrorMessage(error);
         recordCurrentPlaybackEvidence('failed', activeServer?.id, undefined, reason);
         setDirectPlaybackError(reason);
@@ -987,7 +1036,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   }, [
     activeServer?.id,
     directRoute,
-    embedUrl,
+    effectiveEmbedUrl,
     item.kind,
     item.status,
     item.title,
@@ -998,14 +1047,46 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   ]);
 
   useEffect(() => {
+    if (item.localFileId) {
+      let cancelled = false;
+      void getLocalLibraryPlaybackUrl(item.localFileId).then(url => { if (!cancelled) setLocalFileUrl(url); }).catch(error => {
+        if (!cancelled) { setDirectPlaybackError(error instanceof Error ? error.message : 'The local file is not available.'); setIsLoading(false); }
+      });
+      return () => { cancelled = true; };
+    }
+    if (!isAddonCandidateRoute) return;
+    let cancelled = false;
+    void queryAddonStreams(item, seasonNumber, episodeNumber).then(streams => {
+      if (cancelled) return;
+      const stream = streams[0];
+      if (!stream) {
+        setDirectPlaybackError('No configured addon returned an admissible direct stream.');
+        setIsLoading(false);
+        return;
+      }
+      setDirectPlayback({
+        url: stream.url,
+        type: /\.m3u8(?:$|[?#])/i.test(stream.url) ? 'hls' : 'mp4',
+        label: stream.warning ? `${stream.label} · ${stream.warning}` : stream.label,
+        language: 'English',
+        provider: `addon:${stream.addonName}`,
+      });
+      setIsLoading(true);
+    }).catch(error => {
+      if (!cancelled) { setDirectPlaybackError(error instanceof Error ? error.message : 'Addon playback failed.'); setIsLoading(false); }
+    });
+    return () => { cancelled = true; };
+  }, [item.localFileId, item.id, item.kind, seasonNumber, episodeNumber, isAddonCandidateRoute]);
+
+  useEffect(() => {
     if (!isUnsupportedEmbedRoute) return;
     setDirectPlayback(null);
     setDirectPlaybackError('This title did not return an approved native media route.');
     setIsLoading(false);
     setHasTimeout(false);
-  }, [embedUrl, isUnsupportedEmbedRoute]);
+  }, [effectiveEmbedUrl, isUnsupportedEmbedRoute]);
 
-  if (!activeServer || !embedUrl) {
+  if (!activeServer || (!effectiveEmbedUrl && !item.localFileId)) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4">
         <div className="w-full max-w-md rounded-2xl border border-yellow-500/30 bg-panel p-6 text-center shadow-2xl">
@@ -1343,11 +1424,11 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             </div>
           ) : isNativeFileRoute ? (
             <DirectVideoPlayer
-              key={activeServer.id + ':' + embedUrl + ':' + reloadNonce + ':' + seasonNumber + ':' + episodeNumber}
+              key={activeServer.id + ':' + effectiveEmbedUrl + ':' + reloadNonce + ':' + seasonNumber + ':' + episodeNumber}
               playback={{
-                url: embedUrl,
-                type: 'mp4',
-                label: 'Native MP4',
+                url: effectiveEmbedUrl,
+                type: item.localFileExtension === 'm3u8' ? 'hls' : 'mp4',
+                label: item.localFileId ? `Local ${item.localFileExtension?.toUpperCase() || 'media'}` : 'Native MP4',
                 language: 'English',
                 provider: activeServer.id,
               }}

@@ -3322,3 +3322,115 @@ proof.
   sound state is proven (`Sound on`, volume 5%); a separate physical Windows
   speaker/headset endpoint is outside this automation surface and is not
   represented as a stronger claim.
+
+## Adult-parody catalog scope correction - 2026-12-28
+
+- The prior adult-content pass used the wrong scope. `Vermeil in Gold` is an
+  ecchi anime title, not one of Diggy's requested adult-film/parody titles;
+  its later native player screen showed a 20-second media-clock stall, so the
+  earlier transient Vermeil playback observation is not a sustained playback
+  acceptance result.
+- The requested adult-parody inventory is not present in this isolated
+  release worktree or in the current live catalog. Exact-title searches found
+  no matches for the named Bikini titles, `Pleasure Spa`, `Strippers from
+  Space`, `Seinfeld: A XXX Parody`, `Game of Bones`, `Titty Titty Gang Bang`,
+  `Roots`, `Pretty Woman XXX`, `Clerks XXX`, `Lisa Ann and Nailin' Paylin`,
+  `Bat Pussy and Snow White and the Seven Perverts`, or `Alice in Wonderland:
+  A XXX Parody`. Reachable Git history and refs contain no matching add
+  commit either.
+- The 417-title curated catalog has no adult-parody category or equivalent
+  admission flag. `Eyes Wide Shut` is present as a mainstream 1999 erotic
+  thriller and is not part of this requested inventory; its provider test
+  was rate-limited and must not be reported as an adult-parody result.
+- Because these titles are not shipped here, there is no app-side playback
+  bug to repair for them in this release. Adding arbitrary title IDs or
+  unverified provider URLs would bypass the existing catalog admission,
+  provider allowlist, identity, and fail-closed safeguards. A real fix first
+  requires an explicit catalog entry with verified metadata and an approved
+  resolver route, followed by a native canary.
+- No Viewmaxxing source or release version was changed for this corrected
+  scope. The untracked audit artifacts remain preserved for traceability; the
+  signing key was not accessed.
+
+## Adult-parody relay failure classification - 2026-12-28
+
+- A current status-only probe through the open v0.1.7 local relay on
+  `127.0.0.1:63405` reproduced the provider boundary without exposing signed
+  URLs or credentials: `Bikini Jones` / Lamda returned HTTP 502 in about 5.7s,
+  `Bikini Jones` / FlixHQ returned HTTP 504 in about 13.2s, `Pleasure Spa` /
+  Lamda returned HTTP 200 for an encrypted resolver envelope, and `Pleasure
+  Spa` / FlixHQ returned HTTP 504 in about 13.2s. `Seinfeld XXX` matched the
+  same pattern: Lamda HTTP 502 in about 6.6s and FlixHQ HTTP 504 in about
+  13.2s.
+- The `Pleasure Spa` Lamda envelope resolves to `m5f-cf.earn-4.workers.dev`.
+  The native parser rejects it before fetching media because it is not one of
+  the fixed approved media hosts and does not satisfy the narrow, signed
+  FlixHQ two-label Workers shape. This is an intentional fail-closed decision,
+  not a missing cookie or authorization header: only `Accept`, `Origin`,
+  `Referer`, and `User-Agent` can cross the relay, and cookies/auth remain
+  excluded.
+- An honest fix requires a provider-controlled, documented media origin or a
+  user-owned/licensed media origin with a stable path and signed identity. The
+  safe implementation would add that exact host/path contract to the shared
+  Pages and Rust policies, add a route-specific manifest/identity test, and
+  then require a native duration, rendered-frame, and advancing-playhead
+  canary. A generic `.workers.dev` wildcard would be unsafe and would not fix
+  missing or expired media.
+- HTTP 502 is an upstream resolver/gateway failure after bounded retry; HTTP
+  504 is the relay's bounded timeout result. FlixHQ DoH only supplies an
+  alternate DNS answer for a FlixHQ media request. It cannot repair a provider
+  outage, a stale signed token, a missing playlist, or a CDN that returns 404.
+  The current provider labels still share the explicit
+  `vidnest-resolver-egress` failure domain, so adding another label mapped to
+  the same resolver would not create a genuinely independent fallback.
+- No source, version, provider allowlist, identity check, safe-header rule, or
+  release artifact was changed in this diagnostic pass. The next safe route is
+  either an authorized independent provider adapter or a bounded desktop
+  local-library adapter for media Diggy owns or is licensed to use; the exact
+  unindexed parody titles cannot be made playable by metadata alone.
+
+## Viewmaxxing v0.1.8 identity, addons, local library, and provider config - 2026-12-28
+
+- Release scope: add TMDB-to-IMDb external-ID resolution with a bounded
+  in-memory/localStorage cache; keep the null path fail-closed on missing keys,
+  errors, and rate limits. Stremio-compatible addon storage starts as `[]` and
+  accepts only validated manifest metadata, matching stream resources, and
+  direct HTTP(S) URLs. Magnets, info hashes, `externalUrl`, `ytId`, `tarUrls`,
+  malformed URLs, proxy-header forwarding, and arbitrary path input are not
+  accepted. `notWebReady` and unsafe proxy-header requests remain visible as
+  local labels when a direct URL is otherwise admissible.
+- Addon requests are parallel and individually bounded at 10 seconds. The
+  player uses the first admissible stream and moves through additional
+  admissible addon streams after a post-start decode failure. Settings supports
+  local validation/add, enable/disable, reorder, remove, clear, and JSON
+  import/export. No addon URL is bundled; `docs/providers.example.json` is an
+  empty-provider example only.
+- Optional provider runtime configuration is disabled unless an explicit
+  pinned HTTPS URL is supplied. The schema rejects malformed, duplicate,
+  unknown, and unsafe provider IDs; only registered providers can be enabled,
+  reordered, relabeled, or assigned bounded timeouts. Startup fetches are
+  limited to five seconds and use a cached last-known-good snapshot on failure.
+- Desktop local library is Tauri-only. The native dialog is restricted to
+  `.mp4`, `.webm`, `.mkv`, and `.m3u8`; JavaScript stores an opaque UUID plus
+  title metadata while Rust stores the canonical exact path in process memory.
+  The loopback server exposes only registered UUIDs and returns full or Range
+  `206` media responses. No broad asset protocol scope or arbitrary file path
+  endpoint was added.
+- v0.1.8 source/build gates completed in the isolated release worktree:
+  catalog/provider/playback/updater contracts, the v0.1.8 contract test,
+  TypeScript, Vite production build, and Rust `cargo check`. The remaining
+  release gates are signed desktop packaging, live publish/release checks, and
+  installed-app updater acceptance; they must be recorded separately from
+  source/build evidence.
+- Recovery commands: `npm install`; `npm run build`; `cargo check` from
+  `src-tauri`; `npm run desktop:build` with the default C: Cargo target; then
+  inspect only generated bundle assets. The Tauri signing key remains at its
+  configured path and must never be read, copied, or printed by automation.
+- The unsigned v0.1.8 executable and NSIS installer were produced on the
+  default C: Cargo target, but Tauri stopped before signing because
+  `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PATH`, and
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` were absent from the process
+  environment. No key file was opened or read. Therefore no v0.1.8 updater
+  manifest, signed bundle, commit, push, web deployment, GitHub Release, or
+  installed-app update is claimed; the exact next gate is to make the already-
+  authorized signing environment available and rerun `npm run desktop:build`.

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Viewmaxxing",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "identifier": "com.maxxtopia.viewmaxxing",
   "build": {
     "beforeDevCommand": "npm run dev -- --host 127.0.0.1",
@@ -26,7 +26,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' http://127.0.0.1:* https://graphql.anilist.co https://promox.vidnest.fun https://relay.maxxtopia.com; media-src 'self' blob: http://127.0.0.1:* https://relay.maxxtopia.com; worker-src 'self' blob:; frame-src 'none'"
+      "csp": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' http://127.0.0.1:* https://graphql.anilist.co https://promox.vidnest.fun https://relay.maxxtopia.com https:; media-src 'self' blob: http://127.0.0.1:* https://relay.maxxtopia.com https:; worker-src 'self' blob:; frame-src 'none'"
     }
   },
   "bundle": {

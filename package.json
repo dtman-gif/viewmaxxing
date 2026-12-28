@@ -1,6 +1,6 @@
 {
   "name": "viewmaxxing-web",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "type": "module",
   "scripts": {
@@ -21,6 +21,7 @@
     "audit:airing:watch:strict": "node scripts/airing_catalog_watch.mjs --fail-on-actionable",
     "audit:api-boundary": "node scripts/api_boundary_contract_test.mjs",
     "audit:updater": "node scripts/desktop_updater_contract_test.mjs",
+    "audit:v018": "node scripts/v018_contract_test.mjs",
     "audit:watch-providers": "node scripts/watch_provider_contract_test.mjs",
     "audit:playback": "node scripts/playback_audit.mjs --mode full",
     "audit:playback:edges": "node scripts/playback_audit.mjs --mode edges",
@@ -30,12 +31,13 @@
     "release:manifest": "node scripts/release_manifest.mjs",
     "release:updater-manifest": "node scripts/tauri_updater_manifest.mjs",
     "release:check": "node scripts/playback_admission_gate.mjs",
-    "build": "npm run audit:catalog:admission && npm run audit:featured && npm run audit:relay && npm run audit:anime && npm run audit:provider-health && npm run audit:safeguards && npm run audit:canary:contract && npm run audit:catalog:policy && npm run audit:api-boundary && npm run audit:watch-providers && npm run audit:updater && tsc && vite build",
+    "build": "npm run audit:catalog:admission && npm run audit:featured && npm run audit:relay && npm run audit:anime && npm run audit:provider-health && npm run audit:safeguards && npm run audit:canary:contract && npm run audit:catalog:policy && npm run audit:api-boundary && npm run audit:watch-providers && npm run audit:updater && npm run audit:v018 && tsc && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
     "@hevcjs/hlsjs-plugin": "0.1.12",
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.0.0",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
     "hls.js": "^1.6.19",

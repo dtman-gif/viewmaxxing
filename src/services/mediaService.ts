@@ -289,6 +289,9 @@ function appendTvProviderFallbacks(
 }
 
 export function getServersForItem(item: MediaItem, season = 1, episode = 1): StreamServer[] {
+  if (item.localFileId) {
+    return [{ id: `local-file:${item.localFileId}`, name: 'Local Library', audio: 'original', getEmbedUrl: media => `local-file://${media.localFileId || ''}` }];
+  }
   const byId = (id: string) => STREAM_SERVERS.find(server => server.id === id);
   // A pending catalog candidate may be browsed, but never gets a playback
   // route until the admission baseline is updated after native proof.

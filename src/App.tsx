@@ -17,6 +17,9 @@ import {
 } from './services/playbackStatusService';
 import { DesktopUpdatePrompt } from './components/DesktopUpdatePrompt';
 import { DesktopBetaBanner } from './components/DesktopBetaBanner';
+import { SettingsPanel } from './components/SettingsPanel';
+import { loadProviderRuntimeConfig } from './services/providerConfigService';
+import { getLocalMediaById, listLocalLibrary, localEntryToMedia } from './services/localLibraryService';
 import {
   AccountState,
   AccountUser,
@@ -153,7 +156,23 @@ export default function App() {
   const providerHealthInFlightRef = useRef(false);
   const [isStatusOpen, setIsStatusOpen] = useState<boolean>(false);
   const [playbackStatusRevision, setPlaybackStatusRevision] = useState(0);
+  const [localLibraryRevision, setLocalLibraryRevision] = useState(0);
   const searchActive = !!searchQuery;
+
+  useEffect(() => {
+    void loadProviderRuntimeConfig();
+  }, []);
+
+  useEffect(() => {
+    const handleLocalLibraryChange = () => setLocalLibraryRevision(value => value + 1);
+    window.addEventListener('viewmaxxing:local-library-changed', handleLocalLibraryChange);
+    return () => window.removeEventListener('viewmaxxing:local-library-changed', handleLocalLibraryChange);
+  }, []);
+
+  const localLibraryItems = useMemo(
+    () => listLocalLibrary().map(localEntryToMedia),
+    [localLibraryRevision],
+  );
 
   useEffect(() => {
     const handleStatusUpdate = () => setPlaybackStatusRevision(value => value + 1);
@@ -383,6 +402,7 @@ export default function App() {
   const providerPlaybackGate = getProviderPlaybackGate(providerHealth);
   const isPlaybackBlockedFor = (item?: MediaItem | null) =>
     providerPlaybackGate.mode === 'browse-only'
+    && !item?.localFileId
     && !(item?.kind === 'Anime' && providerHealth?.policy.playbackMode !== 'browse-only');
 
   // Handle Tab / Category Sync
@@ -423,7 +443,7 @@ export default function App() {
 
   // Filtered and Sorted media items
   const mediaItems = useMemo(() => {
-    let mediaItems = searchCatalog(deferredSearchQuery, activeCategory);
+    let mediaItems = deduplicateMediaItems([...searchCatalog(deferredSearchQuery, activeCategory), ...localLibraryItems]);
     const liveCatalogPriorityEnabled = !deferredSearchQuery && selectedGenre === 'All' && sortBy === 'popular';
     const liveDiscoveryItems = (deferredSearchQuery ? [] : liveCatalogItems).filter(item =>
       item.catalogOrigin === 'live'
@@ -577,7 +597,7 @@ export default function App() {
     }
 
     return mediaItems;
-  }, [deferredSearchQuery, activeCategory, selectedGenre, sortBy, liveCatalogItems, showHidden, hiddenIdSet]);
+  }, [deferredSearchQuery, activeCategory, selectedGenre, sortBy, liveCatalogItems, showHidden, hiddenIdSet, localLibraryItems]);
 
   // Play Media Trigger
   const handlePlayMedia = (
@@ -860,6 +880,7 @@ export default function App() {
 
         {/* Main Content Area */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-8">
+          {activeTab === 'settings' ? <SettingsPanel /> : <>
           {providerPlaybackGate.mode === 'browse-only' && (
             <div
               role="status"
@@ -1041,6 +1062,7 @@ export default function App() {
               </div>
             )}
           </div>
+          </>}
         </main>
       </div>
 
@@ -1102,7 +1124,7 @@ export default function App() {
               setHistory(prev => prev.filter((_, idx) => idx !== index));
             }}
             onResume={h => {
-              const media = getMediaById(h.mediaId);
+              const media = getMediaById(h.mediaId) || getLocalMediaById(h.mediaId);
               if (media) {
                 setIsHistoryOpen(false);
                 const season = media.seasons?.find(value => value.seasonNumber === (h.seasonNumber || 1));

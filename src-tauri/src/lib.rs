@@ -72,6 +72,13 @@ struct RelayState {
     resolver_base_url: String,
     shutdown: Arc<Notify>,
     runtime_info_path: Arc<PathBuf>,
+    local_files: Arc<Mutex<HashMap<String, LocalFileRecord>>>,
+}
+
+#[derive(Clone)]
+struct LocalFileRecord {
+    path: PathBuf,
+    _title: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -136,6 +143,7 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 app.handle().plugin(tauri_plugin_process::init())?;
+                app.handle().plugin(tauri_plugin_dialog::init())?;
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             }
 
@@ -148,6 +156,7 @@ pub fn run() {
             get_local_resolver_base_url,
             desktop_runtime_info,
             set_native_fullscreen,
+            register_local_file,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Viewmaxxing")
@@ -212,6 +221,7 @@ fn start_loopback_relay() -> Result<RelayState, String> {
         resolver_base_url,
         shutdown: shutdown.clone(),
         runtime_info_path: Arc::new(info_path.clone()),
+        local_files: Arc::new(Mutex::new(HashMap::new())),
     };
     let server_state = state.clone();
     tauri::async_runtime::spawn(async move {
@@ -259,6 +269,30 @@ fn set_native_fullscreen(window: Window, fullscreen: bool) -> Result<(), String>
         .map_err(|error| format!("Could not change native fullscreen state: {error}"))
 }
 
+#[tauri::command]
+fn register_local_file(
+    state: TauriState<'_, RelayState>,
+    id: String,
+    path: String,
+    title: String,
+) -> Result<(), String> {
+    if !is_uuid(&id) { return Err("The local file id is invalid.".to_owned()); }
+    let extension = PathBuf::from(&path).extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if !matches!(extension.as_str(), "mp4" | "webm" | "mkv" | "m3u8") { return Err("Only MP4, WebM, MKV, and M3U8 files can be registered.".to_owned()); }
+    let canonical = fs::canonicalize(&path).map_err(|error| format!("Could not access the selected file: {error}"))?;
+    if !canonical.is_file() { return Err("The selected path is not a file.".to_owned()); }
+    if title.trim().is_empty() || title.len() > 240 { return Err("The local file title is invalid.".to_owned()); }
+    tauri::async_runtime::block_on(async { state.local_files.lock().await.insert(id, LocalFileRecord { path: canonical, _title: title }); });
+    Ok(())
+}
+
+fn is_uuid(value: &str) -> bool {
+    value.len() == 36 && value.bytes().enumerate().all(|(index, byte)| {
+        (matches!(index, 8 | 13 | 18 | 23) && byte == b'-')
+            || (!matches!(index, 8 | 13 | 18 | 23) && byte.is_ascii_hexdigit())
+    })
+}
+
 async fn native_request(State(state): State<RelayState>, request: Request<Body>) -> Response {
     let origin = request
         .headers()
@@ -288,8 +322,8 @@ async fn native_request(State(state): State<RelayState>, request: Request<Body>)
         );
     }
 
-    let path = request.uri().path().trim_end_matches('/');
-    match path {
+    let path = request.uri().path().trim_end_matches('/').to_owned();
+    match path.as_str() {
         "/healthz" => json_response(
             origin.as_deref(),
             StatusCode::OK,
@@ -301,6 +335,7 @@ async fn native_request(State(state): State<RelayState>, request: Request<Body>)
             }),
         ),
         "/stream" | "/api/vidnest/stream" => handle_stream(state, request, origin).await,
+        value if value.starts_with("/local/") => handle_local_file(state, request, value, origin).await,
         "/api/provider-health" => local_provider_health(state, origin.as_deref()),
         "/api/vidnest" => json_response(
             origin.as_deref(),
@@ -319,6 +354,81 @@ async fn native_request(State(state): State<RelayState>, request: Request<Body>)
                 "error": "Not found.",
             }),
         ),
+    }
+}
+
+async fn handle_local_file(
+    state: RelayState,
+    request: Request<Body>,
+    path: &str,
+    origin: Option<String>,
+) -> Response {
+    let id = path.trim_start_matches("/local/");
+    if !is_uuid(id) || id.contains('/') {
+        return json_response(origin.as_deref(), StatusCode::NOT_FOUND, json!({ "error": "Unknown local file." }));
+    }
+    let record = state.local_files.lock().await.get(id).cloned();
+    let Some(record) = record else {
+        return json_response(origin.as_deref(), StatusCode::NOT_FOUND, json!({ "error": "Local file is not registered." }));
+    };
+    let bytes = match tokio::fs::read(&record.path).await {
+        Ok(bytes) => bytes,
+        Err(_) => return json_response(origin.as_deref(), StatusCode::NOT_FOUND, json!({ "error": "Local file is unavailable." })),
+    };
+    let total = bytes.len() as u64;
+    if total == 0 {
+        let mut headers = cors_headers(origin.as_deref());
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+        headers.insert(CONTENT_LENGTH, HeaderValue::from_static("0"));
+        return (StatusCode::OK, headers, Body::empty()).into_response();
+    }
+    let (status, start, end) = match request.headers().get(RANGE).and_then(|value| value.to_str().ok()) {
+        None => (StatusCode::OK, 0_u64, total.saturating_sub(1)),
+        Some(value) => match parse_local_range(value, total) {
+            Some((start, end)) => (StatusCode::PARTIAL_CONTENT, start, end),
+            None => {
+                let mut headers = cors_headers(origin.as_deref());
+                headers.insert(CONTENT_RANGE, HeaderValue::from_str(&format!("bytes */{total}")).unwrap());
+                return (StatusCode::RANGE_NOT_SATISFIABLE, headers, Body::empty()).into_response();
+            }
+        },
+    };
+    let content_type = match record.path.extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
+        "m3u8" => "application/vnd.apple.mpegurl",
+        "webm" => "video/webm",
+        _ => "video/mp4",
+    };
+    let mut headers = cors_headers(origin.as_deref());
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    headers.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    headers.insert(CONTENT_LENGTH, HeaderValue::from_str(&end.saturating_sub(start).saturating_add(1).to_string()).unwrap());
+    if status == StatusCode::PARTIAL_CONTENT { headers.insert(CONTENT_RANGE, HeaderValue::from_str(&format!("bytes {start}-{end}/{total}")).unwrap()); }
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let body = if total == 0 { Bytes::new() } else { Bytes::copy_from_slice(&bytes[start as usize..=end as usize]) };
+    (status, headers, Body::from(body)).into_response()
+}
+
+fn parse_local_range(value: &str, total: u64) -> Option<(u64, u64)> {
+    let raw = value.strip_prefix("bytes=")?.split(',').next()?.trim();
+    let (start, end) = raw.split_once('-')?;
+    let start = start.parse::<u64>().ok()?;
+    if start >= total { return None; }
+    let end = if end.is_empty() { total.saturating_sub(1) } else { end.parse::<u64>().ok()?.min(total.saturating_sub(1)) };
+    (end >= start).then_some((start, end))
+}
+
+#[cfg(test)]
+mod local_library_tests {
+    use super::{is_uuid, parse_local_range};
+
+    #[test]
+    fn accepts_bounded_range_and_rejects_invalid_or_traversal_ids() {
+        assert_eq!(parse_local_range("bytes=0-1023", 4096), Some((0, 1023)));
+        assert_eq!(parse_local_range("bytes=4095-", 4096), Some((4095, 4095)));
+        assert_eq!(parse_local_range("bytes=4096-5000", 4096), None);
+        assert!(!is_uuid("../../secret"));
+        assert!(!is_uuid("00000000-0000-0000-0000-000000000000/extra"));
+        assert!(is_uuid("00000000-0000-0000-0000-000000000000"));
     }
 }
 

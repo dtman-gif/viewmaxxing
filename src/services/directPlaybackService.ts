@@ -18,6 +18,7 @@ import {
   getPlaybackQuarantine,
   rememberPlaybackQuarantine,
 } from './playbackQuarantine';
+import { applyProviderRuntimeOrder, getProviderTimeoutMs } from './providerConfigService';
 import {
   getDesktopRelayBaseUrl,
   getDesktopResolverBaseUrl,
@@ -396,6 +397,34 @@ export function getLastPlaybackDiagnostics(): PlaybackDiagnostics | null {
   return lastPlaybackDiagnostics;
 }
 
+/** Local-only trace for direct sources that are not allowed through the Rust provider relay. */
+export function recordExternalPlaybackAttempt(
+  provider: string,
+  route: string,
+  kind: DirectPlaybackIdentity['kind'],
+  outcome: 'success' | 'failed',
+  detail?: string,
+): void {
+  const diagnostics = lastPlaybackDiagnostics || {
+    version: 1 as const,
+    startedAt: new Date().toISOString(),
+    route,
+    kind,
+    attempts: [],
+  };
+  diagnostics.attempts.push({
+    provider: provider.slice(0, 120),
+    route: route.slice(0, 240),
+    kind,
+    elapsedMs: 0,
+    outcome,
+    ...(detail ? { detail: detail.slice(0, 240) } : {}),
+  });
+  diagnostics.result = outcome === 'success' ? 'success' : 'failed';
+  diagnostics.finishedAt = new Date().toISOString();
+  publishPlaybackDiagnostics(diagnostics);
+}
+
 /** Attach a post-resolution decoder failure to the local route trace. */
 export function recordPlaybackRouteFailure(
   provider: string,
@@ -561,15 +590,17 @@ const PROVIDER_STATS_KEY = 'vm_direct_provider_stats_v1';
 const PROVIDER_STATS_CAP = 24;
 
 function getProviderRouteTimeoutMs(provider: string, kind: 'movie' | 'tv' | 'anime'): number {
-  return provider === 'flixhq' || kind === 'anime'
+  const fallback = provider === 'flixhq' || kind === 'anime'
     ? HEALTHY_DIRECT_ROUTE_TIMEOUT_MS
     : PROVIDER_ROUTE_TIMEOUT_MS;
+  return getProviderTimeoutMs(provider, fallback);
 }
 
 function getProviderRequestTimeoutMs(provider: string, kind: 'movie' | 'tv' | 'anime'): number {
-  return provider === 'flixhq' || kind === 'anime'
+  const fallback = provider === 'flixhq' || kind === 'anime'
     ? HEALTHY_DIRECT_REQUEST_TIMEOUT_MS
     : PROVIDER_REQUEST_TIMEOUT_MS;
+  return Math.min(getProviderTimeoutMs(provider, fallback), fallback);
 }
 
 function getProviderMediaProbeTimeoutMs(provider: string, kind: 'movie' | 'tv' | 'anime'): number {
@@ -2516,7 +2547,7 @@ async function resolveDirectVidNestPlaybackWithIdentity(
   // Browser builds honor the explicit catalog/server choice. Desktop builds
   // intentionally override that stale choice with the local FlixHQ lane
   // first, then continue through the bounded approved fallbacks.
-  const providerOrder = orderMovieTvProviders(route.provider, defaultProviderOrder, recoveryProviders);
+  const providerOrder = applyProviderRuntimeOrder(orderMovieTvProviders(route.provider, defaultProviderOrder, recoveryProviders));
   const deadline = Date.now() + RESOLUTION_DEADLINE_MS;
   let lastProviderError: unknown = null;
   let identityRejected = false;
@@ -2908,7 +2939,7 @@ async function resolveDirectVidNestPlaybackUncached(
   // Browser builds preserve an explicit route as the first attempt. Desktop
   // builds use the local FlixHQ-first order from orderMovieTvProviders, while
   // local success/failure scores still rank the remaining silent fallbacks.
-  const providerOrder = orderMovieTvProviders(route.provider, defaultProviderOrder, recoveryProviders);
+  const providerOrder = applyProviderRuntimeOrder(orderMovieTvProviders(route.provider, defaultProviderOrder, recoveryProviders));
   const deadline = Date.now() + RESOLUTION_DEADLINE_MS;
   let lastProviderError: unknown = null;
   let hevcFallbackCandidate: { playback: DirectPlayback; provider: string } | null = null;

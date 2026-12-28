@@ -31,6 +31,9 @@ export interface Season {
 
 export interface MediaItem {
   id: string;
+  /** Opaque desktop-local file id. The exact path never enters the media model. */
+  localFileId?: string;
+  localFileExtension?: string;
   imdbId?: string;
   tmdbId?: string;
   title: string;

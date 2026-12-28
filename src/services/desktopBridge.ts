@@ -84,3 +84,14 @@ export function getDesktopResolverBaseUrl(): string | null {
 export function getDesktopProviderHealthUrl(): string | null {
   return providerHealthUrl;
 }
+
+export async function registerLocalFile(id: string, path: string, title: string): Promise<void> {
+  if (!isTauriRuntime()) throw new Error('Local files require the desktop app.');
+  const module = await import('@tauri-apps/api/core') as { invoke: DesktopInvoke };
+  await module.invoke('register_local_file', { id, path, title });
+}
+
+export function getDesktopLocalFileUrl(id: string): string {
+  if (!relayBaseUrl || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error('The local file is not registered in this desktop session.');
+  return relayBaseUrl.replace(/\/api\/vidnest\/stream$/, `/local/${encodeURIComponent(id)}`);
+}
