@@ -75,6 +75,8 @@ export interface MediaItem {
    * the title. `live` is retained for compatibility with older cached cards.
    */
   catalogOrigin?: 'curated' | 'live' | 'pending';
+  /** Search-only candidates stay out of empty/public catalog views. */
+  searchOnly?: boolean;
 }
 
 export type StreamAudioMode = 'dub' | 'sub' | 'auto' | 'original';

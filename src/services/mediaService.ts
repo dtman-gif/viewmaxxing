@@ -7295,6 +7295,169 @@ const CATALOG_ALIAS_TARGETS: Record<string, string> = {
   'deadpool-and-wolverine': 'deadpool-and-wolverine-2024',
 };
 
+// User-requested mature parody candidates remain deliberately search-only.
+// They have no invented provider identity, artwork, or playback URL. A title
+// can leave this pending list only after the normal metadata, route, native
+// media, and advancing-playhead admission evidence is recorded.
+const SEARCH_ONLY_MATURE_CANDIDATES: MediaItem[] = [
+  {
+    id: 'pleasure-spa-adult',
+    title: 'Pleasure Spa',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'bikini-jones-adult',
+    title: 'Bikini Jones',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'bikini-royale-adult',
+    title: 'Bikini Royale',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'strippers-from-space-adult',
+    title: 'Strippers from Space',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'seinfeld-a-xxx-parody-adult',
+    title: 'Seinfeld: A XXX Parody',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'game-of-bones-adult',
+    title: 'Game of Bones',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'titty-titty-gang-bang-adult',
+    title: 'Titty Titty Gang Bang',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'roots-adult-parody',
+    title: 'Roots',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'pretty-woman-xxx-adult',
+    title: 'Pretty Woman XXX',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'clerks-xxx-adult',
+    title: 'Clerks XXX',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'lisa-ann-and-nailin-paylin-adult',
+    title: "Lisa Ann and Nailin' Paylin",
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'bat-pussy-and-snow-white-seven-perverts-adult',
+    title: 'Bat Pussy and Snow White and the Seven Perverts',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+  {
+    id: 'alice-in-wonderland-xxx-parody-adult',
+    title: 'Alice in Wonderland: A XXX Parody',
+    kind: 'Movie',
+    poster: '/viewmaxxing-icon.png',
+    backdrop: '/viewmaxxing-icon.png',
+    year: 0,
+    synopsis: 'Search-only mature title candidate. Playback remains unavailable until verified metadata and an approved native route are confirmed.',
+    genres: ['Adult Parody', 'Search Only'],
+    catalogOrigin: 'pending',
+    searchOnly: true,
+  },
+];
+
 const CATALOG_SOURCE: MediaItem[] = [
   ...CATALOG_DATA,
   ...ANIME_MOVIE_ADDITIONS,
@@ -7305,6 +7468,7 @@ const CATALOG_SOURCE: MediaItem[] = [
   ...LEGACY_MOVIE_ADDITIONS,
   ...POPULAR_TV_ADDITIONS,
   ...POPULAR_ANIME_ADDITIONS,
+  ...SEARCH_ONLY_MATURE_CANDIDATES,
 ];
 
 export const CATALOG: MediaItem[] = CATALOG_SOURCE
@@ -7627,6 +7791,19 @@ const SEARCH_ALIASES: Record<string, string[]> = {
   'the-wire': ['The Wire'],
   'ozark': ['Ozark'],
   'black-mirror': ['Black Mirror'],
+  'pleasure-spa-adult': ['Pleasure Spa'],
+  'bikini-jones-adult': ['Bikini Jones'],
+  'bikini-royale-adult': ['Bikini Royale'],
+  'strippers-from-space-adult': ['Strippers from Space', 'Strippers in Space'],
+  'seinfeld-a-xxx-parody-adult': ['Seinfeld XXX', 'Seinfeld XXX Parody', 'Seinfeld A XXX Parody'],
+  'game-of-bones-adult': ['Game of Bones Parody'],
+  'titty-titty-gang-bang-adult': ['Titty Titty Gang Bang'],
+  'roots-adult-parody': ['Roots Parody'],
+  'pretty-woman-xxx-adult': ['Pretty Woman XXX Parody'],
+  'clerks-xxx-adult': ['Clerks XXX Parody'],
+  'lisa-ann-and-nailin-paylin-adult': ["Lisa Ann and Nailin' Paylin", 'Lisa Ann Nailin Paylin'],
+  'bat-pussy-and-snow-white-seven-perverts-adult': ['Bat Pussy Snow White Seven Perverts'],
+  'alice-in-wonderland-xxx-parody-adult': ['Alice in Wonderland XXX', 'Alice in Wonderland XXX Parody'],
 };
 
 // Search normalized fields once, including real catalog season numbers.
@@ -7635,12 +7812,12 @@ const catalogSearchIndex = new Map(CATALOG.map(item => [
   [
     item.title,
     ...(SEARCH_ALIASES[item.id] || []),
-    ...(item.seasons || []).flatMap(season => [
+    ...(item.searchOnly ? [] : (item.seasons || []).flatMap(season => [
       `${item.title} season ${season.seasonNumber}`,
       `${item.title} s${season.seasonNumber}`,
-    ]),
-    ...item.genres,
-    String(item.year),
+    ])),
+    ...(item.searchOnly ? [] : item.genres),
+    ...(item.searchOnly ? [] : [String(item.year)]),
   ].map(normalizeSearchText),
 ]));
 
@@ -7655,7 +7832,7 @@ export function searchCatalog(query: string, category: string = 'All'): MediaIte
       (category === 'Anime' && item.kind === 'Anime');
 
     if (!matchesCategory) return false;
-    if (!q) return true;
+    if (!q) return !item.searchOnly;
 
     return catalogSearchIndex.get(item.id)?.some(value => value.includes(q)) ?? false;
   });

@@ -3476,3 +3476,63 @@ proof.
   Do not treat the successful web deployment or updater installation as a
   substitute for rendered-frame, audio, duration, and advancing-playhead
   evidence.
+
+## Viewmaxxing v0.1.9 search-only parody catalog and muted autoplay repair - 2026-12-28
+
+- Scope was implemented only in the isolated worktree
+  `C:\Users\Diggy\projects\_viewmaxxing-identity-live`; the canonical dirty
+  checkout was not edited. The pre-existing modified
+  `_IF-YOU-LOSE-CLAUDE.txt` and unrelated adult diagnostic artifacts remain
+  untouched and unstaged.
+- The requested mature parody candidates are now explicit search-only records:
+  `Pleasure Spa`, `Bikini Jones`, `Bikini Royale`, `Strippers from Space`,
+  `Seinfeld: A XXX Parody`, `Game of Bones`, `Titty Titty Gang Bang`, `Roots`,
+  `Pretty Woman XXX`, `Clerks XXX`, `Lisa Ann and Nailin' Paylin`,
+  `Bat Pussy and Snow White and the Seven Perverts`, and
+  `Alice in Wonderland: A XXX Parody`. Every record is `catalogOrigin=pending`,
+  has no invented TMDB/provider identity, has no playback server or episode
+  metadata, and uses the app icon only as a local placeholder poster.
+- `searchCatalog('', 'All')` excludes every search-only record, and the search
+  index includes only each title plus deliberate title aliases. Genre-only,
+  year-only, featured, and empty/public views do not expose these candidates;
+  an explicit title search does. The details screen labels them `Search only`
+  and keeps playback disabled pending identity, metadata, approved native route,
+  language/duration, rendered frames, and an advancing playhead. This hiding
+  behavior is not a parental-control or age-gate system: anyone who searches an
+  exact title can still see its pending placeholder.
+- The direct player path now keeps a compatible muted autoplay attempt running
+  instead of immediately replacing it with the large `Start playback` overlay
+  when Chromium blocks only audio. A compact `Enable sound` action is shown
+  for the required user gesture; the full overlay is reserved for browsers that
+  cannot start even muted media. Sound is not reported as enabled until the
+  user gesture actually succeeds.
+- Source/build evidence for this pass: `npm run audit:catalog`,
+  `npx tsc --noEmit`, `node --check scripts/catalog_contract_audit.mjs`,
+  `git diff --check`, and the full `npm run build` completed successfully. The
+  build reported 430 total catalog records including 13 search-only candidates,
+  while the public UI continued to show 417 titles.
+- Local browser click-path evidence: exact searches for `Pleasure Spa` and
+  `Bikini Royale` each returned one search-only result; clearing the search
+  restored the public catalog and hid both titles; opening `Pleasure Spa` showed
+  the pending/search-only notice and disabled action. Opening Hunter x Hunter
+  season 1 episode 9 did not show `Start playback` or `Enable sound` while the
+  route was resolving, then ended with `Provider request failed (523)` after
+  five route attempts. This is not native playback proof and does not prove
+  frames, audio, duration, or a sustained playhead.
+- Publication state is unchanged: `https://view.maxxtopia.com/` and the
+  Cloudflare deployment remain the v0.1.8 web build, and
+  `https://maxxtopia.com/viewmaxxing/` still points its Windows beta download
+  to the GitHub `latest` installer, currently the v0.1.8 release artifact. No
+  commit, push, Pages deployment, GitHub release, or signed installer update
+  was performed for this pass because publication was not explicitly
+  authorized.
+- Recovery commands remain `npm install`, `npm run build`, then the existing
+  signed desktop release flow with the configured signing environment. Never
+  read, print, copy, or commit the opaque Tauri signing key. Before publishing,
+  recheck provider health and run the bounded native canary; after publishing,
+  separately verify the site, latest installer, installed updater, and real
+  rendered-frame/audio/playhead behavior.
+- Best next action: if Diggy wants this local change on the public site and
+  Windows download, explicitly authorize publication (for example,
+  `publish this Viewmaxxing update`). The release still needs a version bump,
+  signed installer, coupled web/desktop publication, and post-deploy canary.

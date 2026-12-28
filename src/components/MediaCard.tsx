@@ -18,6 +18,7 @@ export const MediaCard = React.memo(function MediaCard({ item, onClick, isHidden
   const latestSeason = item.seasons?.reduce((latest, season) =>
     !latest || season.seasonNumber > latest.seasonNumber ? season : latest,
   );
+  const displayYear = item.searchOnly ? 'Search only' : item.year;
 
   const handleImageError = () => {
     setImageSrc('');
@@ -78,7 +79,7 @@ export const MediaCard = React.memo(function MediaCard({ item, onClick, isHidden
               </h4>
             </div>
             <div className="flex items-center justify-between text-[11px] font-mono text-gray-300 z-10 pt-2 border-t border-white/10">
-              <span>{item.year}</span>
+              <span>{displayYear}</span>
               {item.rating && <span className="text-yellow-400 font-bold">★ {item.rating}</span>}
             </div>
           </div>
@@ -107,7 +108,7 @@ export const MediaCard = React.memo(function MediaCard({ item, onClick, isHidden
 
         {item.catalogOrigin === 'pending' && (
           <div className="absolute bottom-2.5 right-2.5 rounded-lg border border-violet-300/40 bg-violet-950/85 px-2 py-0.5 text-[10px] font-bold text-violet-200 shadow-md">
-            PENDING VERIFICATION
+            {item.searchOnly ? 'SEARCH ONLY' : 'PENDING VERIFICATION'}
           </div>
         )}
 
@@ -141,7 +142,7 @@ export const MediaCard = React.memo(function MediaCard({ item, onClick, isHidden
           {item.title}
         </h3>
         <div className="flex items-center space-x-2 text-xs text-gray-400 mt-1 font-mono">
-          <span>{item.year}</span>
+          <span>{displayYear}</span>
           {item.seasonsCount && (
             <>
               <span className="text-gray-600">•</span>

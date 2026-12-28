@@ -30,6 +30,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const [selectedEpisode, setSelectedEpisode] = useState<number>(1);
   const [displaySeasons, setDisplaySeasons] = useState(item.seasons || []);
   const pendingAdmission = item.catalogOrigin === 'pending';
+  const displayYear = item.searchOnly ? 'Search only' : item.year;
   const effectivePlaybackBlocked = playbackBlocked || pendingAdmission;
   const effectivePlaybackBlockMessage = pendingAdmission
     ? 'This title is waiting for strict route and native playback verification.'
@@ -128,7 +129,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 <span className="px-2.5 py-0.5 rounded-md bg-magenta/20 text-magenta border border-magenta/30 text-xs font-semibold">
                   {item.kind}
                 </span>
-                <span className="text-xs text-gray-400 font-medium">{item.year}</span>
+                <span className="text-xs text-gray-400 font-medium">{displayYear}</span>
                 {item.rating && (
                   <span className="flex items-center space-x-1 text-xs font-bold text-yellow-400">
                     <span>★</span>
@@ -172,7 +173,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
 
               {pendingAdmission && (
                 <p className="max-w-2xl rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-xs leading-relaxed text-violet-100">
-                  Pending catalog admission. This title stays browsable, but playback remains disabled until identity, language, duration, native media, and an advancing playhead are verified.
+                  {item.searchOnly
+                    ? 'Search-only mature candidate. It is hidden from the public catalog and remains unavailable until its identity, metadata, language, duration, native media, and advancing playhead are verified.'
+                    : 'Pending catalog admission. This title stays browsable, but playback remains disabled until identity, language, duration, native media, and an advancing playhead are verified.'}
                 </p>
               )}
 

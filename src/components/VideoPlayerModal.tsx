@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useImperativeHandle } from 'react';
 import type Hls from 'hls.js';
 import { MediaItem, StreamServer, Episode } from '../types/media';
 import { getAutomaticFallbackServer, getServersForItem } from '../services/mediaService';
@@ -49,9 +49,15 @@ interface DirectVideoPlayerProps {
   minimumDurationSeconds: number;
   openingBumperSkipSeconds: number;
   onNeedUserGesture?: () => void;
+  onAudioAutoplayBlocked?: () => void;
+  onAudioEnabled?: () => void;
   initialVolume: number;
   initialMuted: boolean;
   onVolumeChange: (volume: number, muted: boolean) => void;
+}
+
+interface DirectVideoPlayerHandle {
+  enableAudio: () => void;
 }
 
 function playbackErrorMessage(error: unknown): string {
@@ -108,7 +114,7 @@ type FrameAwareVideo = HTMLVideoElement & {
   requestVideoFrameCallback?: (callback: (now: number, metadata: { mediaTime?: number }) => void) => number;
   cancelVideoFrameCallback?: (handle: number) => void;
 };
-const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
+const DirectVideoPlayer = React.forwardRef<DirectVideoPlayerHandle, DirectVideoPlayerProps>(function DirectVideoPlayer({
   playback,
   subtitlePreferences,
   onReady,
@@ -121,10 +127,12 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
   minimumDurationSeconds,
   openingBumperSkipSeconds,
   onNeedUserGesture,
+  onAudioAutoplayBlocked,
+  onAudioEnabled,
   initialVolume,
   initialMuted,
   onVolumeChange,
-}) => {
+}, ref) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const onReadyRef = useRef(onReady);
   const onVisualReadyRef = useRef(onVisualReady);
@@ -133,6 +141,8 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
   const resumeSecondsRef = useRef(resumeSeconds);
   const onErrorRef = useRef(onError);
   const onNeedUserGestureRef = useRef(onNeedUserGesture);
+  const onAudioAutoplayBlockedRef = useRef(onAudioAutoplayBlocked);
+  const onAudioEnabledRef = useRef(onAudioEnabled);
   const minimumDurationRef = useRef(minimumDurationSeconds);
   const openingBumperSkipRef = useRef(openingBumperSkipSeconds);
   const onVolumeChangeRef = useRef(onVolumeChange);
@@ -142,7 +152,9 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
   const failedRef = useRef(false);
   const visualReadyRef = useRef(false);
   const applyingVolumeRef = useRef(false);
+  const audioUnlockedRef = useRef(false);
   const [needsUserGesture, setNeedsUserGesture] = useState(false);
+  const [needsAudioGesture, setNeedsAudioGesture] = useState(false);
   const [isVisualReady, setIsVisualReady] = useState(false);
   const [isValidated, setIsValidated] = useState(false);
   const cueCss = getSubtitleCssValues(subtitlePreferences);
@@ -154,18 +166,20 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     onProgressRef.current = onProgress;
     onErrorRef.current = onError;
     onNeedUserGestureRef.current = onNeedUserGesture;
+    onAudioAutoplayBlockedRef.current = onAudioAutoplayBlocked;
+    onAudioEnabledRef.current = onAudioEnabled;
     minimumDurationRef.current = minimumDurationSeconds;
     openingBumperSkipRef.current = openingBumperSkipSeconds;
     onVolumeChangeRef.current = onVolumeChange;
     initialVolumeRef.current = initialVolume;
     initialMutedRef.current = initialMuted;
-  }, [initialMuted, initialVolume, minimumDurationSeconds, onError, onNeedUserGesture, onPlaybackEvidence, onProgress, onReady, onVisualReady, onVolumeChange, openingBumperSkipSeconds]);
+  }, [initialMuted, initialVolume, minimumDurationSeconds, onAudioAutoplayBlocked, onAudioEnabled, onError, onNeedUserGesture, onPlaybackEvidence, onProgress, onReady, onVisualReady, onVolumeChange, openingBumperSkipSeconds]);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
     video.volume = initialVolume;
-    video.muted = visualReadyRef.current ? initialMuted : true;
+    video.muted = !visualReadyRef.current || initialMuted || !audioUnlockedRef.current;
   }, [initialMuted, initialVolume]);
 
   useEffect(() => {
@@ -195,7 +209,9 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     readyReportedRef.current = false;
     failedRef.current = false;
     visualReadyRef.current = false;
+    audioUnlockedRef.current = false;
     setNeedsUserGesture(false);
+    setNeedsAudioGesture(false);
     setIsVisualReady(false);
     setIsValidated(false);
     // Autoplay is allowed to warm the decoder, but never release sound before
@@ -226,7 +242,15 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
         }
         return;
       }
-      video.play().catch(() => {
+      // Muted autoplay is the browser-compatible path. Do not immediately
+      // release sound here: Chromium can pause a video when sound is restored
+      // outside a user gesture, even if muted play has already succeeded.
+      video.muted = true;
+      video.play().then(() => {
+        if (disposed || failedRef.current || initialMutedRef.current) return;
+        setNeedsAudioGesture(true);
+        onAudioAutoplayBlockedRef.current?.();
+      }).catch(() => {
         if (disposed || failedRef.current || !video.paused) return;
         setNeedsUserGesture(true);
         onNeedUserGestureRef.current?.();
@@ -264,7 +288,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     const applyVolume = () => {
       applyingVolumeRef.current = true;
       video.volume = initialVolumeRef.current;
-      video.muted = visualReadyRef.current ? initialMutedRef.current : true;
+      video.muted = !visualReadyRef.current || initialMutedRef.current || !audioUnlockedRef.current;
       applyingVolumeRef.current = false;
     };
 
@@ -399,6 +423,11 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     };
     const handleVolumeChange = () => {
       if (applyingVolumeRef.current || !visualReadyRef.current) return;
+      // Muted autoplay is an implementation detail, not a preference change.
+      // Only persist that state after audio has been explicitly unlocked or
+      // the user has actually unmuted the native control.
+      if (video.muted && !audioUnlockedRef.current) return;
+      if (!video.muted) audioUnlockedRef.current = true;
       onVolumeChangeRef.current(video.volume, video.muted);
     };
     const handleCanPlay = () => {
@@ -554,11 +583,28 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     const video = videoRef.current;
     if (!video) return;
     setNeedsUserGesture(false);
-    video.play().catch(() => {
-      setNeedsUserGesture(true);
-      onNeedUserGestureRef.current?.();
+    setNeedsAudioGesture(false);
+    audioUnlockedRef.current = true;
+    video.volume = initialVolumeRef.current;
+    video.muted = false;
+    video.play().then(() => {
+      onAudioEnabledRef.current?.();
+      onVolumeChangeRef.current?.(video.volume, false);
+    }).catch(() => {
+      audioUnlockedRef.current = false;
+      video.muted = true;
+      if (!initialMutedRef.current) {
+        setNeedsAudioGesture(true);
+        onAudioAutoplayBlockedRef.current?.();
+      }
+      video.play().catch(() => {
+        setNeedsUserGesture(true);
+        onNeedUserGestureRef.current?.();
+      });
     });
   };
+
+  useImperativeHandle(ref, () => ({ enableAudio: handleStartPlayback }), [handleStartPlayback]);
 
   return (
     <div className="relative h-full w-full bg-black">
@@ -600,6 +646,17 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
           />
         ))}
       </video>
+      {needsAudioGesture && isVisualReady && !needsUserGesture && (
+        <div className="absolute bottom-14 left-1/2 z-10 -translate-x-1/2">
+          <button
+            type="button"
+            onClick={handleStartPlayback}
+            className="rounded-lg border border-white/20 bg-black/75 px-3 py-1.5 text-xs font-bold text-white shadow-xl backdrop-blur-md transition hover:border-magenta hover:bg-magenta/90"
+          >
+            Enable sound
+          </button>
+        </div>
+      )}
       {needsUserGesture && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/45 p-4">
           <button
@@ -613,7 +670,7 @@ const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       )}
     </div>
   );
-};
+});
 
 interface VideoPlayerModalProps {
   item: MediaItem;
@@ -655,6 +712,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   playbackBlockMessage = 'New playback is temporarily unavailable while approved provider routes recover.',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const directVideoPlayerRef = useRef<DirectVideoPlayerHandle>(null);
   const lastPosition = useRef(resumeSeconds);
   const handleProgress = (seconds: number) => {
     lastPosition.current = seconds;
@@ -675,6 +733,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const [playerLayout, setPlayerLayout] = useState<PlayerLayout>(() => readPlayerLayout());
   const [workspaceSeasonNumber, setWorkspaceSeasonNumber] = useState(seasonNumber);
   const [playbackPreferences, setPlaybackPreferences] = useState<PlaybackPreferences>(() => readPlaybackPreferences());
+  const [audioNeedsGesture, setAudioNeedsGesture] = useState(false);
   const [subtitlePreferences, setSubtitlePreferences] = useState<SubtitlePreferences>(() => readSubtitlePreferences());
   const [isSubtitleSettingsOpen, setIsSubtitleSettingsOpen] = useState(false);
 
@@ -729,6 +788,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setAddonStreams([]);
     setAddonStreamIndex(0);
     setWorkspaceSeasonNumber(seasonNumber);
+    setAudioNeedsGesture(false);
   }, [item.id, seasonNumber, episodeNumber]);
 
   useEffect(() => {
@@ -885,6 +945,15 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     writePlaybackPreferences(next);
   };
 
+  const handleToolbarSoundToggle = () => {
+    if (playbackPreferences.muted || audioNeedsGesture) {
+      directVideoPlayerRef.current?.enableAudio();
+      handlePlaybackVolumeChange(playbackPreferences.volume, false);
+      return;
+    }
+    handlePlaybackVolumeChange(playbackPreferences.volume, true);
+  };
+
   const handlePlayerLayoutChange = (layout: PlayerLayout) => {
     setPlayerLayout(layout);
     writePlayerLayout(layout);
@@ -907,6 +976,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     server.id === activeServer?.id || !failedServerIds.includes(server.id),
   );
   const showWorkspace = playerLayout === 'workspace' && !isFullscreen;
+  useEffect(() => {
+    setAudioNeedsGesture(false);
+  }, [activeServer?.id, effectiveEmbedUrl, item.id, reloadNonce, seasonNumber, episodeNumber]);
   const relatedSuggestions = relatedItems
     .filter(candidate => candidate.id !== item.id)
     .sort((a, b) => {
@@ -1364,6 +1436,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
           {directPlayback ? (
             <DirectVideoPlayer
+              ref={directVideoPlayerRef}
               key={activeServer.id + ':' + directPlayback.url + ':' + reloadNonce}
               playback={directPlayback}
               subtitlePreferences={subtitlePreferences}
@@ -1377,6 +1450,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               }}
               onError={handleDirectPlaybackFailure}
               onNeedUserGesture={() => setIsLoading(false)}
+              onAudioAutoplayBlocked={() => setAudioNeedsGesture(true)}
+              onAudioEnabled={() => setAudioNeedsGesture(false)}
               minimumDurationSeconds={minimumPlayableDurationSeconds}
               openingBumperSkipSeconds={openingBumperSkipSeconds}
               resumeSeconds={lastPosition.current}
@@ -1424,6 +1499,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
             </div>
           ) : isNativeFileRoute ? (
             <DirectVideoPlayer
+              ref={directVideoPlayerRef}
               key={activeServer.id + ':' + effectiveEmbedUrl + ':' + reloadNonce + ':' + seasonNumber + ':' + episodeNumber}
               playback={{
                 url: effectiveEmbedUrl,
@@ -1448,6 +1524,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 }
               }}
               onNeedUserGesture={() => setIsLoading(false)}
+              onAudioAutoplayBlocked={() => setAudioNeedsGesture(true)}
+              onAudioEnabled={() => setAudioNeedsGesture(false)}
               minimumDurationSeconds={minimumPlayableDurationSeconds}
               openingBumperSkipSeconds={openingBumperSkipSeconds}
               resumeSeconds={lastPosition.current}
@@ -1594,11 +1672,11 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               />
               <button
                 type="button"
-                onClick={() => handlePlaybackVolumeChange(playbackPreferences.volume, !playbackPreferences.muted)}
+                onClick={handleToolbarSoundToggle}
                 className="rounded-lg border border-white/10 px-2 py-1 text-[10px] font-bold text-gray-300 hover:border-cyan/50 hover:text-white"
                 aria-pressed={playbackPreferences.muted}
               >
-                {playbackPreferences.muted ? 'Muted' : 'Sound on'}
+                {playbackPreferences.muted ? 'Muted' : audioNeedsGesture ? 'Enable sound' : 'Sound on'}
               </button>
             </div>
 

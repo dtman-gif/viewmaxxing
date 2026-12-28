@@ -120,6 +120,7 @@ try {
   const catalog = catalogModule.CATALOG;
   const getServersForItem = catalogModule.getServersForItem;
   const deduplicateMediaItems = catalogModule.deduplicateMediaItems;
+  const searchCatalog = catalogModule.searchCatalog;
 
   const mediaServiceSource = await readFile(path.join(repoRoot, 'src/services/mediaService.ts'), 'utf8');
   if (/item\.id\s*===\s*['"]solo-leveling['"]\s*&&\s*season\s*===\s*1\s*&&\s*episode\s*===\s*1/.test(mediaServiceSource)) {
@@ -140,6 +141,24 @@ try {
     }
   }
 
+  if (typeof searchCatalog !== 'function') {
+    addIssue('catalog search helper is not exported');
+  } else {
+    const publicIds = new Set(searchCatalog('', 'All').map(item => item.id));
+    for (const item of catalog ?? []) {
+      if (!item?.searchOnly) continue;
+      if (publicIds.has(item.id)) {
+        addIssue(`${item.title}: search-only candidate appears in the empty/public catalog`);
+      }
+      if (!searchCatalog(item.title, 'All').some(match => match.id === item.id)) {
+        addIssue(`${item.title}: search-only candidate cannot be found by its exact title`);
+      }
+      if (searchCatalog(item.genres?.[0] || 'Adult Parody', 'All').some(match => match.id === item.id)) {
+        addIssue(`${item.title}: search-only candidate is exposed by a genre-only query`);
+      }
+    }
+  }
+
   const itemIds = new Set();
   const tmdbIds = new Map();
 
@@ -147,11 +166,18 @@ try {
     const label = item?.title || item?.id || '<unknown item>';
     const isNewTitle = !baselineTitles.has(item?.id);
     const isPending = item?.catalogOrigin === 'pending';
+    const isSearchOnly = item?.searchOnly === true;
     if (isNewTitle && !isPending) {
       addIssue(`${label}: new catalog title must remain catalogOrigin=pending until strict native playback proof is recorded and the admission baseline is updated`);
     }
     if (!isNewTitle && isPending) {
       addIssue(`${label}: existing admitted title cannot be marked pending; use the explicit unavailable/status path for a known title`);
+    }
+    if (isSearchOnly && !isPending) {
+      addIssue(`${label}: search-only catalog candidates must remain catalogOrigin=pending`);
+    }
+    if (isSearchOnly && item?.seasons?.length) {
+      addIssue(`${label}: search-only candidates must not expose episode metadata before admission`);
     }
     if (!item?.id) addIssue(`${label}: missing catalog id`);
     if (itemIds.has(item.id)) addIssue(`${label}: duplicate catalog id ${item.id}`);
@@ -172,7 +198,7 @@ try {
       }
     }
     const isMovieLike = item?.kind === 'Movie' || (item?.kind === 'Anime' && !item?.seasons?.length);
-    if (isMovieLike && !item?.tmdbId) addIssue(`${label}: movie is missing TMDB id`);
+    if (isMovieLike && !item?.tmdbId && !isSearchOnly) addIssue(`${label}: movie is missing TMDB id`);
 
     if (item?.tmdbId) {
       const previous = tmdbIds.get(item.tmdbId);
@@ -184,6 +210,9 @@ try {
 
     if (isMovieLike) {
       const servers = getServersForItem(item);
+      if (isSearchOnly && servers.length > 0) {
+        addIssue(`${label}: search-only candidate must not expose a playback server`);
+      }
       if (item.kind === 'Anime' && servers.length > 0) checkAnimeAudioOrder(label, servers);
       if (isPending && servers.length > 0) {
         addIssue(`${label}: pending catalog title must not expose a playback server`);
