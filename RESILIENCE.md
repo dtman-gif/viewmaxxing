@@ -3434,3 +3434,45 @@ proof.
   manifest, signed bundle, commit, push, web deployment, GitHub Release, or
   installed-app update is claimed; the exact next gate is to make the already-
   authorized signing environment available and rerun `npm run desktop:build`.
+
+## Viewmaxxing v0.1.8 publication and installed updater acceptance - 2026-12-28
+
+- The unsigned-build entry immediately above is historical. The authorized
+  signing build was rerun using the configured key path without opening,
+  printing, copying, or committing the key contents. The signed executable and
+  NSIS bundle were produced under the default C: Cargo target. The versioned
+  installer and stable alias both have SHA-256
+  `2C334732EB0E5FB0A3DB9A6D601CF5091B2B3DAADA4ED3FB5476198FDCFEBEA8`.
+- The intended source files were committed as `83fd652`
+  (`feat(viewmaxxing): add identity addons and local library`) and pushed to
+  `origin/main`. The canonical dirty checkout was not changed. The protected
+  `_IF-YOU-LOSE-CLAUDE.txt` path and unrelated adult diagnostic artifacts
+  remain unstaged and preserved.
+- The web build was deployed to Cloudflare Pages at
+  `https://f8374db3.viewmaxxing.pages.dev`; the canonical site
+  `https://view.maxxtopia.com/` also serves the new v0.1.8 asset bundle. Both
+  returned HTTP 200 and exposed the v0.1.8 build marker.
+- The standard non-draft, non-prerelease GitHub Release is
+  `https://github.com/dtman-gif/viewmaxxing/releases/tag/v0.1.8`. It contains
+  the versioned installer, its 440-byte signature, the stable installer alias,
+  and `latest.json`. The public manifest returned HTTP 200, reports version
+  `0.1.8`, points to the versioned release installer, and contains the matching
+  440-character signature.
+- Installed updater acceptance passed on this Windows PC. The installed v0.1.7
+  app found v0.1.8 through its in-app update control, downloaded and installed
+  it, closed and relaunched, and the relaunched app reported Installed version
+  `0.1.8`. The installed executable at
+  `C:\Users\Diggy\AppData\Local\Viewmaxxing\viewmaxxing.exe` reports both
+  FileVersion and ProductVersion `0.1.8` and loads the 417-title catalog.
+- Web publication and updater proof are separate from playback proof. A fresh
+  cache-busted `/api/provider-health` request returned HTTP 503 at both the
+  canonical site and the deployment URL with `status: down`, `0/6` approved
+  routes, `vidnest-resolver-egress`, and a shared `rate_limited` incident.
+  Its `playbackProof` remains `unverified`. The app correctly exposes the
+  playback issue and stays fail-closed; no v0.1.8 native media playback pass
+  is claimed while that upstream incident is active.
+- Best next action: recheck `/api/provider-health?refresh=<unique-value>` after
+  the shared rate limit clears, then run the bounded native playback canary.
+  Do not treat the successful web deployment or updater installation as a
+  substitute for rendered-frame, audio, duration, and advancing-playhead
+  evidence.
