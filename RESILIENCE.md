@@ -3221,3 +3221,36 @@ proof.
   GitHub release, verify live artifacts, and update the installed app.
 - `_IF-YOU-LOSE-CLAUDE.txt` remains unrelated dirty work and is intentionally
   not part of the release. The canonical dirty checkout remains untouched.
+
+## v0.1.6 publication and installed updater proof - 2026-12-28
+
+- The clean release commit is `4f795e4` (`fix(viewmaxxing): ship v0.1.6
+  playback failover`). Only the intended Viewmaxxing playback, relay, API, UI,
+  continuity, and version files were staged. `_IF-YOU-LOSE-CLAUDE.txt` remains
+  the only unrelated dirty path and remains unstaged and untouched.
+- `4f795e4` was pushed to `origin/main`. The matching web build was deployed
+  to Cloudflare Pages at `https://391b7500.viewmaxxing.pages.dev`, and the
+  standard GitHub Release `Viewmaxxing v0.1.6 (Windows Beta)` was published at
+  `https://github.com/dtman-gif/viewmaxxing/releases/tag/v0.1.6` with the
+  installer, signature, stable installer alias, and `latest.json`.
+- Live checks returned HTTP 200 for `https://view.maxxtopia.com/`,
+  `https://maxxtopia.com/viewmaxxing/`, both latest installer URLs, and the
+  updater manifest. The manifest decoded to version `0.1.6`, the expected
+  installer URL, and a 440-character signature. The live provider-health
+  endpoint returned the known upstream/network `503` incident response; this
+  is consistent with the bounded Snowfall diagnostics and is not a deployment
+  failure.
+- The installed app was updated from v0.1.5 to v0.1.6 through the in-app
+  startup updater. It relaunched cleanly from
+  `C:\Users\Diggy\AppData\Local\Viewmaxxing\viewmaxxing.exe`, reports
+  ProductVersion/FileVersion `0.1.6`, loads the 417-title catalog, and remains
+  open. A manual Check for updates action completed without another update
+  prompt or updater error.
+- The updater private key was never opened, printed, copied, or committed. It
+  was referenced only as the signing path
+  `C:\Users\Diggy\.tauri\viewmaxxing.key`.
+- Remaining user-owed acceptance is limited to the quick speaker/headset
+  check on the already-open updated app. Snowfall S01E01/E02 remain an
+  upstream-limited case with exact local timeout diagnostics; they should be
+  rechecked later rather than treated as a clean playback pass while the
+  provider incident persists.
