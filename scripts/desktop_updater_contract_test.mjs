@@ -40,7 +40,10 @@ try {
   });
   const updater = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+  const updateControl = await readFile(path.join(root, 'src/components/DesktopUpdateControl.tsx'), 'utf8');
   assert.equal(updater.DESKTOP_RELEASE_VERSION, pkg.version);
+  assert.match(updateControl, /MANUAL_CHECK_CONFIRMATION_MS = 5000/);
+  assert.match(updateControl, /Up to date \(v\$\{version\}\)/);
   assert.equal((await updater.checkForDesktopUpdate()).status, 'unavailable');
   assert.equal(calls.check, 0, 'web must not contact the updater');
 
