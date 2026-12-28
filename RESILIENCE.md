@@ -3254,3 +3254,71 @@ proof.
   upstream-limited case with exact local timeout diagnostics; they should be
   rechecked later rather than treated as a clean playback pass while the
   provider incident persists.
+
+## v0.1.7 final quality pass and publication - 2026-12-28
+
+- The isolated release worktree produced the updater UX repair in commit
+  `e997299` (`fix(viewmaxxing): polish updater confirmation`) and pushed it to
+  `origin/main`. The canonical dirty checkout was not touched. The modified
+  `_IF-YOU-LOSE-CLAUDE.txt` path remained unread, unstaged, and uncommitted.
+- `DesktopUpdateControl.tsx` now shows `Up to date (v0.1.7)` for five seconds
+  after a successful current-version manual update check. The timer is reset
+  on a new check and cleared on unmount. The updater contract test locks the
+  five-second interval and versioned confirmation text.
+- The catalog and route audit passed for 417 titles, 12,240 episodes, and 417
+  unique TMDB ids. TV playback routing is generic; no title-specific
+  Solo-Leveling or Snowfall playback exception was found. The relay still
+  allowlists approved hosts and paths, forwards only safe headers, strips
+  cookies and authorization, retains the bounded FlixHQ DoH fallback, and
+  keeps identity checks fail-closed with no telemetry.
+- Snowfall S01E01/E02 were traced independently. FlixHQ returned upstream 502
+  responses in approximately 427/293 ms, Lamda timed out at the bounded
+  16,005/16,000 ms direct probe limit, and Filxer/Prime returned upstream 502
+  responses in approximately 2.6-3.3 seconds. The public route returned
+  bounded `provider_rate_limited` or `provider_circuit_open` diagnostics. No
+  valid manifest or media host reached the relay, so there was no app-side
+  host/header drop to repair. The result is upstream/provider-limited, not a
+  clean playback pass.
+- Player teardown remains bounded and complete: resume progress is flushed,
+  HLS is destroyed, timers/watchdogs/health probes and frame callbacks are
+  cancelled, media listeners are removed, `video.src` is cleared, and
+  `video.load()` is called. No `navigator.wakeLock` or `wakeLock` reference is
+  present in the source. Route cooling remains bounded and recovers through
+  the normal retry/failover path.
+- The full release gates passed: `npm run build`, `npx tsc --noEmit`,
+  `cargo check --manifest-path src-tauri/Cargo.toml` using the default
+  `src-tauri/target` on C:, all configured catalog/relay/anime/safeguard,
+  provider-health, API-boundary, watch-provider, updater, canary-contract,
+  and catalog-policy audits, all ten contract tests, and `git diff --check`
+  excluding the protected unrelated path.
+- The signed NSIS artifacts were built under `src-tauri/target/release/`
+  with the signing key referenced only by path
+  `C:\Users\Diggy\.tauri\viewmaxxing.key`; the key was never opened, printed,
+  copied, or committed. The installer and stable alias share SHA-256
+  `537D9E670F3E3E5FFB41D022857528491936C52A67C15AD77F7D4884B049D1C2`.
+- The standard, non-draft, non-prerelease GitHub Release is
+  `https://github.com/dtman-gif/viewmaxxing/releases/tag/v0.1.7` and contains
+  `Viewmaxxing_0.1.7_x64-setup.exe`, its `.sig`,
+  `Viewmaxxing_latest_x64-setup.exe`, and `latest.json`. The matching web
+  build was deployed to `https://83c5bd62.viewmaxxing.pages.dev`; the live app,
+  download page, updater manifest, versioned installer, and stable installer
+  all returned HTTP 200. The manifest reports version `0.1.7`, the expected
+  versioned installer URL, and a 440-character signature.
+- The rebuilt native canary passed for Solo Leveling S01E01 English Dub,
+  Overlord S01E11, Black Clover S01E01 -> Next -> S01E02, and Blue Lock, with
+  rendered frames and/or advancing native playheads. The app exposed
+  `Sound on` and volume 5% for the passing media cases. Bad Boys: Ride or Die
+  and Snowfall S01E01/E02 were bounded upstream/provider failures with readable
+  diagnostics and failover controls; Bad Boys had no valid media, so its
+  requested mid-movie seek could not be claimed.
+- The installed app at
+  `C:\Users\Diggy\AppData\Local\Viewmaxxing\viewmaxxing.exe` updated from
+  v0.1.6 to v0.1.7 through the in-app updater, reports FileVersion and
+  ProductVersion `0.1.7`, loads the 417-title catalog, and remains open. A
+  manual update check visibly showed `Up to date (v0.1.7)` and returned to the
+  idle control after the five-second confirmation window.
+- No release-blocking manual action remains. The only follow-up is an
+  optional recheck of Snowfall after the provider incident clears. The UI
+  sound state is proven (`Sound on`, volume 5%); a separate physical Windows
+  speaker/headset endpoint is outside this automation surface and is not
+  represented as a stronger claim.
