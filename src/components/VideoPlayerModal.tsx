@@ -193,6 +193,7 @@ const DirectVideoPlayer = React.forwardRef<DirectVideoPlayerHandle, DirectVideoP
     let frameCallbackId: number | null = null;
     let healthStartedAt: number | null = null;
     let autoplayTimer: number | null = null;
+    let autoplayInFlight = false;
     const autoplayDeadline = performance.now() + 12_000;
     let startingPosition = 0;
     let renderedFrameCount = 0;
@@ -217,6 +218,7 @@ const DirectVideoPlayer = React.forwardRef<DirectVideoPlayerHandle, DirectVideoP
     // Autoplay is allowed to warm the decoder, but never release sound before
     // the first frame is ready to show. This prevents an audio-only loading
     // state when a provider takes longer to paint than to buffer audio.
+    video.defaultMuted = true;
     video.muted = true;
 
     const clearHealthTimer = () => {
@@ -245,6 +247,9 @@ const DirectVideoPlayer = React.forwardRef<DirectVideoPlayerHandle, DirectVideoP
       // Muted autoplay is the browser-compatible path. Do not immediately
       // release sound here: Chromium can pause a video when sound is restored
       // outside a user gesture, even if muted play has already succeeded.
+      if (autoplayInFlight) return;
+      autoplayInFlight = true;
+      video.defaultMuted = true;
       video.muted = true;
       video.play().then(() => {
         if (disposed || failedRef.current || initialMutedRef.current) return;
@@ -252,8 +257,21 @@ const DirectVideoPlayer = React.forwardRef<DirectVideoPlayerHandle, DirectVideoP
         onAudioAutoplayBlockedRef.current?.();
       }).catch(() => {
         if (disposed || failedRef.current || !video.paused) return;
-        setNeedsUserGesture(true);
-        onNeedUserGestureRef.current?.();
+        // A media-source attach or the opening-floor seek can reject the
+        // first play() even though muted autoplay is allowed. Keep retrying
+        // during the bounded startup window; only then expose the manual
+        // button. This avoids stranding a healthy route at the 15s floor.
+        if (performance.now() < autoplayDeadline && autoplayTimer === null) {
+          autoplayTimer = window.setTimeout(() => {
+            autoplayTimer = null;
+            attemptAutoplay();
+          }, 250);
+        } else {
+          setNeedsUserGesture(true);
+          onNeedUserGestureRef.current?.();
+        }
+      }).finally(() => {
+        autoplayInFlight = false;
       });
     };
 
@@ -372,8 +390,11 @@ const DirectVideoPlayer = React.forwardRef<DirectVideoPlayerHandle, DirectVideoP
       }
 
       if (elapsed >= 4500 && video.paused) {
-        setNeedsUserGesture(true);
-        onNeedUserGestureRef.current?.();
+        attemptAutoplay();
+        if (performance.now() >= autoplayDeadline && video.paused) {
+          setNeedsUserGesture(true);
+          onNeedUserGestureRef.current?.();
+        }
       }
       healthTimer = window.setTimeout(checkPlaybackHealth, 500);
     };
@@ -407,6 +428,7 @@ const DirectVideoPlayer = React.forwardRef<DirectVideoPlayerHandle, DirectVideoP
           openingSeekTimer = window.setTimeout(() => {
             openingSeekTimer = null;
             beginHealthCheck();
+            attemptAutoplay();
           }, 250);
         }
         return;

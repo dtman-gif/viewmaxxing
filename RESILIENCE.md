@@ -3532,6 +3532,41 @@ proof.
   recheck provider health and run the bounded native canary; after publishing,
   separately verify the site, latest installer, installed updater, and real
   rendered-frame/audio/playhead behavior.
+
+## Viewmaxxing playback startup repair checkpoint - 2026-12-29
+
+- The repair remains isolated to
+  `C:\Users\Diggy\projects\_viewmaxxing-identity-live`. The pre-existing
+  modified `_IF-YOU-LOSE-CLAUDE.txt` and unrelated adult diagnostic artifacts
+  remain untouched and unstaged.
+- The direct player now sets `defaultMuted`, prevents overlapping startup
+  `play()` calls, retries muted autoplay after a media-source attach or the
+  opening-floor seek, and waits for the bounded 12-second startup deadline
+  before showing the full `Start playback` prompt. Once playback is validated,
+  the retry path stops so a real user pause is not overridden.
+- The Vite development JSON proxy now uses the same approved
+  `promox.vidnest.fun` upstream as the Pages function and native Tauri
+  resolver. A relay contract rejects the retired `new.vidnest.fun` origin, and
+  a new player autoplay contract is part of the production build.
+- No paid API or paid playback service was added. The real local playback test
+  used the existing free Internet Archive direct route for `Supah Ninjas` S1E1.
+  In normal headless Chromium it reached `readyState=4`, duration `1393.57s`,
+  current time `19.79s`, stayed unpaused, and never showed `Start playback`.
+  This proves the player startup path and that free route; it does not prove
+  VidNest playback for the broader catalog.
+- Source/build evidence passed: the full `npm run build`, the relay and player
+  autoplay contracts, TypeScript, and `git diff --check`. A fresh live provider
+  health check still returns HTTP 503, `status=down`, `0/6` approved routes,
+  `playbackProof=unverified`, and a shared `rate_limited` incident for
+  `vidnest-resolver-egress`. The external upstream remains the blocker for a
+  VidNest native canary, not a reason to weaken the fail-closed gate.
+- Publication state is still the prior v0.1.10 release until the authorized
+  next release is packaged. The intended next action is to version this repair
+  as v0.1.11, deploy only the generated `dist` directory, publish the signed
+  Windows update through the existing release flow, and separately verify the
+  live site, download/update path, and provider health. Do not call VidNest
+  playback recovered unless a native canary proves identity, language, audio,
+  duration, rendered media, and an advancing playhead after the incident clears.
 - Best next action: if Diggy wants this local change on the public site and
   Windows download, explicitly authorize publication (for example,
   `publish this Viewmaxxing update`). The release still needs a version bump,

@@ -24,6 +24,7 @@ const contracts = [
     label: 'Vite relay',
     file: path.join(repoRoot, 'vite.config.ts'),
     required: [
+      "https://promox.vidnest.fun/${upstreamPath}",
       'isFlixHqWorkerMediaHost',
       'isFlixHqSegmentWorkerTarget',
       'decodeFlixHqWorkerSource',
@@ -81,6 +82,9 @@ for (const contract of contracts) {
   }
   if (contract.label === 'Pages relay' && !source.includes('allowDirectFallbackProbe')) {
     failures.push('Pages relay: direct fallback must remain a bounded circuit probe');
+  }
+  if (contract.label === 'Vite relay' && source.includes('https://new.vidnest.fun/')) {
+    failures.push('Vite relay: stale new.vidnest.fun upstream must not return');
   }
 }
 

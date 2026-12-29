@@ -256,7 +256,11 @@ function providerApiDevProxy() {
         }
 
         try {
-          const upstreamUrl = new URL(withStreamNonce(`https://new.vidnest.fun/${upstreamPath}`));
+          // Keep the development proxy on the same approved VidNest origin as
+          // the Pages function and native Tauri resolver. The old host now
+          // returns a stale/blocked route and made local playback differ from
+          // the shipped app.
+          const upstreamUrl = new URL(withStreamNonce(`https://promox.vidnest.fun/${upstreamPath}`));
           const retry = parsed.searchParams.get('dt_retry');
           if (retry) upstreamUrl.searchParams.set('dt_retry', retry);
           const upstream = await fetch(upstreamUrl.toString(), {

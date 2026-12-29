@@ -1,6 +1,6 @@
 {
   "name": "viewmaxxing-web",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "audit:relay": "node scripts/provider_relay_contract_test.mjs",
     "audit:anime": "node scripts/anime_playback_contract_test.mjs",
     "audit:provider-health": "node scripts/provider_health_contract_test.mjs",
+    "audit:playback:autoplay": "node scripts/player_autoplay_contract_test.mjs",
     "audit:safeguards": "node scripts/playback_safeguard_contract_test.mjs",
     "audit:canary:contract": "node scripts/native_playback_canary_contract_test.mjs",
     "audit:catalog:policy": "node scripts/catalog_admission_policy_contract_test.mjs",
@@ -31,7 +32,7 @@
     "release:manifest": "node scripts/release_manifest.mjs",
     "release:updater-manifest": "node scripts/tauri_updater_manifest.mjs",
     "release:check": "node scripts/playback_admission_gate.mjs",
-    "build": "npm run audit:catalog:admission && npm run audit:featured && npm run audit:relay && npm run audit:anime && npm run audit:provider-health && npm run audit:safeguards && npm run audit:canary:contract && npm run audit:catalog:policy && npm run audit:api-boundary && npm run audit:watch-providers && npm run audit:updater && npm run audit:v018 && tsc && vite build",
+    "build": "npm run audit:catalog:admission && npm run audit:featured && npm run audit:relay && npm run audit:anime && npm run audit:provider-health && npm run audit:playback:autoplay && npm run audit:safeguards && npm run audit:canary:contract && npm run audit:catalog:policy && npm run audit:api-boundary && npm run audit:watch-providers && npm run audit:updater && npm run audit:v018 && tsc && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
