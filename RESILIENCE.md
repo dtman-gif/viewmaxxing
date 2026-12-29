@@ -3536,3 +3536,54 @@ proof.
   Windows download, explicitly authorize publication (for example,
   `publish this Viewmaxxing update`). The release still needs a version bump,
   signed installer, coupled web/desktop publication, and post-deploy canary.
+
+## Viewmaxxing v0.1.9 publication and search-only artwork repair checkpoint - 2026-12-28
+
+- The v0.1.9 source was subsequently committed as `3fefacc`
+  (`feat(viewmaxxing): add search-only catalog and autoplay repair`) and pushed
+  to `origin/main`. The canonical dirty checkout remained untouched; the
+  isolated release worktree was used for the release and for this follow-up.
+- v0.1.9 was published at
+  `https://github.com/dtman-gif/viewmaxxing/releases/tag/v0.1.9`. The web
+  deployment was `https://74a03dfc.viewmaxxing.pages.dev`, and the canonical
+  site `https://view.maxxtopia.com/` served the v0.1.9 assets with HTTP 200.
+  The installed Windows app was updated and reported `0.1.9`; the stable
+  installer alias was also verified to point at the latest release artifact.
+- The follow-up repair addresses the remaining search-only visual defect. Four
+  candidates now use independently matched identity and artwork metadata:
+  `Pleasure Spa` (`TMDB 226074`, `IMDb tt2706400`), `Bikini Jones and the
+  Temple of Eros` (`TMDB 70364`, `IMDb tt1612603`), `Bikini Royale`
+  (`TMDB 67628`, `IMDb tt1278167`), and `Strippers from Another World`
+  (`TMDB 289007`, `IMDb tt3039424`). Existing aliases still accept the user's
+  shorter searches, including `Bikini Jones` and `Strippers from Space`.
+- The other nine candidates remain behind the same search-only identity gate.
+  They no longer render the global app icon as if it were a movie poster:
+  `SearchOnlyArtwork` shows a branded title card with `Cover artwork pending`
+  and `Playback pending`. The details modal has the same fallback for missing
+  or failed artwork. Search-only cards also no longer show a hover play icon,
+  so the UI does not imply that a route exists when the admission gate is
+  still closed.
+- The full local search-to-details click path was rerun against the Vite build.
+  `Pleasure Spa` produced a TMDB poster in the result card and both TMDB
+  backdrop and poster in its details modal. Its modal still showed the
+  verification-only action. `Game of Bones` produced the branded fallback
+  card and modal, remained labeled `SEARCH ONLY`, and had no playback route.
+  This is local browser evidence, not live-site proof.
+- Playback was intentionally not promoted in this repair. A fresh
+  `https://view.maxxtopia.com/api/provider-health` check still returned HTTP
+  503 with `status=down`, `0/6` approved routes, `rate_limited`, failure domain
+  `vidnest-resolver-egress`, and `playbackProof=unverified`. Direct movie route
+  checks returned the same temporary 503. Enabling a route now would create a
+  dead button and would violate the native identity, duration, rendered-frame,
+  audio, and advancing-playhead admission gate.
+- Local source/build evidence for the repair passed: catalog contract and
+  policy audits, safeguard and API-boundary audits, TypeScript, Vite production
+  build, and `git diff --check`. No new web deployment, GitHub release,
+  signed installer, or installed-app update has been performed for this
+  follow-up. The intended repair must be versioned as the next release only
+  after explicit publication authorization, and playback still needs a fresh
+  native canary after provider recovery.
+- Best next action: recheck provider health after the shared rate limit clears.
+  If an approved route recovers, run the bounded native canary for one of the
+  matched titles and require identity, duration, rendered media, audio, and an
+  advancing playhead before changing `catalogOrigin` or exposing playback.

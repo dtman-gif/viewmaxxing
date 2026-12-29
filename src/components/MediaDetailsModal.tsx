@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { MediaItem, Episode } from '../types/media';
 import { SeasonEpisodePicker } from './SeasonEpisodePicker';
+import { SearchOnlyArtwork } from './SearchOnlyArtwork';
 import { applyEpisodeTitleMap, fetchEpisodeTitleMap } from '../services/episodeMetadataService';
 
 interface MediaDetailsModalProps {
@@ -29,7 +30,11 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [selectedEpisode, setSelectedEpisode] = useState<number>(1);
   const [displaySeasons, setDisplaySeasons] = useState(item.seasons || []);
+  const [backdropFailed, setBackdropFailed] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
   const pendingAdmission = item.catalogOrigin === 'pending';
+  const usesIntentionalPlaceholder = item.searchOnly && item.poster === '/viewmaxxing-icon.png';
+  const usesBackdropPlaceholder = item.searchOnly && item.backdrop === '/viewmaxxing-icon.png';
   const displayYear = item.searchOnly ? 'Search only' : item.year;
   const effectivePlaybackBlocked = playbackBlocked || pendingAdmission;
   const effectivePlaybackBlockMessage = pendingAdmission
@@ -39,6 +44,8 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   useEffect(() => {
     let cancelled = false;
     const baseSeasons = item.seasons || [];
+    setBackdropFailed(false);
+    setPosterFailed(false);
     setDisplaySeasons(baseSeasons);
     setSelectedSeason(baseSeasons[0]?.seasonNumber || 1);
     setSelectedEpisode(1);
@@ -94,12 +101,17 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       >
         {/* Backdrop Header */}
         <div className="relative h-72 md:h-96 w-full overflow-hidden">
-          <img
-            src={item.backdrop || item.poster}
-            alt={item.title}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
-          />
+          {item.backdrop && !usesBackdropPlaceholder && !backdropFailed ? (
+            <img
+              src={item.backdrop}
+              alt={item.title}
+              referrerPolicy="no-referrer"
+              onError={() => setBackdropFailed(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <SearchOnlyArtwork title={item.title} year={item.year} />
+          )}
           <div className="absolute inset-0 bg-gradient-to-t from-panel via-panel/60 to-transparent" />
           <div className="absolute inset-0 bg-gradient-to-r from-panel via-panel/40 to-transparent" />
 
@@ -120,7 +132,17 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           <div className="flex flex-col md:flex-row gap-6 items-start">
             {/* Poster Card */}
             <div className="w-36 md:w-44 aspect-[2/3] rounded-xl overflow-hidden border border-border shadow-xl shrink-0">
-              <img src={item.poster} alt={item.title} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+              {!usesIntentionalPlaceholder && !posterFailed ? (
+                <img
+                  src={item.poster}
+                  alt={item.title}
+                  referrerPolicy="no-referrer"
+                  onError={() => setPosterFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <SearchOnlyArtwork title={item.title} year={item.year} />
+              )}
             </div>
 
             {/* Info */}

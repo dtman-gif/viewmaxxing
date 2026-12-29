@@ -13,8 +13,9 @@ const optimizePosterUrl = (url: string) =>
   url.replace('https://image.tmdb.org/t/p/w500/', 'https://image.tmdb.org/t/p/w342/');
 
 export const MediaCard = React.memo(function MediaCard({ item, onClick, isHidden, onToggleHidden, priority = false }: MediaCardProps) {
-  const [imageSrc, setImageSrc] = useState<string>(optimizePosterUrl(item.poster));
-  const [hasError, setHasError] = useState<boolean>(false);
+  const usesIntentionalPlaceholder = Boolean(item.searchOnly && item.poster === '/viewmaxxing-icon.png');
+  const [imageSrc, setImageSrc] = useState<string>(usesIntentionalPlaceholder ? '' : optimizePosterUrl(item.poster));
+  const [hasError, setHasError] = useState<boolean>(usesIntentionalPlaceholder);
   const latestSeason = item.seasons?.reduce((latest, season) =>
     !latest || season.seasonNumber > latest.seasonNumber ? season : latest,
   );
@@ -67,7 +68,7 @@ export const MediaCard = React.memo(function MediaCard({ item, onClick, isHidden
             <div className="flex items-center justify-between z-10">
               <span className="w-2.5 h-2.5 rounded-full bg-magenta animate-pulse" />
               <span className="px-2 py-0.5 rounded-lg bg-magenta/20 text-magenta text-[10px] font-extrabold tracking-wider uppercase border border-magenta/30">
-                {item.kind}
+                {item.searchOnly ? 'SEARCH ONLY' : item.kind}
               </span>
             </div>
             <div className="flex flex-col items-center justify-center my-auto text-center space-y-2.5 z-10">
@@ -79,7 +80,7 @@ export const MediaCard = React.memo(function MediaCard({ item, onClick, isHidden
               </h4>
             </div>
             <div className="flex items-center justify-between text-[11px] font-mono text-gray-300 z-10 pt-2 border-t border-white/10">
-              <span>{displayYear}</span>
+              <span>{item.searchOnly ? 'Cover pending' : displayYear}</span>
               {item.rating && <span className="text-yellow-400 font-bold">★ {item.rating}</span>}
             </div>
           </div>
@@ -126,14 +127,16 @@ export const MediaCard = React.memo(function MediaCard({ item, onClick, isHidden
           {isHidden ? 'Show' : 'Hide'}
         </button>
 
-        {/* Glowing Play Icon Button on Hover */}
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-20 bg-black/20 backdrop-blur-[2px]">
-          <div className="relative flex items-center justify-center w-14 h-14 rounded-full bg-gradient-to-tr from-magenta to-fuchsia-500 text-white shadow-2xl shadow-magenta/60 transform scale-75 group-hover:scale-100 transition-all duration-300 ring-4 ring-white/20">
-            <svg className="w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M8 5v14l11-7z" />
-            </svg>
+        {/* Do not imply that a browse-only candidate can play. */}
+        {item.catalogOrigin !== 'pending' && item.status !== 'offline' && (
+          <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-20 bg-black/20 backdrop-blur-[2px]">
+            <div className="relative flex items-center justify-center w-14 h-14 rounded-full bg-gradient-to-tr from-magenta to-fuchsia-500 text-white shadow-2xl shadow-magenta/60 transform scale-75 group-hover:scale-100 transition-all duration-300 ring-4 ring-white/20">
+              <svg className="w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M8 5v14l11-7z" />
+              </svg>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Title & Metadata below card */}
