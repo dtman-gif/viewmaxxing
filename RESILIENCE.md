@@ -3587,3 +3587,65 @@ proof.
   If an approved route recovers, run the bounded native canary for one of the
   matched titles and require identity, duration, rendered media, audio, and an
   advancing playhead before changing `catalogOrigin` or exposing playback.
+
+## Viewmaxxing v0.1.10 publication and installed artwork verification - 2026-12-28
+
+- Publication was explicitly authorized after the v0.1.9 artwork checkpoint.
+  The work remained isolated to
+  `C:\Users\Diggy\projects\_viewmaxxing-identity-live`; the canonical dirty
+  checkout was not edited. The pre-existing modified
+  `_IF-YOU-LOSE-CLAUDE.txt` and unrelated adult diagnostic artifacts remain
+  untouched and unstaged.
+- The artwork repair was committed as `68ca37f`
+  (`fix(viewmaxxing): restore artwork for search-only candidates`). Version
+  `0.1.10` was committed as `ef6198c`
+  (`release(viewmaxxing): publish v0.1.10 artwork repair`) and pushed to
+  `origin/main`. Only the intended version and release files were staged for
+  that release commit.
+- Source and package gates passed: `npm run build` (including the catalog,
+  policy, safeguard, API-boundary, and TypeScript checks), `npx tsc --noEmit`,
+  `npm run audit:catalog`, `npm run audit:relay`,
+  `node --check scripts/playback_audit.mjs`, `cargo check --manifest-path
+  src-tauri/Cargo.toml`, `git diff --check`, and the ASCII shipped-script
+  check. The build used the default C: Cargo target. No signing key contents
+  were opened, printed, copied, or committed.
+- The signed NSIS installer is
+  `src-tauri/target/release/bundle/nsis/Viewmaxxing_0.1.10_x64-setup.exe`.
+  Its generated signature is 444 characters, and the updater manifest reports
+  version `0.1.10`, the versioned GitHub release URL, and the matching signed
+  bundle. The release also contains the stable
+  `Viewmaxxing_latest_x64-setup.exe` alias.
+- The web build was deployed to Cloudflare Pages at
+  `https://32acb2ec.viewmaxxing.pages.dev`; the canonical site
+  `https://view.maxxtopia.com/` returned HTTP 200 with the same v0.1.10
+  bundle markers. The non-draft, non-prerelease GitHub Release is
+  `https://github.com/dtman-gif/viewmaxxing/releases/tag/v0.1.10` and contains
+  `latest.json`, the versioned installer, its `.sig`, and the stable installer
+  alias.
+- Installed-app acceptance passed on this Windows PC. The signed installer
+  exited with code `0`; the installed executable at
+  `C:\Users\Diggy\AppData\Local\Viewmaxxing\viewmaxxing.exe` reports both
+  FileVersion and ProductVersion `0.1.10`. Native UI evidence showed the
+  installed-version label, the 417-title public catalog, and the search field.
+- Native search-to-details acceptance passed for `Pleasure Spa`: an exact
+  search returned one `SEARCH ONLY` card with the matched cover, the details
+  view displayed the matched backdrop/poster and `Search only`/`Awaiting
+  verification`, and the action remained disabled. Clearing the search
+  returned the normal public catalog and removed the search-only result. A
+  live browser canary independently confirmed the same path on the canonical
+  site, including loaded TMDB artwork and no search-only result in the empty
+  view. `Game of Bones` still correctly uses the branded pending-artwork
+  fallback and remains playback-pending.
+- Playback is not claimed as fixed in this release. A fresh canonical
+  `/api/provider-health?refresh=<unique-value>` check returned HTTP 503 with
+  `status=down`, `0/6` approved routes, `incident=rate_limited`, failure
+  domain `vidnest-resolver-egress`, and `playbackProof=unverified`. The
+  search-only action therefore remains fail-closed; no rendered-frame, audio,
+  duration, or advancing-playhead proof exists for these candidates. This is
+  the remaining external provider gate, not a publication failure.
+- Recovery commands remain `npm install`, `npm run build`, then the existing
+  signed desktop release flow with the configured key path. After the shared
+  provider rate limit clears, recheck provider health and run the bounded
+  native playback canary. Require identity, duration, rendered media, audio,
+  and a sustained advancing playhead before changing any candidate from
+  search-only or exposing playback.
