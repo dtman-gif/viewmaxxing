@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Viewmaxxing",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "identifier": "com.maxxtopia.viewmaxxing",
   "build": {
     "beforeDevCommand": "npm run dev -- --host 127.0.0.1",
