@@ -3747,6 +3747,13 @@ proof.
   full `Start playback` prompt after the bounded startup window. This proves
   the repaired startup path on an available free route; it does not prove
   VidNest playback for the broader catalog.
+- The same repository playback audit was run against the canonical origin
+  `https://view.maxxtopia.com` with `--mode edges --filter "Supah Ninjas"
+  --no-live --limit 2`. It passed the single available curated row for
+  `Supah Ninjas` S1E1 (`supah-direct-vault`) with the Internet Archive MP4
+  route, reporting `summary={passed:1}`. This is deployed-route media proof;
+  the browser runtime evidence above supplies the rendered-frame and advancing
+  playhead proof for the repaired player.
 - A fresh post-publication provider-health check still returned HTTP 503 with
   `status=down`, `alertLevel=page`, `routeCoverage=0/6`,
   `playbackProof=unverified`, and incident `provider-network:rate_limited` for
