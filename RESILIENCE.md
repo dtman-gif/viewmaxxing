@@ -3643,6 +3643,14 @@ proof.
   search-only action therefore remains fail-closed; no rendered-frame, audio,
   duration, or advancing-playhead proof exists for these candidates. This is
   the remaining external provider gate, not a publication failure.
+- Release operation lessons: the desktop build produced the installer but the
+  environment-only signing attempt found only the public key; signing the
+  already-built bundle with the protected configured key path via
+  `npx tauri signer sign --private-key-path <configured-key-path>
+  --app-version 0.1.10 <bundle>` completed without exposing key contents.
+  Windows native `typeText` does not support a specific element in this app;
+  clicking the search field, pasting the title, and rereading the accessibility
+  tree provided the reliable installed-app verification path.
 - Recovery commands remain `npm install`, `npm run build`, then the existing
   signed desktop release flow with the configured key path. After the shared
   provider rate limit clears, recheck provider health and run the bounded
