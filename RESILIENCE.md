@@ -3692,3 +3692,75 @@ proof.
   native playback canary. Require identity, duration, rendered media, audio,
   and a sustained advancing playhead before changing any candidate from
   search-only or exposing playback.
+
+## Viewmaxxing v0.1.11 playback startup repair publication - 2026-12-29
+
+- The repair was committed as `37b50cf` (`fix(viewmaxxing): recover muted
+  playback startup`) and pushed to `origin/main` from the isolated worktree
+  `C:\Users\Diggy\projects\_viewmaxxing-identity-live`. The canonical checkout
+  was not edited. The pre-existing modified `_IF-YOU-LOSE-CLAUDE.txt` and the
+  unrelated untracked adult diagnostic artifacts remain untouched and
+  unstaged.
+- The player now keeps the media element muted for startup, prevents overlapping
+  `play()` calls, retries muted autoplay through the opening-floor seek for a
+  bounded 12-second window, and delays the full `Start playback` prompt until
+  that window expires. Once the player has reported valid playback, the retry
+  path stops so a real user pause is not overridden. The development VidNest
+  relay was also corrected from the stale `new.vidnest.fun` origin to the
+  approved `promox.vidnest.fun` origin. The autoplay and relay contract tests
+  cover both repairs.
+- Source/build evidence passed: `npm run build` (including the autoplay,
+  relay, catalog, policy, safeguard, API-boundary, updater, and canary
+  contracts), `npx tsc --noEmit`, `npm run audit:catalog`,
+  `npm run audit:relay`, `node --check scripts/playback_audit.mjs`,
+  `cargo check --manifest-path src-tauri/Cargo.toml`, and `git diff --check`.
+  The build used the default C: Cargo target. No signing-key contents were
+  opened, printed, copied, hashed, or committed.
+- The signed NSIS installer was built as
+  `src-tauri/target/release/bundle/nsis/Viewmaxxing_0.1.11_x64-setup.exe`.
+  The installer was published with its `.sig`, the stable
+  `Viewmaxxing_latest_x64-setup.exe` alias, and `latest.json` in the non-draft,
+  non-prerelease release
+  `https://github.com/dtman-gif/viewmaxxing/releases/tag/v0.1.11`. The public
+  versioned installer, signature, stable alias, and updater manifest each
+  returned HTTP 200. The manifest reports version `0.1.11` and the matching
+  versioned release URL.
+- The web build was deployed to Cloudflare Pages at
+  `https://9135e89b.viewmaxxing.pages.dev`. Both that deployment and the
+  canonical `https://view.maxxtopia.com/` returned HTTP 200 and served the
+  v0.1.11 bundle marker. The served `VideoPlayerModal` bundle contains the
+  `defaultMuted` startup repair marker. The download page exposes the stable
+  installer alias.
+- Installed-app acceptance passed for packaging and version identity on this
+  Windows PC: the signed installer exited with code `0`, and
+  `C:\Users\Diggy\AppData\Local\Viewmaxxing\viewmaxxing.exe` reports both
+  FileVersion and ProductVersion `0.1.11`. The desktop harness could see the
+  running process but could not expose a trustworthy accessibility tree for
+  the Tauri window, so this session does not claim a native installed-app
+  click-path or playback proof.
+- The free playback requirement was met without adding a paid API or service.
+  A local production-browser test used the existing free Internet Archive
+  route for `Supah Ninjas`, season 1 episode 1 (`Pilot (Nicktoons Master
+  Archive)`). Chromium loaded an `video/mp4` route with HTTP 200, reached
+  `readyState=4`, reported a 1393.570998-second duration, advanced to
+  `currentTime=19.794036` while `paused=false` and `muted=true`, and showed no
+  full `Start playback` prompt after the bounded startup window. This proves
+  the repaired startup path on an available free route; it does not prove
+  VidNest playback for the broader catalog.
+- A fresh post-publication provider-health check still returned HTTP 503 with
+  `status=down`, `alertLevel=page`, `routeCoverage=0/6`,
+  `playbackProof=unverified`, and incident `provider-network:rate_limited` for
+  `vidnest-resolver-egress`. The approved VidNest native canary therefore
+  remains blocked by the external shared upstream. The fail-closed policy and
+  search-only admission rules remain intact; no title was promoted merely
+  because the web build was published.
+- Acceptance summary: source repair passed; free-route startup playback
+  passed; web publication, public download/update assets, and installer
+  installation passed; the VidNest catalog playback gate remains unverified
+  pending provider recovery and a native canary with identity, language,
+  duration, rendered frames, audio, and a sustained advancing playhead.
+- Recovery commands remain `npm install`, `npm run build`, and the existing
+  signed desktop release flow using the configured opaque key path. The best
+  next action is to wait for the shared provider rate limit to clear, then
+  recheck `/api/provider-health` and run the bounded native canary. Do not
+  change the search-only or fail-closed state until that canary passes.
